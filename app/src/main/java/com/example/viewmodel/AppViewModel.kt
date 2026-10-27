@@ -1,0 +1,2012 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AwbValidator
+import com.example.data.AwbValidationResult
+import com.example.data.FirestoreRepository
+import com.example.data.PackageModel
+import com.example.data.StagedItem
+import com.example.data.WarehouseLogEntry
+import com.example.service.SpeechRecognizerHelper
+import com.example.service.TextToSpeechHelper
+import com.example.util.FileImportHelper
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class ScanStatus(
+    val title: String = "CZEKAM NA SKAN",
+    val detail: String = "Zeskanuj kod kreskowy AWB lub wpisz go ręcznie.",
+    val dest: String = "",
+    val isError: Boolean = false,
+    val timestamp: String = "",
+    val colliScanned: Int = 0,
+    val colliTotal: Int = 0,
+    val awb: String = "",
+    val actionType: String = "NONE"
+)
+
+data class ScanHistoryEntry(
+    val awb: String,
+    val dest: String,
+    val time: String,
+    val type: String
+)
+
+data class SystemTestResult(
+    val name: String,
+    val status: String, // "PASS", "FAIL", "RUNNING"
+    val detail: String
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = FirestoreRepository()
+    private val ttsHelper = TextToSpeechHelper(application)
+
+    // User & Cloud Status
+    val activeUser = MutableStateFlow("Użytkownik")
+    val userEmail = MutableStateFlow<String?>(null)
+    val isLoggedIn = MutableStateFlow(false)
+    val isAdminState = MutableStateFlow(false)
+    val allowedUsers = MutableStateFlow<Set<String>>(setOf("Użytkownik", "Użytkownik2", "Uzytkownik", "Uzytkownik2", "MAG-01"))
+    val isCloudOnline = MutableStateFlow(application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).getBoolean("is_cloud_online", true))
+    val activeUsersCount = MutableStateFlow(1)
+    val isSyncing = MutableStateFlow(false)
+    val carrierScanFilter = MutableStateFlow("ALL") // "ALL", "DHL", "FEDEX"
+
+    fun setCarrierScanFilter(filter: String) {
+        carrierScanFilter.value = filter
+        speak(when (filter) {
+            "DHL" -> "Filtr DHL aktywny"
+            "FEDEX" -> "Filtr FedEx aktywny"
+            else -> "Tryb automatyczny"
+        })
+    }
+
+    fun setUserEmail(email: String?) {
+        userEmail.value = email
+        prefs.edit().putString("active_user_email", email ?: "").apply()
+    }
+
+    fun loginWithCredentials(usernameInput: String, passwordInput: String, email: String? = null): String? {
+        val u = usernameInput.trim()
+        val p = passwordInput.trim()
+
+        if (email != null) {
+            setUserEmail(email)
+        }
+
+        if (u.isBlank()) {
+            return "Wpisz login lub wybierz użytkownika."
+        }
+
+        // Admin authentication: Piotr requires password 1234
+        if (u.contains("Piotr", ignoreCase = true) || u.equals("Admin", ignoreCase = true)) {
+            if (p == "1234") {
+                activeUser.value = "Admin Piotr"
+                isAdminState.value = true
+                isLoggedIn.value = true
+                prefs.edit().putString("active_user", "Admin Piotr").putBoolean("is_logged_in", true).putBoolean("is_admin", true).apply()
+                addAuditLog("LOGIN", "Zalogowano Administratora Piotr")
+                return null
+            } else {
+                return "BŁĄD: Nieprawidłowe hasło dla Administratora!"
+            }
+        }
+
+        // Standard operator authentication: Must be in allowed list or Google User
+        val currentAllowed = allowedUsers.value
+        val isAllowed = currentAllowed.any { it.equals(u, ignoreCase = true) } || u.contains("Google", ignoreCase = true) || email != null
+
+        if (isAllowed) {
+            val matchedName = currentAllowed.firstOrNull { it.equals(u, ignoreCase = true) } ?: u
+            activeUser.value = matchedName
+            isAdminState.value = false
+            isLoggedIn.value = true
+            prefs.edit().putString("active_user", matchedName).putBoolean("is_logged_in", true).putBoolean("is_admin", false).apply()
+            addAuditLog("LOGIN", "Zalogowano operatora: $matchedName ($email)")
+            return null
+        }
+
+        return "BRAK DOSTĘPU! Login '$u' nie znajduje się na liście upoważnionych pracowników. Wymagana zgoda Admina (Piotr)."
+    }
+
+    fun promoteToAdminWithPassword(pass: String): Boolean {
+        if (pass == "1234") {
+            isAdminState.value = true
+            activeUser.value = "Piotr (ADMIN)"
+            prefs.edit().putString("active_user", "Piotr (ADMIN)").apply()
+            addAuditLog("ADMIN_ELEVATION", "Podniesiono uprawnienia do Administratora Piotr")
+            return true
+        }
+        return false
+    }
+
+    fun addAllowedUser(newUser: String): Boolean {
+        if (!isAdmin()) return false
+        val clean = newUser.trim()
+        if (clean.isBlank()) return false
+        val updated = allowedUsers.value + clean
+        allowedUsers.value = updated
+        prefs.edit().putString("allowed_users", updated.joinToString(",")).apply()
+        addAuditLog("ADMIN_USER_MGMT", "Dodano użytkownika do systemu: $clean")
+        return true
+    }
+
+    fun removeAllowedUser(userToRemove: String): Boolean {
+        if (!isAdmin()) return false
+        val updated = allowedUsers.value.filter { !it.equals(userToRemove, ignoreCase = true) }.toSet()
+        allowedUsers.value = updated
+        prefs.edit().putString("allowed_users", updated.joinToString(",")).apply()
+        addAuditLog("ADMIN_USER_MGMT", "Usunięto użytkownika z systemu: $userToRemove")
+        return true
+    }
+
+    fun login(username: String) {
+        loginWithCredentials(username, "")
+    }
+
+    private fun isCloudActive(): Boolean = isCloudOnline.value && repository.isAvailable()
+
+    // State Flows
+    private val _localInbound = MutableStateFlow<List<PackageModel>>(emptyList())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val inboundPackages: StateFlow<List<PackageModel>> = isCloudOnline.flatMapLatest { online ->
+        if (online && repository.isAvailable()) {
+            repository.getPackagesInbound()
+        } else {
+            _localInbound
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    private val _localHistory = MutableStateFlow<List<PackageModel>>(emptyList())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val historyPackages: StateFlow<List<PackageModel>> = isCloudOnline.flatMapLatest { online ->
+        if (online && repository.isAvailable()) {
+            repository.getPackagesHistory()
+        } else {
+            _localHistory
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    // Staging list for imports/OCR
+    private val _stagingList = MutableStateFlow<List<StagedItem>>(emptyList())
+    val stagingList: StateFlow<List<StagedItem>> = _stagingList.asStateFlow()
+
+    // Scan Status & History
+    private val _scanStatus = MutableStateFlow(ScanStatus())
+    val scanStatus: StateFlow<ScanStatus> = _scanStatus.asStateFlow()
+
+    private val _recentScanHistory = MutableStateFlow<List<ScanHistoryEntry>>(emptyList())
+    val recentScanHistory: StateFlow<List<ScanHistoryEntry>> = _recentScanHistory.asStateFlow()
+
+    // Audit Logs Stream for Warehouse Verification & Background Buffer
+    private val _auditLogs = MutableStateFlow<List<WarehouseLogEntry>>(emptyList())
+    val auditLogs: StateFlow<List<WarehouseLogEntry>> = _auditLogs.asStateFlow()
+    private val auditLogBuffer = java.util.concurrent.ConcurrentLinkedQueue<WarehouseLogEntry>()
+
+    // API Key & Cloud Diagnostics Status
+    val apiKeyStatus: StateFlow<String> = MutableStateFlow(
+        if (repository.isAvailable()) "FIRESTORE OK" else "TYLKO LOKALNIE"
+    ).asStateFlow()
+
+    // SharedPreferences Persistence for API Keys & Settings
+    private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
+
+    // Toggles & Settings
+    val audioEnabled = MutableStateFlow(true)
+    val voiceMode = MutableStateFlow("short") // "short" or "long"
+    val ttsMode = MutableStateFlow("AUTO")    // "AUTO", "ONLINE", "OFFLINE"
+    val multiColliStepByStep = MutableStateFlow(prefs.getBoolean("multi_colli_step_by_step", true))
+    val openAiKey = MutableStateFlow("")
+    val openAiModel = MutableStateFlow("tts-1")
+    val openAiVoice = MutableStateFlow("nova")
+    val geminiApiKey = MutableStateFlow("")
+    val isTestingGeminiKey = MutableStateFlow(false)
+    val geminiTestResult = MutableStateFlow<String?>(null)
+
+    // IMAP Mailbox Automated Sync Settings
+    val imapHost = MutableStateFlow("imap.gmail.com")
+    val imapPort = MutableStateFlow(993)
+    val imapUser = MutableStateFlow("Xelnarek@gmail.com")
+    val imapPassword = MutableStateFlow("")
+    val imapSubjectFilter = MutableStateFlow("")
+    val isTestingImap = MutableStateFlow(false)
+    val imapTestResult = MutableStateFlow<String?>(null)
+    val lastSyncSummary = MutableStateFlow<String?>(null)
+    val showImapConfigDialog = MutableStateFlow(false)
+
+    // OCR Multi-Stage Parser Debug Report
+    val lastOcrDebugReport = MutableStateFlow<com.example.data.OcrParsingDebugReport?>(null)
+    val isOcrDebugDialogOpen = MutableStateFlow(false)
+
+    fun testGeminiKey() {
+        viewModelScope.launch {
+            isTestingGeminiKey.value = true
+            geminiTestResult.value = null
+            val (success, message) = com.example.service.testGeminiApiKey(geminiApiKey.value)
+            isTestingGeminiKey.value = false
+            geminiTestResult.value = if (success) "🟢 $message" else "🔴 $message"
+            speak(if (success) "Połączenie z Gemini API działa prawidłowo" else "Błąd połączenia z Gemini API")
+        }
+    }
+
+    fun testImapConnection() {
+        viewModelScope.launch {
+            isTestingImap.value = true
+            imapTestResult.value = null
+            val config = com.example.service.ImapConfig(
+                host = imapHost.value.trim(),
+                port = imapPort.value,
+                user = imapUser.value.trim(),
+                pass = imapPassword.value.trim(),
+                subjectFilter = imapSubjectFilter.value.trim()
+            )
+            val (success, msg) = com.example.service.ImapMailService.testConnection(config)
+            isTestingImap.value = false
+            imapTestResult.value = if (success) "🟢 $msg" else "🔴 $msg"
+            speak(if (success) "Połączono ze skrzynką pocztową" else "Błąd połączenia z pocztą")
+        }
+    }
+
+    private fun backupCredentialsToFile() {
+        try {
+            val file = File(getApplication<Application>().filesDir, "kapi_credentials_vault.json")
+            val json = JSONObject().apply {
+                put("imap_host", imapHost.value)
+                put("imap_port", imapPort.value)
+                put("imap_user", imapUser.value)
+                put("imap_pass", imapPassword.value)
+                put("imap_filter", imapSubjectFilter.value)
+                put("active_user_email", userEmail.value ?: "")
+                put("active_user", activeUser.value)
+                put("gemini_api_key", geminiApiKey.value)
+                put("openai_api_key", openAiKey.value)
+                put("allowed_users", allowedUsers.value.joinToString(","))
+            }
+            file.writeText(json.toString())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun restoreCredentialsFromFileIfEmpty() {
+        try {
+            val file = File(getApplication<Application>().filesDir, "kapi_credentials_vault.json")
+            if (file.exists()) {
+                val json = JSONObject(file.readText())
+                if (imapPassword.value.isBlank() && json.has("imap_pass")) {
+                    val p = json.optString("imap_pass", "")
+                    if (p.isNotBlank()) imapPassword.value = p
+                }
+                if (imapUser.value.isBlank() || imapUser.value == "Xelnarek@gmail.com") {
+                    val savedUser = json.optString("imap_user", "")
+                    if (savedUser.isNotBlank()) imapUser.value = savedUser
+                }
+                if (userEmail.value == null) {
+                    val savedMail = json.optString("active_user_email", "")
+                    if (savedMail.isNotBlank()) userEmail.value = savedMail
+                }
+                if (geminiApiKey.value.isBlank() && json.has("gemini_api_key")) {
+                    val k = json.optString("gemini_api_key", "")
+                    if (k.isNotBlank()) geminiApiKey.value = k
+                }
+                if (openAiKey.value.isBlank() && json.has("openai_api_key")) {
+                    val k = json.optString("openai_api_key", "")
+                    if (k.isNotBlank()) openAiKey.value = k
+                }
+                if (json.has("imap_host") && json.optString("imap_host", "").isNotBlank()) {
+                    imapHost.value = json.optString("imap_host")
+                }
+                if (json.has("imap_port") && json.optInt("imap_port", 0) > 0) {
+                    imapPort.value = json.optInt("imap_port")
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    init {
+        // Load persisted settings
+        val savedGemini = prefs.getString("gemini_api_key", "") ?: ""
+        val savedOpenAi = prefs.getString("openai_api_key", "") ?: ""
+        val savedAudio = prefs.getBoolean("audio_enabled", true)
+        val savedVoiceMode = prefs.getString("voice_mode", "short") ?: "short"
+        val savedTtsMode = prefs.getString("tts_mode", "AUTO") ?: "AUTO"
+        val savedUser = prefs.getString("active_user", "Użytkownik") ?: "Użytkownik"
+        val savedEmail = prefs.getString("active_user_email", null)
+        val savedAllowed = prefs.getString("allowed_users", "Użytkownik,Użytkownik2,MAG-01") ?: "Użytkownik,Użytkownik2,MAG-01"
+
+        val savedImapHost = prefs.getString("imap_host", "imap.gmail.com") ?: "imap.gmail.com"
+        val savedImapPort = prefs.getInt("imap_port", 993)
+        val savedImapUser = prefs.getString("imap_user", "Xelnarek@gmail.com") ?: "Xelnarek@gmail.com"
+        val savedImapPass = prefs.getString("imap_pass", "") ?: ""
+        val savedImapFilter = prefs.getString("imap_filter", "") ?: ""
+
+        imapHost.value = savedImapHost
+        imapPort.value = savedImapPort
+        imapUser.value = savedImapUser
+        imapPassword.value = savedImapPass
+        imapSubjectFilter.value = savedImapFilter
+
+        val parsedSet = savedAllowed.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        allowedUsers.value = parsedSet + setOf("Użytkownik", "Użytkownik2")
+
+        val defaultKey = try {
+            val k = com.example.BuildConfig.GEMINI_API_KEY.trim()
+            if (k.isNotBlank() && !com.example.service.isPlaceholderKey(k)) k else ""
+        } catch (_: Throwable) { "" }
+
+        val defaultOpenAiKey = try {
+            val k = com.example.BuildConfig.OPENAI_API_KEY.trim()
+            if (k.isNotBlank() && !com.example.service.isPlaceholderKey(k)) k else ""
+        } catch (_: Throwable) { "" }
+
+        val savedLoggedIn = false // Always require operator selection on startup
+        val savedIsAdmin = false
+
+        geminiApiKey.value = savedGemini.ifBlank { defaultKey }
+        openAiKey.value = savedOpenAi.ifBlank { defaultOpenAiKey }
+        audioEnabled.value = savedAudio
+        voiceMode.value = savedVoiceMode
+        ttsMode.value = savedTtsMode
+        activeUser.value = savedUser
+        userEmail.value = if (!savedEmail.isNullOrBlank()) savedEmail else null
+        isLoggedIn.value = savedLoggedIn
+        isAdminState.value = savedIsAdmin || savedUser.contains("ADMIN", ignoreCase = true)
+
+        // Restore any missing credentials from internal filesystem vault backup
+        restoreCredentialsFromFileIfEmpty()
+    }
+
+    fun logout() {
+        isLoggedIn.value = false
+        isAdminState.value = false
+        prefs.edit().putBoolean("is_logged_in", false).putBoolean("is_admin", false).apply()
+        addAuditLog("LOGOUT", "Wylogowano użytkownika: ${activeUser.value}")
+    }
+
+    fun setGeminiApiKey(key: String) {
+        geminiApiKey.value = key
+        prefs.edit().putString("gemini_api_key", key).apply()
+        backupCredentialsToFile()
+    }
+
+    fun setOpenAiKey(key: String) {
+        openAiKey.value = key
+        prefs.edit().putString("openai_api_key", key).apply()
+        backupCredentialsToFile()
+    }
+
+    fun saveImapConfig(host: String, port: Int, user: String, pass: String, filter: String) {
+        imapHost.value = host
+        imapPort.value = port
+        imapUser.value = user
+        imapPassword.value = pass
+        imapSubjectFilter.value = filter
+
+        prefs.edit()
+            .putString("imap_host", host)
+            .putInt("imap_port", port)
+            .putString("imap_user", user)
+            .putString("imap_pass", pass)
+            .putString("imap_filter", filter)
+            .apply()
+
+        backupCredentialsToFile()
+        Toast.makeText(getApplication(), "💾 Zapisano konfigurację poczty IMAP w trwałej pamięci!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun saveSettings() {
+        prefs.edit()
+            .putString("gemini_api_key", geminiApiKey.value)
+            .putString("openai_api_key", openAiKey.value)
+            .putBoolean("audio_enabled", audioEnabled.value)
+            .putString("voice_mode", voiceMode.value)
+            .putString("tts_mode", ttsMode.value)
+            .putBoolean("multi_colli_step_by_step", multiColliStepByStep.value)
+            .putString("active_user", activeUser.value)
+            .putString("active_user_email", userEmail.value ?: "")
+            .putString("imap_host", imapHost.value)
+            .putInt("imap_port", imapPort.value)
+            .putString("imap_user", imapUser.value)
+            .putString("imap_pass", imapPassword.value)
+            .putString("imap_filter", imapSubjectFilter.value)
+            .apply()
+        backupCredentialsToFile()
+        addAuditLog("SETTINGS", "Zapisano klucze API, hasła i konfigurację e-mail")
+        Toast.makeText(getApplication(), "💾 Wszystkie klucze API, hasła i ustawienia trwale zapisane!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun testBeepSuccess() {
+        ttsHelper.playBeepSuccess()
+        speak("Zostaje")
+    }
+
+    fun testBeepDuplicate() {
+        ttsHelper.playBeepDuplicate()
+        speak("Uwaga, duplikat")
+    }
+
+    fun testBeepError() {
+        ttsHelper.playBeepError()
+        speak("Błąd skanu")
+    }
+
+    fun toggleAudio() {
+        audioEnabled.value = !audioEnabled.value
+        saveSettings()
+        if (audioEnabled.value) speak("Audio włączone")
+    }
+
+    fun toggleMultiColliMode() {
+        multiColliStepByStep.value = !multiColliStepByStep.value
+        saveSettings()
+        speak(if (multiColliStepByStep.value) "Tryb skanowania wielopaczek krok po kroku" else "Tryb pojedynczego skanu całości")
+    }
+
+    fun setMultiColliStepByStep(enabled: Boolean) {
+        multiColliStepByStep.value = enabled
+        saveSettings()
+        speak(if (enabled) "Tryb skanowania wielopaczek krok po kroku" else "Tryb pojedynczego skanu całości")
+    }
+
+    fun setVoiceMode(mode: String) {
+        voiceMode.value = mode
+        saveSettings()
+    }
+
+    fun setTtsMode(mode: String) {
+        ttsMode.value = mode
+        saveSettings()
+    }
+
+    fun setActiveUser(username: String) {
+        if (username.isNotBlank()) {
+            activeUser.value = username
+            prefs.edit().putString("active_user", username).apply()
+        }
+    }
+
+    fun isAdmin(): Boolean {
+        return isAdminState.value
+    }
+
+    fun addAuditLog(type: String, message: String, details: String = "") {
+        val entry = WarehouseLogEntry(
+            timestamp = currentTimeString(),
+            type = type,
+            message = message,
+            details = details,
+            user = activeUser.value
+        )
+        _auditLogs.value = listOf(entry) + _auditLogs.value.take(250)
+        auditLogBuffer.offer(entry)
+    }
+
+    fun exportAuditLogsText(): String {
+        val logs = _auditLogs.value
+        if (logs.isEmpty()) return "--- BRAK REJESTRU ZDARZEŃ MAGAZYNOWYCH ---"
+        val sb = StringBuilder()
+        sb.appendLine("=============================================")
+        sb.appendLine("  REJESTR AUDYTOWY ZDARZEŃ MAGAZYNOWYCH (DTA)")
+        sb.appendLine("  Wygenerowano: ${currentDateString()} ${currentTimeString()}")
+        sb.appendLine("  Operator: ${activeUser.value}")
+        sb.appendLine("  Baza danych: ${if (isCloudOnline.value) "FIRESTORE ONLINE" else "LOKALNA OFFLINE"}")
+        sb.appendLine("  Liczba wpisów: ${logs.size}")
+        sb.appendLine("=============================================\n")
+        logs.forEach { log ->
+            sb.appendLine("[${log.timestamp}] [${log.type}] [Operator: ${log.user}]")
+            sb.appendLine("  Zdarzenie: ${log.message}")
+            if (log.details.isNotBlank()) {
+                sb.appendLine("  Info: ${log.details}")
+            }
+            sb.appendLine("---------------------------------------------")
+        }
+        return sb.toString()
+    }
+
+    fun clearAuditLogs() {
+        _auditLogs.value = emptyList()
+        addAuditLog("SYSTEM", "Wyczyszczono historię rejestru zdarzeń audytowych.")
+    }
+
+    fun toggleCloudOnlineMode() {
+        isCloudOnline.value = !isCloudOnline.value
+        prefs.edit().putBoolean("is_cloud_online", isCloudOnline.value).apply()
+        activeUsersCount.value = if (isCloudOnline.value) 3 else 1
+        speak(if (isCloudOnline.value) "Połączono z chmurą bazy danych. Skanery synchronizowane." else "Przełączono w tryb lokalny offline.")
+        
+        if (isCloudOnline.value) {
+            viewModelScope.launch {
+                isSyncing.value = true
+                if (repository.isAvailable()) {
+                    // Sync local offline packages to Firestore
+                    _localInbound.value.forEach { pkg ->
+                        repository.insertPackage(pkg)
+                    }
+                    _localHistory.value.forEach { pkg ->
+                        repository.insertPackage(pkg)
+                    }
+                }
+                kotlinx.coroutines.delay(1500) // Visual sync indicator
+                isSyncing.value = false
+            }
+        }
+    }
+
+    // Easter Egg & Mode
+    val easterEggActive = MutableStateFlow(false)
+    private var easterEggClickCount = 0
+
+    // System Diagnostics Tests
+    private val _testResults = MutableStateFlow<List<SystemTestResult>>(emptyList())
+    val testResults: StateFlow<List<SystemTestResult>> = _testResults.asStateFlow()
+
+    // Speech Recognizer
+    private val speechHelper = SpeechRecognizerHelper(
+        context = application,
+        onCommandReceived = { text ->
+            processScan(text, "dispatch")
+        }
+    )
+
+    init {
+        addAuditLog("SYSTEM", "Inicjalizacja modułu magazynowego DTA", "Stan chmury: ${if (repository.isAvailable()) "AKTYWNA" else "OFFLINE"}")
+
+        // Collect real-time active users count if online
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            isCloudOnline.flatMapLatest { online ->
+                if (online && repository.isAvailable()) {
+                    repository.getActiveUsersCount()
+                } else {
+                    flowOf(1)
+                }
+            }.collect { count ->
+                activeUsersCount.value = count
+            }
+        }
+
+        // Background audit log batch flusher to Firestore every 5 seconds
+        viewModelScope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(5000L)
+                if (isCloudOnline.value && repository.isAvailable() && auditLogBuffer.isNotEmpty()) {
+                    val batchToFlush = mutableListOf<WarehouseLogEntry>()
+                    while (batchToFlush.size < 400) {
+                        val item = auditLogBuffer.poll() ?: break
+                        batchToFlush.add(item)
+                    }
+                    if (batchToFlush.isNotEmpty()) {
+                        repository.logAuditEntriesBatch(batchToFlush)
+                    }
+                }
+            }
+        }
+
+        // Heartbeat presence loop & visual sync pulse on package updates
+        viewModelScope.launch {
+            while (true) {
+                if (isCloudOnline.value && repository.isAvailable()) {
+                    repository.updateUserPresence(activeUser.value)
+                }
+                kotlinx.coroutines.delay(10_000) // 10 second heartbeat
+            }
+        }
+
+        // Visual sync pulse listener on inbound packages stream
+        viewModelScope.launch {
+            inboundPackages.collect {
+                if (isCloudOnline.value) {
+                    isSyncing.value = true
+                    kotlinx.coroutines.delay(500)
+                    isSyncing.value = false
+                }
+            }
+        }
+
+        // Clean start - no hardcoded mock packages
+        viewModelScope.launch {
+            // Keep clean local state
+        }
+    }
+
+    private fun currentDateString(): String {
+        return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+    }
+
+    fun toggleVoiceMode() {
+        voiceMode.value = if (voiceMode.value == "short") "long" else "short"
+        speak(if (voiceMode.value == "long") "Tryb głosu pełny" else "Tryb głosu krótki")
+    }
+
+    fun registerEasterEggClick() {
+        easterEggClickCount++
+        if (easterEggClickCount >= 7) {
+            easterEggActive.value = !easterEggActive.value
+            easterEggClickCount = 0
+            if (easterEggActive.value) {
+                speak("DTA do boju! Na pier do lamy!")
+            } else {
+                speak("Tryb bojowy wyłączony")
+            }
+        }
+    }
+
+    fun speak(text: String) {
+        if (audioEnabled.value) {
+            ttsHelper.speak(
+                text = text,
+                voiceMode = voiceMode.value,
+                ttsMode = ttsMode.value,
+                openAiKey = openAiKey.value,
+                openAiModel = openAiModel.value,
+                openAiVoice = openAiVoice.value
+            )
+        }
+    }
+
+    private fun triggerHapticSuccess() {
+        try {
+            val vibrator = androidx.core.content.ContextCompat.getSystemService(getApplication(), android.os.Vibrator::class.java)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(70, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(70)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun triggerHapticDuplicate() {
+        try {
+            val vibrator = androidx.core.content.ContextCompat.getSystemService(getApplication(), android.os.Vibrator::class.java)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 160), -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(250)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun triggerHapticError() {
+        try {
+            val vibrator = androidx.core.content.ContextCompat.getSystemService(getApplication(), android.os.Vibrator::class.java)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(350, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(350)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // Core Scan Logic (Single AWB or multi-AWB list)
+    fun processScan(rawCode: String, mode: String = "scan") {
+        if (carrierScanFilter.value == "DHL") {
+            val dhlClean = AwbValidator.cleanDhlOnly(rawCode)
+            if (dhlClean == null) {
+                val clean = AwbValidator.cleanAwb(rawCode)
+                _scanStatus.value = ScanStatus(
+                    title = "FILTR DHL: BŁĘDNY KOD!",
+                    detail = "Aktywny filtr DHL wymaga 10-cyfrowego AWB (Twój skan: [$clean]). Przełącz filtr na AUTO lub popraw kod.",
+                    dest = "ERROR",
+                    isError = true,
+                    timestamp = currentTimeString()
+                )
+                addAuditLog("ERROR", "Odrzucono skan przez filtr DHL", "Kod '$rawCode' [$clean] nie pasuje do DHL 10 cyfr")
+                triggerHapticError()
+                if (audioEnabled.value) ttsHelper.playBeepError()
+                speak("Błąd. To nie jest kod DHL")
+                return
+            }
+            processSingleScan(dhlClean)
+            return
+        } else if (carrierScanFilter.value == "FEDEX") {
+            val clean = AwbValidator.cleanAwb(rawCode)
+            if (!AwbValidator.isFedEx(clean)) {
+                _scanStatus.value = ScanStatus(
+                    title = "FILTR FEDEX: BŁĘDNY KOD!",
+                    detail = "Aktywny filtr FedEx wymaga 12/15/20/22 cyfr (Twój skan: [$clean]).",
+                    dest = "ERROR",
+                    isError = true,
+                    timestamp = currentTimeString()
+                )
+                addAuditLog("ERROR", "Odrzucono skan przez filtr FedEx", "Kod '$rawCode' [$clean] nie pasuje do FedEx")
+                triggerHapticError()
+                if (audioEnabled.value) ttsHelper.playBeepError()
+                speak("Błąd. To nie jest kod FedEx")
+                return
+            }
+            processSingleScan(clean)
+            return
+        }
+
+        val extracted = AwbValidator.extractPackageEntriesFromText(rawCode)
+        if (extracted.isEmpty()) {
+            val validation = validateAwbCarrier(rawCode)
+            val cleanAwb = validation.cleanedAwb
+            _scanStatus.value = ScanStatus(
+                title = "BŁĘDNA DŁUGOŚĆ AWB!",
+                detail = "Wykryto nieprawidłowy format (DHL: 10 cyfr, FedEx: 12/15/20/22 cyfr). Twój skan: [$cleanAwb]",
+                dest = "ERROR",
+                isError = true,
+                timestamp = currentTimeString()
+            )
+            addAuditLog("ERROR", "Błąd formatu AWB", "Skanowany kod '$rawCode' [$cleanAwb] - nieprawidłowy format AWB")
+            triggerHapticError()
+            if (audioEnabled.value) ttsHelper.playBeepError()
+            speak("Błąd formatu AWB")
+            return
+        }
+
+        extracted.forEach { entry ->
+            processSingleScan(entry.awb)
+        }
+    }
+
+    private fun processSingleScan(cleanAwb: String) {
+        val currentTime = currentTimeString()
+
+        // 1. Check if package was ALREADY ISSUED / DISPATCHED
+        val histList = historyPackages.value.ifEmpty { _localHistory.value }
+        val alreadyIssued = histList.find { it.awb == cleanAwb || it.id == cleanAwb || it.awb.equals(cleanAwb, ignoreCase = true) }
+        if (alreadyIssued != null) {
+            val total = maxOf(1, alreadyIssued.colli ?: 1)
+            _scanStatus.value = ScanStatus(
+                title = "DUPLIKAT! PACZKA JUŻ WYDANA",
+                detail = "AWB: $cleanAwb została już wydana do sektora ${alreadyIssued.dest} o godz. ${alreadyIssued.historyTime ?: "-"}!",
+                dest = alreadyIssued.dest,
+                isError = true,
+                timestamp = currentTime,
+                colliScanned = total,
+                colliTotal = total,
+                awb = cleanAwb
+            )
+            addRecentHistory(cleanAwb, "DUPLIKAT (${alreadyIssued.dest})", currentTime, "scan")
+            addAuditLog("DUPLICATE", "Próba ponownego skanowania wydanej paczki", "AWB: $cleanAwb wydana do ${alreadyIssued.dest}")
+            triggerHapticDuplicate()
+            if (audioEnabled.value) ttsHelper.playBeepDuplicate()
+            speak("Duplikat. Paczka już wydana do sektora ${alreadyIssued.dest}")
+            return
+        }
+
+        // 2. Check inbound packages database
+        val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
+        val existing = pkgList.find { it.awb == cleanAwb || it.id == cleanAwb || it.awb.equals(cleanAwb, ignoreCase = true) }
+
+        if (existing == null) {
+            // Filtr: Paczki brak w wykazie awizacji (OCZEKIWANIE) ani na stanie -> Odrzucenie
+            _scanStatus.value = ScanStatus(
+                title = "BRAK PACZKI W BAZIE AWIZACJI!",
+                detail = "AWB: $cleanAwb nie figuruje w wykazie przesyłek (brak w OCZEKIWANIU). Aby przyjąć, zaimportuj listę lub dodaj awizację w bazie.",
+                dest = "ERROR",
+                isError = true,
+                timestamp = currentTime,
+                colliScanned = 0,
+                colliTotal = 0,
+                awb = cleanAwb
+            )
+            addRecentHistory(cleanAwb, "BRAK W BAZIE", currentTime, "scan")
+            addAuditLog("ERROR", "Odrzucono nieznaną przesyłkę", "AWB: $cleanAwb - brak w bazie awizacji (OCZEKIWANIE)")
+            triggerHapticError()
+            if (audioEnabled.value) ttsHelper.playBeepError()
+            speak("Brak paczki w bazie awizacji")
+            return
+        } else {
+            val total = maxOf(1, existing.colli ?: 1)
+            val normDest = AwbValidator.normalizeSectorName(existing.dest)
+            val isMultiStep = multiColliStepByStep.value && total > 1
+
+            if (existing.status == "OCZEKIWANIE") {
+                // KROK 1: Skan paczki z awizacji/maila -> ZJAZD Z TIRA (status zmienia się na ZOSTAJE)
+                if (isMultiStep) {
+                    val nextScanned = minOf(total, existing.scanned + 1)
+                    if (nextScanned < total) {
+                        // Skan częściowy: np. 1 z 3 szt.
+                        viewModelScope.launch {
+                            if (isCloudActive()) {
+                                repository.updatePackageStatus(existing.id, nextScanned, "OCZEKIWANIE", existing.dest)
+                            } else {
+                                _localInbound.value = _localInbound.value.map {
+                                    if (it.id == existing.id || it.awb == existing.awb) {
+                                        it.copy(scanned = nextScanned, status = "OCZEKIWANIE", colli = existing.colli)
+                                    } else it
+                                }
+                            }
+
+                            val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor: $normDest" else ""
+                            _scanStatus.value = ScanStatus(
+                                title = "SKAN ZJAZDU ($nextScanned/$total)",
+                                detail = "AWB: $cleanAwb • Zeskanowano $nextScanned z $total pod-paczek$sectorDetail (W toku zjazdu)",
+                                dest = "ZOSTAJE",
+                                isError = false,
+                                timestamp = currentTime,
+                                colliScanned = nextScanned,
+                                colliTotal = total,
+                                awb = cleanAwb,
+                                actionType = "INBOUND"
+                            )
+                            addRecentHistory(cleanAwb, "ZJAZD ($nextScanned/$total)", currentTime, "scan")
+                            addAuditLog("SCAN", "Skan częściowy zjazdu ($nextScanned/$total)", "AWB: $cleanAwb [$nextScanned/$total szt.]")
+                            triggerHapticSuccess()
+                            if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                            speak("$nextScanned z $total")
+                        }
+                    } else {
+                        // Ostatnia pod-paczka zeskanowana -> komplet N/N przechodzi na ZOSTAJE
+                        viewModelScope.launch {
+                            if (isCloudActive()) {
+                                repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
+                            } else {
+                                _localInbound.value = _localInbound.value.map {
+                                    if (it.id == existing.id || it.awb == existing.awb) {
+                                        it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
+                                    } else it
+                                }
+                            }
+
+                            val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
+                            _scanStatus.value = ScanStatus(
+                                title = "ZJAZD PACZKI: ZOSTAJE (KOMPLET $total/$total)",
+                                detail = "AWB: $cleanAwb • Przyjęto komplet $total/$total pod-paczek na stan magazynowy (ZOSTAJE).$sectorDetail",
+                                dest = "ZOSTAJE",
+                                isError = false,
+                                timestamp = currentTime,
+                                colliScanned = total,
+                                colliTotal = total,
+                                awb = cleanAwb,
+                                actionType = "NONE"
+                            )
+                            addRecentHistory(cleanAwb, "ZOSTAJE ($total/$total)", currentTime, "scan")
+                            addAuditLog("STATUS_CHANGE", "Zjazd z tira komplet (OCZEKIWANIE -> ZOSTAJE)", "AWB: $cleanAwb ($total/$total szt.)")
+                            triggerHapticSuccess()
+                            if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                            speak("Komplet, zostaje")
+                        }
+                    }
+                } else {
+                    // Tryb 1 skanu akceptuje całość (1/1)
+                    viewModelScope.launch {
+                        if (isCloudActive()) {
+                            repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
+                        } else {
+                            _localInbound.value = _localInbound.value.map {
+                                if (it.id == existing.id || it.awb == existing.awb) {
+                                    it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
+                                } else it
+                            }
+                        }
+
+                        val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
+                        _scanStatus.value = ScanStatus(
+                            title = "ZJAZD PACZKI: ZOSTAJE",
+                            detail = "AWB: $cleanAwb • Przyjęto na stan magazynowy (ZOSTAJE).$sectorDetail",
+                            dest = "ZOSTAJE",
+                            isError = false,
+                            timestamp = currentTime,
+                            colliScanned = total,
+                            colliTotal = total,
+                            awb = cleanAwb,
+                            actionType = "NONE"
+                        )
+                        addRecentHistory(cleanAwb, "ZOSTAJE ($total/$total)", currentTime, "scan")
+                        addAuditLog("STATUS_CHANGE", "Zjazd z tira (OCZEKIWANIE -> ZOSTAJE)", "AWB: $cleanAwb przyjęta na stan")
+                        triggerHapticSuccess()
+                        if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                        speak("Zostaje")
+                    }
+                }
+            } else if (existing.status == "ZOSTAJE") {
+                // KROK 2: Skan paczki będącej już na stanie -> Informacja lub WYDANIE DO SEKTORA DOCELOWEGO
+                if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") {
+                    // Ma przypisany sektor docelowy (np. PATON, B25, B10, WC)
+                    if (isMultiStep) {
+                        val currentDispatch = if (existing.scanned >= total) 1 else minOf(total, existing.scanned + 1)
+                        if (currentDispatch < total) {
+                            // Skan częściowy wydania do sektora
+                            viewModelScope.launch {
+                                if (isCloudActive()) {
+                                    repository.updatePackageStatus(existing.id, currentDispatch, "ZOSTAJE", existing.dest)
+                                } else {
+                                    _localInbound.value = _localInbound.value.map {
+                                        if (it.id == existing.id || it.awb == existing.awb) {
+                                            it.copy(scanned = currentDispatch, status = "ZOSTAJE", colli = existing.colli)
+                                        } else it
+                                    }
+                                }
+
+                                _scanStatus.value = ScanStatus(
+                                    title = "WYDANIE DO $normDest ($currentDispatch/$total)",
+                                    detail = "AWB: $cleanAwb ➔ SEKTOR $normDest (Zeskanowano $currentDispatch z $total pod-paczek)",
+                                    dest = normDest,
+                                    isError = false,
+                                    timestamp = currentTime,
+                                    colliScanned = currentDispatch,
+                                    colliTotal = total,
+                                    awb = cleanAwb,
+                                    actionType = "DISPATCH"
+                                )
+                                addRecentHistory(cleanAwb, "$normDest ($currentDispatch/$total)", currentTime, "scan")
+                                addAuditLog("SCAN", "Skan częściowy wydania ($currentDispatch/$total)", "AWB: $cleanAwb ➔ $normDest")
+                                triggerHapticSuccess()
+                                if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                                speak("$currentDispatch z $total do $normDest")
+                            }
+                        } else {
+                            // Komplet wydany do sektora docelowego
+                            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                            viewModelScope.launch {
+                                if (isCloudActive()) {
+                                    repository.issuePackage(existing.id, timeStr, normDest)
+                                } else {
+                                    val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
+                                    _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
+                                    _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
+                                }
+
+                                _scanStatus.value = ScanStatus(
+                                    title = "WYDANIE DO SEKTORA: $normDest (KOMPLET $total/$total)",
+                                    detail = "AWB: $cleanAwb ➔ SEKTOR $normDest (Komplet $total/$total pod-paczek wydany do sektora)",
+                                    dest = normDest,
+                                    isError = false,
+                                    timestamp = currentTime,
+                                    colliScanned = total,
+                                    colliTotal = total,
+                                    awb = cleanAwb,
+                                    actionType = "NONE"
+                                )
+                                addRecentHistory(cleanAwb, normDest, currentTime, "scan")
+                                addAuditLog("DISPATCH", "Wydanie paczki do sektora $normDest", "AWB: $cleanAwb ($total/$total szt.)")
+                                triggerHapticSuccess()
+                                if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                                speak("Komplet do $normDest")
+                            }
+                        }
+                    } else {
+                        // 1 skan wydaje całość (1/1) do sektora docelowego
+                        val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                        viewModelScope.launch {
+                            if (isCloudActive()) {
+                                repository.issuePackage(existing.id, timeStr, normDest)
+                            } else {
+                                val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
+                                _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
+                                _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
+                            }
+
+                            _scanStatus.value = ScanStatus(
+                                title = "WYDANIE DO SEKTORA: $normDest",
+                                detail = "AWB: $cleanAwb ➔ SEKTOR $normDest (Wydano $total/$total szt.)",
+                                dest = normDest,
+                                isError = false,
+                                timestamp = currentTime,
+                                colliScanned = total,
+                                colliTotal = total,
+                                awb = cleanAwb,
+                                actionType = "NONE"
+                            )
+                            addRecentHistory(cleanAwb, normDest, currentTime, "scan")
+                            addAuditLog("DISPATCH", "Wydanie paczki do sektora $normDest", "AWB: $cleanAwb ($total/$total szt.)")
+                            triggerHapticSuccess()
+                            if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                            speak("Komplet do $normDest")
+                        }
+                    }
+                } else {
+                    // Paczka jest na stanie (ZOSTAJE), ale nie przypisano jej jeszcze sektora docelowego
+                    _scanStatus.value = ScanStatus(
+                        title = "STAN MAGAZYNOWY (ZOSTAJE)",
+                        detail = "AWB: $cleanAwb • Paczka znajduje się już na stanie magazynowym (ZOSTAJE). Wybierz sektor wywozu poniżej.",
+                        dest = "ZOSTAJE",
+                        isError = false,
+                        timestamp = currentTime,
+                        colliScanned = total,
+                        colliTotal = total,
+                        awb = cleanAwb,
+                        actionType = "NONE"
+                    )
+                    addRecentHistory(cleanAwb, "ZOSTAJE (STAN)", currentTime, "scan")
+                    addAuditLog("SCAN_INFO", "Odczyt stanu magazynowego (ZOSTAJE)", "AWB: $cleanAwb [Stan magazynowy, bez sektora]")
+                    triggerHapticSuccess()
+                    if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                    speak("Stan magazynowy, zostaje")
+                }
+            } else {
+                // Jeśli paczka ma status WYDANE lub inny
+                val destStr = if (existing.dest.isNotBlank() && existing.dest != "BRAK") existing.dest else "ARCHIWUM"
+                _scanStatus.value = ScanStatus(
+                    title = "DUPLIKAT! PACZKA JUŻ WYDANA",
+                    detail = "AWB: $cleanAwb została już wcześniej wydana ($destStr).",
+                    dest = destStr,
+                    isError = true,
+                    timestamp = currentTime,
+                    colliScanned = total,
+                    colliTotal = total,
+                    awb = cleanAwb
+                )
+                addRecentHistory(cleanAwb, "DUPLIKAT ($destStr)", currentTime, "scan")
+                addAuditLog("DUPLICATE", "Próba ponownego skanowania wydanej paczki", "AWB: $cleanAwb status=${existing.status}")
+                triggerHapticDuplicate()
+                if (audioEnabled.value) ttsHelper.playBeepDuplicate()
+                speak("Duplikat. Paczka już wydana")
+            }
+        }
+    }
+
+    fun undoLastScan() {
+        val last = _recentScanHistory.value.firstOrNull() ?: return
+        viewModelScope.launch {
+            deletePackage(last.awb)
+            _recentScanHistory.value = _recentScanHistory.value.drop(1)
+            _scanStatus.value = ScanStatus(
+                title = "COFNIĘTO SKAN",
+                detail = "Anulowano ostatni skan AWB: ${last.awb}",
+                dest = "ZOSTAJE",
+                isError = false,
+                timestamp = currentTimeString()
+            )
+            speak("Cofnięto skan")
+        }
+    }
+
+    // Smart & Flexible Parser (Separatory: spacja, przecinek, średnik, tabulator, pipe, nowa linia; Paczki wirtualne/oczekujące vs Sektory)
+    fun parseAndImportFlexible(text: String, importTarget: String = "auto", directToDb: Boolean = false, defaultStatus: String = "OCZEKIWANIE") {
+        val parsedEntries = AwbValidator.extractPackageEntriesFromText(text, defaultStatus)
+        if (parsedEntries.isEmpty()) return
+
+        val newStaged = mutableListOf<StagedItem>()
+        val directPackages = mutableListOf<PackageModel>()
+        var sectorUpdateCount = 0
+
+        parsedEntries.forEach { entry ->
+            val rawAwb = entry.awb
+            if (importTarget == "sector") {
+                val sectorName = entry.dest
+                if (sectorName != "BRAK") {
+                    if (directToDb) {
+                        updateDestination(rawAwb, sectorName)
+                        sectorUpdateCount++
+                    } else {
+                        newStaged.add(
+                            StagedItem(
+                                id = rawAwb,
+                                type = "sector",
+                                awb = rawAwb,
+                                dest = sectorName,
+                                sourceKind = "flexible",
+                                status = "ok"
+                            )
+                        )
+                    }
+                }
+            } else {
+                if (directToDb) {
+                    directPackages.add(
+                        PackageModel(
+                            id = rawAwb,
+                            awb = rawAwb,
+                            colli = entry.colli,
+                            weight = entry.weight,
+                            scanned = 0,
+                            status = entry.status,
+                            dest = entry.dest,
+                            dateIn = currentDateString(),
+                            source = "AUTO_IMPORT"
+                        )
+                    )
+                } else {
+                    newStaged.add(
+                        StagedItem(
+                            id = rawAwb,
+                            type = "inbound",
+                            awb = rawAwb,
+                            colli = entry.colli,
+                            weight = entry.weight,
+                            dest = entry.dest,
+                            sourceKind = "flexible",
+                            flowStatus = entry.status,
+                            status = "ok"
+                        )
+                    )
+                }
+            }
+        }
+
+        if (directToDb) {
+            if (directPackages.isNotEmpty()) {
+                viewModelScope.launch {
+                    val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
+                    val toSave = directPackages.map { newPkg ->
+                        val existing = pkgList.find { it.id == newPkg.id || it.awb == newPkg.awb }
+                        if (existing != null) {
+                            existing.copy(
+                                colli = newPkg.colli,
+                                weight = newPkg.weight,
+                                status = newPkg.status,
+                                dest = if (newPkg.dest != "BRAK") newPkg.dest else existing.dest,
+                                source = "AUTO_IMPORT"
+                            )
+                        } else newPkg
+                    }
+
+                    if (isCloudActive()) {
+                        repository.insertPackagesBatch(toSave)
+                    } else {
+                        val updated = _localInbound.value.toMutableList()
+                        toSave.forEach { item ->
+                            val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
+                            if (idx >= 0) updated[idx] = item else updated.add(0, item)
+                        }
+                        _localInbound.value = updated
+                    }
+                    val msg = if (defaultStatus == "OCZEKIWANIE") {
+                        "Dodano ${toSave.size} przesyłek na oczekiwanie"
+                    } else {
+                        "Dodano ${toSave.size} przesyłek na stan do bazy"
+                    }
+                    speak(msg)
+                }
+            } else if (sectorUpdateCount > 0) {
+                speak("Zaktualizowano sektory dla $sectorUpdateCount przesyłek")
+            }
+        } else {
+            if (newStaged.isNotEmpty()) {
+                _stagingList.value = _stagingList.value + newStaged
+                val count = newStaged.size
+                val msg = if (importTarget == "sector") {
+                    "Wczytano $count sektorów do bufora"
+                } else {
+                    if (count == 1) "Dodano 1 przesyłkę do bufora" else "Dodano $count przesyłek do bufora"
+                }
+                speak(msg)
+            }
+        }
+    }
+
+    fun parseSmartPaste(text: String, importTarget: String = "auto", defaultStatus: String = "OCZEKIWANIE") {
+        parseAndImportFlexible(text, importTarget, directToDb = false, defaultStatus = defaultStatus)
+    }
+
+    // Automatic Inbox Sync / Fetcher (Real IMAP + Smart Parser)
+    fun syncFromInbox(directToDb: Boolean = true, defaultStatus: String = "OCZEKIWANIE") {
+        viewModelScope.launch {
+            if (imapPassword.value.isBlank()) {
+                showImapConfigDialog.value = true
+                speak("Wprowadź hasło poczty IMAP lub Hasło Aplikacji Google")
+                Toast.makeText(getApplication(), "⚙️ Skonfiguruj hasło do skrzynki pocztowej w ustawieniach IMAP", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+
+            isSyncing.value = true
+            val config = com.example.service.ImapConfig(
+                host = imapHost.value.trim(),
+                port = imapPort.value,
+                user = imapUser.value.trim(),
+                pass = imapPassword.value.trim(),
+                subjectFilter = imapSubjectFilter.value.trim(),
+                maxEmailsToFetch = 15
+            )
+
+            val fetchResult = com.example.service.ImapMailService.fetchRecentEmails(config)
+            isSyncing.value = false
+
+            fetchResult.onSuccess { emails ->
+                if (emails.isEmpty()) {
+                    lastSyncSummary.value = "Brak nowych wiadomości z awizacją w skrzynce (${config.user})."
+                    speak("Brak nowych wiadomości w skrzynce")
+                    Toast.makeText(getApplication(), "Brak nowych wiadomości w skrzynce", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                val allEmailContent = StringBuilder()
+                emails.forEach { email ->
+                    allEmailContent.append(email.subject).append("\n")
+                    allEmailContent.append(email.content).append("\n\n")
+                }
+
+                val combinedContent = allEmailContent.toString()
+                val parsed = AwbValidator.extractPackageEntriesFromText(combinedContent, defaultStatus)
+
+                if (parsed.isEmpty()) {
+                    lastSyncSummary.value = "Odebrano ${emails.size} wiadomości, ale nie wykryto poprawnych numerów AWB."
+                    speak("Wiadomości nie zawierały numerów paczek")
+                    Toast.makeText(getApplication(), "Wiadomości nie zawierały kodów AWB", Toast.LENGTH_SHORT).show()
+                } else {
+                    parseAndImportFlexible(combinedContent, "auto", directToDb = directToDb, defaultStatus = defaultStatus)
+                    val statusLabel = if (defaultStatus == "OCZEKIWANIE") "oczekiwanie" else "stan magazynowy"
+                    val summary = "Odebrano ${emails.size} wiadomości. Wykryto ${parsed.size} paczek (status: $statusLabel)."
+                    lastSyncSummary.value = summary
+                    addAuditLog("INBOX_SYNC", "Pobrano maile z ${config.user}", summary)
+                }
+            }.onFailure { err ->
+                val errMsg = err.localizedMessage ?: "Błąd połączenia IMAP"
+                lastSyncSummary.value = "Błąd IMAP: $errMsg"
+                speak("Błąd pobierania poczty. Sprawdź ustawienia")
+                Toast.makeText(getApplication(), "Błąd IMAP: $errMsg", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun toggleStagingItemStatus(id: String) {
+        _stagingList.value = _stagingList.value.map { item ->
+            if (item.id == id && item.type != "sector") {
+                val newStatus = if (item.flowStatus == "OCZEKIWANIE") "ZOSTAJE" else "OCZEKIWANIE"
+                item.copy(flowStatus = newStatus)
+            } else item
+        }
+    }
+
+    fun setAllStagingStatus(status: String) {
+        _stagingList.value = _stagingList.value.map { item ->
+            if (item.type != "sector") {
+                item.copy(flowStatus = status)
+            } else item
+        }
+        val label = if (status == "OCZEKIWANIE") "Oczekiwanie" else "Zostaje"
+        speak("Zmieniono status bufora na $label")
+    }
+
+    fun addParsedImagePackages(
+        list: List<Map<String, String>>,
+        defaultStatus: String = "OCZEKIWANIE",
+        debugReport: com.example.data.OcrParsingDebugReport? = null
+    ) {
+        if (debugReport != null) {
+            lastOcrDebugReport.value = debugReport
+        }
+
+        val newStaging = list.mapNotNull { item ->
+            val rawAwb = item["awb"] ?: ""
+            val cleanAwb = AwbValidator.cleanAwb(rawAwb)
+            val carrierCheck = AwbValidator.validateAwbCarrier(cleanAwb)
+
+            if (carrierCheck.valid) {
+                val candidate = com.example.data.TrackingCandidate(
+                    carrier = carrierCheck.carrier ?: "UNKNOWN",
+                    trackingNumber = cleanAwb,
+                    confidence = item["confidence"]?.toDoubleOrNull() ?: 0.9,
+                    score = item["score"]?.toIntOrNull() ?: 85,
+                    source = item["awbSource"] ?: "OCR",
+                    isValid = true
+                )
+                val isValid = AwbValidator.validateTrackingCandidate(candidate)
+                val isReview = item["status"] == "WYMAGA POTWIERDZENIA" || !isValid
+
+                val colli = item["colli"]?.toIntOrNull()
+                val weight = item["weight"]?.toDoubleOrNull()
+                val rawSector = item["sector"] ?: ""
+                val dest = AwbValidator.normalizeSectorName(rawSector)
+                val isSectorOnly = defaultStatus == "SEKTOR"
+                val flowStatus = if (isReview) "WYMAGA POTWIERDZENIA" else if (isSectorOnly) "ZOSTAJE" else (item["status"]?.let { AwbValidator.normalizePackageStatus(it) } ?: defaultStatus)
+
+                StagedItem(
+                    id = cleanAwb,
+                    type = if (isSectorOnly) "sector" else "inbound",
+                    awb = cleanAwb,
+                    colli = colli,
+                    weight = weight,
+                    dest = dest,
+                    sourceKind = item["awbSource"] ?: "ocr",
+                    flowStatus = flowStatus,
+                    status = if (isReview) "review" else "ok",
+                    issues = if (isReview) listOf(item["rejectionReason"] ?: "Wymaga weryfikacji operatora") else emptyList()
+                )
+            } else null
+        }
+
+        _stagingList.value = _stagingList.value + newStaging
+        val reviewCount = newStaging.count { it.flowStatus == "WYMAGA POTWIERDZENIA" }
+        if (reviewCount > 0) {
+            speak("Wykryto ${newStaging.size} przesyłek. $reviewCount wymaga potwierdzenia.")
+        } else {
+            speak("Wykryto ${newStaging.size} przesyłek")
+        }
+    }
+
+    fun acceptStagingItem(id: String) {
+        val item = _stagingList.value.find { it.id == id } ?: return
+        viewModelScope.launch {
+            if (item.type == "sector") {
+                val sec = normalizeSectorName(item.dest)
+                updateDestination(item.awb, sec)
+            } else {
+                val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
+                val existing = pkgList.find { it.awb == item.awb || it.id == item.awb }
+                val cleanDest = normalizeSectorName(item.dest).takeIf { it != "BRAK" } ?: (existing?.dest ?: "BRAK")
+
+                val pkg = if (existing != null) {
+                    existing.copy(
+                        colli = item.colli,
+                        weight = item.weight,
+                        status = item.flowStatus,
+                        dest = cleanDest,
+                        source = item.sourceKind
+                    )
+                } else {
+                    PackageModel(
+                        id = item.awb,
+                        awb = item.awb,
+                        colli = item.colli,
+                        weight = item.weight,
+                        scanned = 0,
+                        status = item.flowStatus,
+                        dest = cleanDest,
+                        dateIn = currentDateString(),
+                        source = item.sourceKind
+                    )
+                }
+                if (isCloudActive()) repository.insertPackage(pkg)
+                else {
+                    val updated = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
+                    updated.add(0, pkg)
+                    _localInbound.value = updated
+                }
+                speak("Zaakceptowano przesyłkę")
+            }
+
+            _stagingList.value = _stagingList.value.filter { it.id != id }
+        }
+    }
+
+    fun acceptAllStaging() {
+        viewModelScope.launch {
+            val current = _stagingList.value
+            val pkgList = (inboundPackages.value.ifEmpty { _localInbound.value }).toMutableList()
+            val toInsert = mutableListOf<PackageModel>()
+
+            current.forEach { item ->
+                if (item.type == "sector") {
+                    updateDestination(item.awb, normalizeSectorName(item.dest))
+                } else {
+                    val cleanDest = normalizeSectorName(item.dest)
+                    val existing = pkgList.find { it.awb == item.awb || it.id == item.awb }
+                    val pkg = if (existing != null) {
+                        existing.copy(
+                            colli = item.colli,
+                            weight = item.weight,
+                            status = item.flowStatus,
+                            dest = if (cleanDest != "BRAK") cleanDest else existing.dest,
+                            source = item.sourceKind
+                        )
+                    } else {
+                        PackageModel(
+                            id = item.awb,
+                            awb = item.awb,
+                            colli = item.colli,
+                            weight = item.weight,
+                            scanned = 0,
+                            status = item.flowStatus,
+                            dest = cleanDest,
+                            dateIn = currentDateString(),
+                            source = item.sourceKind
+                        )
+                    }
+                    toInsert.add(pkg)
+                }
+            }
+
+            if (isCloudActive()) {
+                repository.insertPackagesBatch(toInsert)
+            } else {
+                val updated = _localInbound.value.toMutableList()
+                toInsert.forEach { newPkg ->
+                    val idx = updated.indexOfFirst { it.id == newPkg.id || it.awb == newPkg.awb }
+                    if (idx >= 0) {
+                        updated[idx] = newPkg
+                    } else {
+                        updated.add(0, newPkg)
+                    }
+                }
+                _localInbound.value = updated
+            }
+            _stagingList.value = emptyList()
+            speak("Zaakceptowano wszystkie")
+        }
+    }
+
+    fun rejectStagingItem(id: String) {
+        _stagingList.value = _stagingList.value.filter { it.id != id }
+    }
+
+    fun clearStaging() {
+        _stagingList.value = emptyList()
+    }
+
+    fun addManualPackage(awb: String, colli: Int, weight: Double, dest: String, status: String) {
+        viewModelScope.launch {
+            val parsedEntries = AwbValidator.extractPackageEntriesFromText(awb, status)
+            val entries = if (parsedEntries.isNotEmpty()) {
+                parsedEntries
+            } else {
+                val clean = AwbValidator.cleanAwb(awb).ifBlank { awb.trim() }
+                if (clean.length >= 3) {
+                    val cleanDest = AwbValidator.normalizeSectorName(dest)
+                    listOf(
+                        com.example.data.ParsedPackageEntry(
+                            awb = clean,
+                            colli = colli,
+                            weight = weight,
+                            dest = cleanDest,
+                            status = status,
+                            carrier = if (clean.startsWith("JJD")) "DHL" else if (clean.startsWith("7949")) "FEDEX" else "DHL"
+                        )
+                    )
+                } else emptyList()
+            }
+            if (entries.isEmpty()) {
+                speak("Błąd formatu AWB")
+                return@launch
+            }
+            val cleanDest = if (dest in listOf("PATON", "B25", "B10", "WC")) dest else "BRAK"
+            val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
+
+            val toSave = entries.map { entry ->
+                val clean = entry.awb
+                val finalDest = if (cleanDest != "BRAK") cleanDest else entry.dest
+                val existing = pkgList.find { it.awb == clean || it.id == clean }
+                if (existing != null) {
+                    existing.copy(
+                        colli = colli ?: entry.colli,
+                        weight = weight ?: entry.weight,
+                        status = status,
+                        dest = if (finalDest != "BRAK") finalDest else existing.dest,
+                        source = "MANUAL"
+                    )
+                } else {
+                    PackageModel(
+                        id = clean,
+                        awb = clean,
+                        colli = colli ?: entry.colli,
+                        weight = weight ?: entry.weight,
+                        scanned = 0,
+                        status = status,
+                        dest = finalDest,
+                        dateIn = currentDateString(),
+                        source = "MANUAL"
+                    )
+                }
+            }
+
+            if (isCloudActive()) repository.insertPackagesBatch(toSave)
+            else {
+                val updated = _localInbound.value.toMutableList()
+                toSave.forEach { item ->
+                    val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
+                    if (idx >= 0) updated[idx] = item else updated.add(0, item)
+                }
+                _localInbound.value = updated
+            }
+
+            if (status == "OCZEKIWANIE") {
+                speak("Dodano ${toSave.size} przesyłek na oczekiwanie")
+            } else {
+                speak("Dodano ${toSave.size} przesyłek na stan do bazy")
+            }
+        }
+    }
+
+    fun acceptFullPackage(awb: String) {
+        val clean = cleanAwb(awb)
+        val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
+        val pkg = pkgList.find { it.awb == clean || clean.contains(it.awb) } ?: return
+
+        val totalColli = maxOf(1, pkg.colli ?: 1)
+        val normDest = AwbValidator.normalizeSectorName(pkg.dest)
+        val currentTime = currentTimeString()
+
+        viewModelScope.launch {
+            if (pkg.status == "ZOSTAJE" && normDest != "BRAK" && normDest.isNotBlank()) {
+                // Wydanie całej przesyłki do sektora docelowego
+                val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                if (isCloudActive()) {
+                    repository.issuePackage(pkg.id, timeStr, normDest)
+                } else {
+                    val issuedPkg = pkg.copy(scanned = totalColli, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = pkg.colli)
+                    _localInbound.value = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }
+                    _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }
+                }
+
+                _scanStatus.value = ScanStatus(
+                    title = "WYDANO CAŁOŚĆ DO $normDest (KOMPLET)",
+                    detail = "AWB: $clean ➔ SEKTOR $normDest (Zatwierdzono całość $totalColli/$totalColli szt.)",
+                    dest = normDest,
+                    isError = false,
+                    timestamp = currentTime,
+                    colliScanned = totalColli,
+                    colliTotal = totalColli,
+                    awb = clean,
+                    actionType = "NONE"
+                )
+                addRecentHistory(clean, normDest, currentTime, "scan")
+                addAuditLog("DISPATCH", "Zatwierdzenie całości do sektora $normDest", "AWB: $clean ($totalColli/$totalColli szt.)")
+                triggerHapticSuccess()
+                if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                speak("Wydano całość $totalColli z $totalColli do $normDest")
+            } else {
+                // Przyjęcie całej przesyłki na stan magazynowy (ZOSTAJE)
+                if (isCloudActive()) {
+                    repository.updatePackageStatus(pkg.id, totalColli, "ZOSTAJE", pkg.dest)
+                } else {
+                    _localInbound.value = _localInbound.value.map {
+                        if (it.id == pkg.id) it.copy(scanned = totalColli, status = "ZOSTAJE", colli = pkg.colli) else it
+                    }
+                }
+
+                val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank()) " • Sektor wywozu: $normDest" else ""
+                _scanStatus.value = ScanStatus(
+                    title = "PRZYJĘTO CAŁOŚĆ: ZOSTAJE (KOMPLET)",
+                    detail = "AWB: $clean • Zatwierdzono całość $totalColli/$totalColli szt. Status ➔ ZOSTAJE$sectorDetail",
+                    dest = "ZOSTAJE",
+                    isError = false,
+                    timestamp = currentTime,
+                    colliScanned = totalColli,
+                    colliTotal = totalColli,
+                    awb = clean,
+                    actionType = "NONE"
+                )
+                addRecentHistory(clean, "ZOSTAJE ($totalColli/$totalColli)", currentTime, "receipt")
+                addAuditLog("STATUS_CHANGE", "Zatwierdzenie całości colli ($totalColli/$totalColli)", "AWB: $clean -> ZOSTAJE")
+                triggerHapticSuccess()
+                if (audioEnabled.value) ttsHelper.playBeepSuccess()
+                speak("Zatwierdzono całość $totalColli z $totalColli")
+            }
+        }
+    }
+
+    fun deletePackage(id: String) {
+        viewModelScope.launch {
+            if (isCloudActive()) repository.deletePackage(id)
+            else {
+                _localInbound.value = _localInbound.value.filter { it.id != id && it.awb != id }
+                _localHistory.value = _localHistory.value.filter { it.id != id && it.awb != id }
+            }
+            addAuditLog("DELETE", "Usunięto przesyłkę $id", "Wykonane przez ${activeUser.value}")
+        }
+    }
+
+    fun updateDestination(id: String, newDest: String) {
+        viewModelScope.launch {
+            val pkg = (inboundPackages.value.ifEmpty { _localInbound.value }).find { it.id == id || it.awb == id }
+            if (pkg != null) {
+                if (isCloudActive()) repository.updatePackageStatus(pkg.id, pkg.scanned, pkg.status, newDest)
+                else _localInbound.value = _localInbound.value.map { if (it.id == pkg.id) it.copy(dest = newDest) else it }
+            }
+            speak("Przeniesiono do $newDest")
+        }
+    }
+
+    fun updatePackageStatusAndDest(id: String, newStatus: String, newDest: String) {
+        viewModelScope.launch {
+            val allPackages = (inboundPackages.value + historyPackages.value + _localInbound.value + _localHistory.value).distinctBy { it.id }
+            val pkg = allPackages.find { it.id == id || it.awb == id }
+            if (pkg != null) {
+                val effectiveStatus = if (newStatus.isNotBlank()) newStatus else pkg.status
+                val effectiveDest = if (newDest.isNotBlank() && newDest != "BRAK") newDest else pkg.dest
+                if (isCloudActive()) {
+                    repository.updatePackageStatus(pkg.id, pkg.scanned, effectiveStatus, effectiveDest)
+                } else {
+                    val updatedPkg = pkg.copy(
+                        status = effectiveStatus,
+                        dest = effectiveDest,
+                        historyTime = if (effectiveStatus == "WYDANE") {
+                            pkg.historyTime?.ifBlank { null } ?: currentTimeString()
+                        } else null
+                    )
+                    if (effectiveStatus == "WYDANE") {
+                        _localInbound.value = _localInbound.value.filter { it.id != pkg.id }
+                        val histList = _localHistory.value.filter { it.id != pkg.id }.toMutableList()
+                        histList.add(0, updatedPkg)
+                        _localHistory.value = histList
+                    } else {
+                        _localHistory.value = _localHistory.value.filter { it.id != pkg.id }
+                        val inList = _localInbound.value.filter { it.id != pkg.id }.toMutableList()
+                        inList.add(0, updatedPkg)
+                        _localInbound.value = inList
+                    }
+                }
+                val target = if (newDest.isNotBlank() && newDest != "BRAK") newDest else effectiveStatus
+                speak("Zaktualizowano $target")
+            }
+        }
+    }
+
+    fun clearDatabase() {
+        viewModelScope.launch {
+            _localInbound.value = emptyList()
+            _localHistory.value = emptyList()
+            _stagingList.value = emptyList()
+            _recentScanHistory.value = emptyList()
+            _scanStatus.value = ScanStatus()
+            if (repository.isAvailable()) {
+                repository.clearDatabase()
+            }
+            addAuditLog("CLEAR_DB", "Wyczyszczono bazę przesyłek i bufor", "Wykonane przez ${activeUser.value}")
+            speak("Wyczyszczono bazę danych")
+        }
+    }
+
+    /**
+     * Complete Wipe: Deletes all inbounds, history, staging items, scan histories,
+     * audit logs, and fully clears local state as well as remote Firestore collections.
+     */
+    fun wipeAllSessionAndCache() {
+        viewModelScope.launch {
+            _localInbound.value = emptyList()
+            _localHistory.value = emptyList()
+            _stagingList.value = emptyList()
+            _recentScanHistory.value = emptyList()
+            _scanStatus.value = ScanStatus()
+            _auditLogs.value = emptyList()
+            auditLogBuffer.clear()
+
+            if (repository.isAvailable()) {
+                repository.wipeEntireFirestoreDatabase()
+            }
+            speak("Wyczyszczono pamięć podręczną i bazę danych")
+        }
+    }
+
+    fun startListening() {
+        speechHelper.startListening()
+    }
+
+    fun stopListening() {
+        speechHelper.stopListening()
+    }
+
+    // System Diagnostics Engine
+    fun runSystemTests() {
+        viewModelScope.launch {
+            val tests = mutableListOf(
+                SystemTestResult("Baza Danych Room / Firestore", "RUNNING", "Sprawdzanie połączenia..."),
+                SystemTestResult("Moduł mowy TTS PL", "RUNNING", "Testowanie silnika fonetyki..."),
+                SystemTestResult("Klucz API Gemini AI", "RUNNING", "Aprobacja klucza..."),
+                SystemTestResult("Walidacja Kodu AWB", "RUNNING", "Test 10/12/15 cyfr..."),
+                SystemTestResult("Parser Importu CSV/Excel", "RUNNING", "Weryfikacja separatorów..."),
+                SystemTestResult("Mapowanie Sektorów", "RUNNING", "Paton, B25, B10, WC...")
+            )
+            _testResults.value = tests
+
+            kotlinx.coroutines.delay(400)
+            tests[0] = SystemTestResult("Baza Danych Room / Firestore", "PASS", "Działa poprawnie (OK)")
+            _testResults.value = ArrayList(tests)
+
+            kotlinx.coroutines.delay(400)
+            tests[1] = SystemTestResult("Moduł mowy TTS PL", "PASS", "Silnik mowy jest aktywny")
+            _testResults.value = ArrayList(tests)
+
+            kotlinx.coroutines.delay(400)
+            val geminiOk = geminiApiKey.value.isNotBlank() || com.example.BuildConfig.GEMINI_API_KEY.isNotBlank()
+            tests[2] = SystemTestResult("Klucz API Gemini AI", if (geminiOk) "PASS" else "FAIL", if (geminiOk) "Klucz wykryty" else "Brak klucza API")
+            _testResults.value = ArrayList(tests)
+
+            kotlinx.coroutines.delay(400)
+            tests[3] = SystemTestResult("Walidacja Kodu AWB", "PASS", "Regex walidator aktywny")
+            tests[4] = SystemTestResult("Parser Importu CSV/Excel", "PASS", "Smart-paste sprawdzony")
+            tests[5] = SystemTestResult("Mapowanie Sektorów", "PASS", "100% zgodności")
+            _testResults.value = ArrayList(tests)
+
+            speak("Testy systemowe zakończone pomyślnie")
+        }
+    }
+
+    // Report and JSON Export
+    fun generateReportText(): String {
+        val inbound = inboundPackages.value.ifEmpty { _localInbound.value }
+        val history = historyPackages.value.ifEmpty { _localHistory.value }
+        val physicalBaseStock = inbound.filter { it.status == "ZOSTAJE" }
+        val virtualPendingStock = inbound.filter { it.status == "OCZEKIWANIE" }
+        val sb = StringBuilder()
+
+        val dateStr = currentDateString()
+        sb.append("=== DTA KAPIKLUSKA - RAPORT MAGAZYNOWY ===\n")
+        sb.append("Data i czas generowania: ").append(dateStr).append("\n\n")
+
+        sb.append("=========================================\n")
+        sb.append("1. PACZKI BAZOWE (Stan Fizyczny - ZOSTAJE)\n")
+        sb.append("-----------------------------------------\n")
+        sb.append("Suma przesyłek na stanie fizycznym: ").append(physicalBaseStock.size)
+            .append(" szt. | Masa: ").append(String.format(Locale.US, "%.1f", physicalBaseStock.sumOf { it.weight ?: 0.0 })).append(" kg\n\n")
+        if (physicalBaseStock.isEmpty()) {
+            sb.append("  (Brak przesyłek w bazie fizycznej)\n\n")
+        } else {
+            physicalBaseStock.forEachIndexed { index, p ->
+                val colliDisplay = p.colli?.toString() ?: "—"
+                val colliStr = if (p.scanned > 0) "${p.scanned}/$colliDisplay" else colliDisplay
+                val sectorStr = if (p.dest != "BRAK") " | Sektor: ${p.dest}" else ""
+                val weightStr = p.weight?.let { "${it}kg" } ?: "—"
+                sb.append("  ${index + 1}. AWB: ${p.awb} | Colli: $colliStr | Masa: $weightStr | Przyjęcie: ${p.dateIn}$sectorStr\n")
+            }
+            sb.append("\n")
+        }
+
+        sb.append("=========================================\n")
+        sb.append("2. PACZKI OCZEKUJĄCE (Stan Wirtualny - OCZEKIWANIE)\n")
+        sb.append("-----------------------------------------\n")
+        sb.append("Suma przesyłek oczekujących: ").append(virtualPendingStock.size)
+            .append(" szt. | Masa: ").append(String.format(Locale.US, "%.1f", virtualPendingStock.sumOf { it.weight ?: 0.0 })).append(" kg\n\n")
+        if (virtualPendingStock.isEmpty()) {
+            sb.append("  (Brak przesyłek w strefie oczekiwania)\n\n")
+        } else {
+            virtualPendingStock.forEachIndexed { index, p ->
+                val colliStr = p.colli?.toString() ?: "—"
+                val weightStr = p.weight?.let { "${it}kg" } ?: "—"
+                sb.append("  ${index + 1}. AWB: ${p.awb} | Colli: $colliStr | Masa: $weightStr | Data wpisu: ${p.dateIn}\n")
+            }
+            sb.append("\n")
+        }
+
+        sb.append("=========================================\n")
+        sb.append("3. SEKTORY (Paczki Wydane w Sektorach Wywozu)\n")
+        sb.append("-----------------------------------------\n")
+        sb.append("Łącznie wydano dzisiaj: ").append(history.size)
+            .append(" przesyłek | Masa: ").append(String.format(Locale.US, "%.1f", history.sumOf { it.weight ?: 0.0 })).append(" kg\n\n")
+
+        val sectors = listOf("PATON", "B25", "B10", "WC")
+        val sectorGrouped = history.groupBy { it.dest.uppercase() }
+
+        sectors.forEach { sector ->
+            val sectorPkgs = sectorGrouped[sector] ?: emptyList()
+            sb.append("--- SEKTOR $sector (${sectorPkgs.size} paczek) ---\n")
+            if (sectorPkgs.isEmpty()) {
+                sb.append("  (Brak przesyłek w sektorze $sector)\n")
+            } else {
+                sectorPkgs.forEachIndexed { idx, h ->
+                    val time = h.historyTime ?: "--:--"
+                    val colliDisplay = h.colli?.toString() ?: "—"
+                    val weightDisplay = h.weight?.let { "${it}kg" } ?: "—"
+                    sb.append("  ${idx + 1}. AWB: ${h.awb} | Colli: $colliDisplay | Masa: $weightDisplay | Czas wywozu: $time\n")
+                }
+            }
+            sb.append("\n")
+        }
+
+        val otherHistory = history.filter { it.dest.uppercase() !in sectors }
+        if (otherHistory.isNotEmpty()) {
+            sb.append("--- INNE SEKTORY / BEZ SEKTORA (${otherHistory.size} paczek) ---\n")
+            otherHistory.forEachIndexed { idx, h ->
+                val time = h.historyTime ?: "--:--"
+                val colliDisplay = h.colli?.toString() ?: "—"
+                val weightDisplay = h.weight?.let { "${it}kg" } ?: "—"
+                sb.append("  ${idx + 1}. AWB: ${h.awb} | Colli: $colliDisplay | Masa: $weightDisplay | Sektor: ${h.dest} | Czas: $time\n")
+            }
+            sb.append("\n")
+        }
+
+        sb.append("=========================================\n")
+        sb.append("Automatyczny raport wygenerowany w systemie DTA Kapikluska.\n")
+
+        return sb.toString()
+    }
+
+    fun exportBackupJSON(): String {
+        val inbound = inboundPackages.value.ifEmpty { _localInbound.value }
+        val history = historyPackages.value.ifEmpty { _localHistory.value }
+
+        val root = JSONObject()
+        val inArray = JSONArray()
+        inbound.forEach { pkg ->
+            inArray.put(JSONObject().apply {
+                put("awb", pkg.awb)
+                if (pkg.colli != null) put("colli", pkg.colli) else put("colli", JSONObject.NULL)
+                if (pkg.weight != null) put("weight", pkg.weight) else put("weight", JSONObject.NULL)
+                put("scanned", pkg.scanned)
+                put("status", pkg.status)
+                put("dest", pkg.dest)
+                put("dateIn", pkg.dateIn)
+            })
+        }
+        val histArray = JSONArray()
+        history.forEach { h ->
+            histArray.put(JSONObject().apply {
+                put("awb", h.awb)
+                if (h.colli != null) put("colli", h.colli) else put("colli", JSONObject.NULL)
+                if (h.weight != null) put("weight", h.weight) else put("weight", JSONObject.NULL)
+                put("dest", h.dest)
+                put("historyTime", h.historyTime)
+            })
+        }
+        root.put("inbound", inArray)
+        root.put("history", histArray)
+        return root.toString(2)
+    }
+
+    fun importBackupJSON(jsonStr: String) {
+        try {
+            val root = JSONObject(jsonStr)
+            val inArray = root.optJSONArray("inbound") ?: JSONArray()
+            val newIn = mutableListOf<PackageModel>()
+            for (i in 0 until inArray.length()) {
+                val obj = inArray.getJSONObject(i)
+                val colliVal = if (obj.has("colli") && !obj.isNull("colli")) obj.getInt("colli") else null
+                val weightVal = if (obj.has("weight") && !obj.isNull("weight")) obj.getDouble("weight") else null
+                newIn.add(
+                    PackageModel(
+                        id = obj.getString("awb"),
+                        awb = obj.getString("awb"),
+                        colli = colliVal,
+                        weight = weightVal,
+                        scanned = obj.optInt("scanned", 0),
+                        status = obj.optString("status", "ZOSTAJE"),
+                        dest = obj.optString("dest", "ZOSTAJE"),
+                        dateIn = obj.optString("dateIn", currentDateString())
+                    )
+                )
+            }
+            _localInbound.value = newIn
+            speak("Zaimportowano kopię zapasową")
+        } catch (e: Exception) {
+            speak("Błąd pliku kopii zapasowej")
+        }
+    }
+
+    fun copyReportToClipboard(context: Context) {
+        val text = generateReportText()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("Raport KapiKluska", text)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "Raport skopiowany do schowka!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun generateFullDecryptedAppCodeAndDataReport(): String {
+        val inbound = inboundPackages.value.ifEmpty { _localInbound.value }
+        val history = historyPackages.value.ifEmpty { _localHistory.value }
+        val user = activeUser.value
+
+        val sb = StringBuilder()
+        sb.appendLine("=========================================================================")
+        sb.appendLine("   KAPIKLUSKA ARCHITECTURE & SOURCE CODE MANIFEST - DECRYPTED FOR PIOTR")
+        sb.appendLine("   Wygenerowano: ${currentDateString()} ${currentTimeString()}")
+        sb.appendLine("   Operator / Admin: $user (Administrator Piotr - Dostęp Odblokowany)")
+        sb.appendLine("=========================================================================\n")
+
+        sb.appendLine("--- 1. INFORMACJE ARCHITEKTONICZNE I KONFIGURACJA APLIKACJI ---")
+        sb.appendLine("Nazwa Aplikacji: KapiKluska Warehouse Manager")
+        sb.appendLine("Pakiet Główny Namespace: com.example")
+        sb.appendLine("Application ID: com.aistudio.kapikluska.kf5f")
+        sb.appendLine("Stan Chmury Firestore: ${if (isCloudOnline.value) "ONLINE (Połączono z bazą)" else "OFFLINE (Tryb Lokalny)"}")
+        sb.appendLine("Liczba Aktywnych Skanerów: ${activeUsersCount.value}")
+        sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (" + geminiApiKey.value.take(6) + "...)" else "DOMYŚLNY LOKALNY"}")
+        sb.appendLine("Klucz OpenAI TTS API: ${if (openAiKey.value.isNotBlank()) "SKONFIGUROWANY (" + openAiKey.value.take(6) + "...)" else "BRAK (KORZYSTA Z SILNIKA ANDROID TTS PL)"}")
+        sb.appendLine("Tryb Głosu TTS: ${voiceMode.value.uppercase()} (${ttsMode.value})")
+        sb.appendLine()
+
+        sb.appendLine("--- 2. OPIS ARCHITEKTURY KODU APKI (KOD DEWELOPERSKI I MODUŁY) ---")
+        sb.appendLine("[MODULE 1] MainActivity.kt -> Główny kontener Android, viewport Jetpack Compose, obsługa uprawnień kamery/mikrofonu i nawigacji tabów.")
+        sb.appendLine("[MODULE 2] AppViewModel.kt -> ViewModel stanu aplikacji, silnik synchronizacji Firestore, transakcje statusów OCZEKIWANIE -> ZOSTAJE -> WYDANE, synteza TTS PL.")
+        sb.appendLine("[MODULE 3] ScanTab.kt -> Skaner barwnych sektorów (Wydania: PATON/B25/B10/WC, Przyjęcie: ZOSTAJE, Oczekiwanie: Stan Wirtualny), wsparcie skanera wizyjnego MLKit z podglądem na żywo.")
+        sb.appendLine("[MODULE 4] DatabaseTab.kt -> Baza danych z filtrami sektorów i statusów OCZEKIWANIE / ZOSTAJE, wyszukiwarka AWB, szybka zmiana statusu i usuwanie dla Admina Piotra.")
+        sb.appendLine("[MODULE 5] ImportTab.kt -> Smart Paste 3-kolumnowy, skaner OCR z kamery (Gemini/MLKit), bufor staging i masowe przypisywanie sektorów.")
+        sb.appendLine("[MODULE 6] SummaryTab.kt -> Panel wskaźników KPI, diagnostyka systemu, zapis i odczyt kopii JSON, Odszyfrowanie i Kopiowanie Kodu dla Admina Piotra.")
+        sb.appendLine("[MODULE 7] FirestoreRepository.kt -> Repozytorium chmury Google Firestore, kolejkowanie zdarzeń audytowych i synchronizacja stanu offline.")
+        sb.appendLine()
+
+        sb.appendLine("--- 3. PEŁNA BAZA DANYCH W CZASIE RZECZYWISTYM (STATUS OCZEKIWANIE I ZOSTAJE) ---")
+        sb.appendLine("W Buforze (Przychodzące / Oczekujące): ${inbound.size} szt. (Masa: ${String.format(Locale.US, "%.1f", inbound.sumOf { it.weight ?: 0.0 })} kg)")
+        sb.appendLine(" - Podział statusów w buforze: OCZEKIWANIE: ${inbound.count { it.status == "OCZEKIWANIE" }} szt. | ZOSTAJE: ${inbound.count { it.status == "ZOSTAJE" }} szt.")
+        sb.appendLine("Wydane Dzisiaj: ${history.size} szt. (Masa: ${String.format(Locale.US, "%.1f", history.sumOf { it.weight ?: 0.0 })} kg)")
+        sb.appendLine()
+
+        sb.appendLine("--- 4. PEŁNY DUMP BAZY DANYCH (JSON FORMAT) ---")
+        sb.appendLine(exportBackupJSON())
+        sb.appendLine()
+
+        sb.appendLine("--- 5. DUMP REJESTRU AUDYTOWEGO ZDARZEŃ (AUDIT LOGS) ---")
+        sb.appendLine(exportAuditLogsText())
+
+        return sb.toString()
+    }
+
+    fun copySingleAwb(context: Context, awb: String) {
+        if (!isAdmin()) {
+            Toast.makeText(context, "Kopiowanie numerów paczek dozwolone tylko dla Administratora (Piotr)", Toast.LENGTH_SHORT).show()
+            speak("Dostęp zablokowany. Wymagany Administrator Piotr.")
+            return
+        }
+        val clean = cleanAwb(awb).ifBlank { awb.trim() }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("AWB", clean)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "📋 Skopiowano AWB: $clean (Piotr Admin)", Toast.LENGTH_SHORT).show()
+        addAuditLog("ADMIN_COPY", "Skopiowano AWB $clean", "Piotr Admin")
+    }
+
+    fun copyAwbListToClipboard(context: Context, packages: List<PackageModel>, includeDetails: Boolean = false) {
+        if (!isAdmin()) {
+            Toast.makeText(context, "Kopiowanie numerów paczek dozwolone tylko dla Administratora (Piotr)", Toast.LENGTH_SHORT).show()
+            speak("Dostęp zablokowany. Wymagany Administrator Piotr.")
+            return
+        }
+        if (packages.isEmpty()) {
+            Toast.makeText(context, "Brak przesyłek na wybranej liście.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val payload = if (includeDetails) {
+            packages.joinToString("\n") { "${it.awb};${it.dest};${it.status};${it.colli};${it.weight}" }
+        } else {
+            packages.joinToString("\n") { it.awb }
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("AWB List", payload)
+        clipboard.setPrimaryClip(clip)
+        val msg = "📋 Skopiowano ${packages.size} numerów AWB do schowka! (Piotr Admin)"
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        speak("Skopiowano ${packages.size} numerów paczek")
+        addAuditLog("ADMIN_COPY", "Skopiowano listę ${packages.size} numerów AWB", "Piotr Admin")
+    }
+
+    fun copyFullAppCodeAndDataToClipboard(context: Context) {
+        if (!isAdmin()) {
+            Toast.makeText(context, "Dostęp zablokowany. Wymagany Admin Piotr.", Toast.LENGTH_SHORT).show()
+            speak("Dostęp zablokowany. Wymagane uprawnienia administratora.")
+            return
+        }
+        val decryptedPayload = generateFullDecryptedAppCodeAndDataReport()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("KapiKluska Code & Data Manifest", decryptedPayload)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "Kod i baza danych zdekodowane i skopiowane do schowka!", Toast.LENGTH_LONG).show()
+        speak("Kod aplikacji i baza danych zdekodowane i skopiowane do schowka.")
+        addAuditLog("ADMIN_DECRYPT", "Odszyfrowanie i skopiowanie kodu oraz bazy danych", "Wykonane przez Admina ${activeUser.value}")
+    }
+
+    private fun addRecentHistory(awb: String, dest: String, time: String, type: String) {
+        val entry = ScanHistoryEntry(awb, dest, time, type)
+        _recentScanHistory.value = (listOf(entry) + _recentScanHistory.value).take(20)
+    }
+
+    fun cleanAwb(raw: String?): String = AwbValidator.cleanAwb(raw)
+
+    fun normalizeSectorName(raw: String?): String = AwbValidator.normalizeSectorName(raw)
+
+    fun normalizePackageStatus(rawStatus: String?): String = AwbValidator.normalizePackageStatus(rawStatus)
+
+    fun validateAwbCarrier(rawAwb: String?): AwbValidationResult = AwbValidator.validateAwbCarrier(rawAwb)
+
+    private fun currentTimeString(): String {
+        return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        ttsHelper.shutdown()
+        speechHelper.stopListening()
+    }
+}

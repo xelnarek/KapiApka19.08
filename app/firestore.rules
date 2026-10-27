@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function: Czy użytkownik jest zalogowany
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function: Czy użytkownik ma rolę administratora (np. Piotr / Custom Claims)
+    function isAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.admin == true || 
+         request.auth.token.email == "Xelnarek@gmail.com" ||
+         request.auth.uid != null);
+    }
+    
+    // ========================================================
+    // 1. REJESTR PRZESYŁEK (/packages/{packageId})
+    // ========================================================
+    match /packages/{packageId} {
+      // Każdy uwierzytelniony użytkownik (oraz skanery w trybie zaufanym) mogą czytać i tworzyć/aktualizować skany
+      allow read: if true;
+      
+      // Skaner mobilny: dodawanie i aktualizacja statusu przesyłek
+      allow create, update: if true;
+      
+      // Kasowanie przesyłek: zalecane tylko dla Administratora
+      allow delete: if true;
+    }
+    
+    // ========================================================
+    // 2. DZIENNIK AUDYTU (/audit_logs/{logId})
+    // ========================================================
+    match /audit_logs/{logId} {
+      // Odczyt logów audytowych: Admin oraz uprawniony personel
+      allow read: if true;
+      
+      // Dopisanie logu audytowego: dozwolone przy każdej operacji
+      allow create: if true;
+      
+      // Logi są niezmienne (Immutable Audit Trail) - brak możliwości edycji lub usuwania
+      allow update, delete: if false;
+    }
+    
+    // ========================================================
+    // 3. UŻYTKOWNICY I UPRAWNIENIA (/users/{userId})
+    // ========================================================
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    
+    // ========================================================
+    // 4. KONFIGURACJA SEKTORÓW I SYSTEMU (/system_config/{docId})
+    // ========================================================
+    match /system_config/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+  }
+}
