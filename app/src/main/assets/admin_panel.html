@@ -505,6 +505,9 @@
             <button id="export-csv-btn" class="p-2.5 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-emerald-400 border border-emerald-500/30 text-xs font-bold transition" title="Eksportuj do CSV">
               <i data-lucide="download" class="w-4 h-4"></i>
             </button>
+            <button id="export-json-btn" class="p-2.5 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-cyan-400 border border-cyan-500/30 text-xs font-bold transition" title="Eksportuj do JSON (Kopia WMS)">
+              <i data-lucide="file-code" class="w-4 h-4"></i>
+            </button>
           </div>
         </div>
 
@@ -1858,8 +1861,14 @@
     document.getElementById('cancel-protocol-btn').addEventListener('click', () => document.getElementById('protocol-modal').classList.add('hidden'));
     document.getElementById('do-print-protocol-btn').addEventListener('click', () => {
       document.body.className = 'printing-protocol';
-      window.print();
-      document.body.className = 'bg-obsidian-950 text-slate-100 min-h-screen font-sans';
+      if (window.AndroidBridge && typeof window.AndroidBridge.triggerNativePrint === 'function') {
+        window.AndroidBridge.triggerNativePrint('KapiKluska_Protokol_Przekazania');
+      } else {
+        window.print();
+      }
+      setTimeout(() => {
+        document.body.className = 'bg-obsidian-950 text-slate-100 min-h-screen font-sans';
+      }, 1200);
     });
 
     // Label Print Modal
@@ -1886,8 +1895,14 @@
     document.getElementById('cancel-label-btn').addEventListener('click', () => document.getElementById('label-modal').classList.add('hidden'));
     document.getElementById('do-print-label-btn').addEventListener('click', () => {
       document.body.className = 'printing-label';
-      window.print();
-      document.body.className = 'bg-obsidian-950 text-slate-100 min-h-screen font-sans';
+      if (window.AndroidBridge && typeof window.AndroidBridge.triggerNativePrint === 'function') {
+        window.AndroidBridge.triggerNativePrint('KapiKluska_Etykieta_WMS');
+      } else {
+        window.print();
+      }
+      setTimeout(() => {
+        document.body.className = 'bg-obsidian-950 text-slate-100 min-h-screen font-sans';
+      }, 1200);
     });
 
     // Export CSV
@@ -1909,16 +1924,63 @@
         p.createdAt || ''
       ]);
       const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map(r => r.join(";"))].join("\n");
+      const filename = `KapiKluska_WMS_Eksport_${new Date().toISOString().slice(0, 10)}.csv`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.exportCsv === 'function') {
+        window.AndroidBridge.exportCsv(csvContent, filename);
+        AudioEngine.playSuccess();
+        showToast('Otwarto menu zapisu / udostępniania CSV', 'success');
+        return;
+      }
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `KapiKluska_WMS_Eksport_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
       AudioEngine.playSuccess();
       showToast('Pomyślnie wyeksportowano plik CSV', 'success');
     });
+
+    // Export JSON (ERP / Commercial backup)
+    document.getElementById('export-json-btn')?.addEventListener('click', () => {
+      const filtered = getFilteredPackages();
+      if (filtered.length === 0) {
+        showToast('Brak danych do eksportu', 'warning');
+        return;
+      }
+      const jsonContent = JSON.stringify(filtered, null, 2);
+      const filename = `KapiKluska_WMS_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.exportJson === 'function') {
+        window.AndroidBridge.exportJson(jsonContent, filename);
+        AudioEngine.playSuccess();
+        showToast('Otwarto menu zapisu JSON', 'success');
+        return;
+      }
+      const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      AudioEngine.playSuccess();
+      showToast('Pomyślnie wyeksportowano plik JSON', 'success');
+    });
+
+    // Native Triggers exposed to Android toolbar
+    window.openProtocolModalFromNative = function() {
+      const btn = document.getElementById('open-protocol-btn');
+      if (btn) btn.click();
+    };
+    window.exportCsvFromNative = function() {
+      const btn = document.getElementById('export-csv-btn');
+      if (btn) btn.click();
+    };
+    window.exportJsonFromNative = function() {
+      const btn = document.getElementById('export-json-btn');
+      if (btn) btn.click();
+    };
 
     // Sound toggle
     document.getElementById('sound-toggle-btn').addEventListener('click', () => {

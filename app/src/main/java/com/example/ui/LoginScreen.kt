@@ -53,6 +53,12 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
     var adminPassInput by remember { mutableStateOf("") }
     var adminPassError by remember { mutableStateOf("") }
 
+    val allowedUsers by viewModel.allowedUsers.collectAsState()
+    val nonAdminUsers = remember(allowedUsers) {
+        val list = allowedUsers.filter { !it.equals("Piotr", ignoreCase = true) }
+        if (list.isEmpty()) listOf("Użytkownik", "Użytkownik2") else list
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -202,58 +208,47 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                     }
                 }
 
-                // Operator Profiles Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            coroutineScope.launch {
-                                val err = viewModel.loginWithCredentials("Użytkownik", "")
-                                if (err != null) {
-                                    errorMsg = err
+                // Operator Profiles Dynamic List
+                nonAdminUsers.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEachIndexed { index, opName ->
+                            val opBorderColor = if (index % 2 == 0) NeonB25.copy(alpha = 0.7f) else NeonPaton.copy(alpha = 0.7f)
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val err = viewModel.loginWithCredentials(opName, "")
+                                        if (err != null) {
+                                            errorMsg = err
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DarkBackground.copy(alpha = 0.85f)
+                                ),
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                border = BorderStroke(1.2.dp, opBorderColor),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("👤", fontSize = 12.sp)
+                                    Text(
+                                        opName,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1
+                                    )
                                 }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DarkBackground.copy(alpha = 0.8f)
-                        ),
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        border = BorderStroke(1.2.dp, NeonB25.copy(alpha = 0.6f)),
-                        modifier = Modifier.weight(1f).height(44.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("👤", fontSize = 12.sp)
-                            Text("Użytkownik", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         }
-                    }
-
-                    Button(
-                        onClick = {
-                            coroutineScope.launch {
-                                val err = viewModel.loginWithCredentials("Użytkownik2", "")
-                                if (err != null) {
-                                    errorMsg = err
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DarkBackground.copy(alpha = 0.8f)
-                        ),
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        border = BorderStroke(1.2.dp, NeonPaton.copy(alpha = 0.6f)),
-                        modifier = Modifier.weight(1f).height(44.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("👤", fontSize = 12.sp)
-                            Text("Użytkownik2", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

@@ -16,12 +16,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.*
+
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +77,7 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
             .fillMaxWidth()
             .background(SurfaceDark)
             .border(1.dp, BorderDark)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -80,23 +85,24 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(NeonB25, CircleShape)
+                        .shadow(4.dp, CircleShape, ambientColor = NeonB25, spotColor = NeonB25)
+                )
                 Text(
                     text = "STATUS SEKTORÓW DZIŚ",
                     color = NeonB25,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(NeonZostaje, CircleShape)
+                    letterSpacing = 0.8.sp
                 )
             }
             
             if (onClose != null) {
-                IconButton(onClick = onClose, modifier = Modifier.size(24.dp)) {
-                    Text("✕", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onClose, modifier = Modifier.size(26.dp)) {
+                    Text("✕", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Black)
                 }
             }
         }
@@ -124,8 +130,19 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(DarkBackground, RoundedCornerShape(8.dp))
-                        .border(1.dp, sectorColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(SurfaceVariantDark, DarkBackgroundElevated)
+                            )
+                        )
+                        .border(
+                            BorderStroke(
+                                1.dp,
+                                if (isComplete) NeonZostaje.copy(alpha = 0.8f) else sectorColor.copy(alpha = 0.5f)
+                            ),
+                            RoundedCornerShape(10.dp)
+                        )
                         .padding(horizontal = 6.dp, vertical = 6.dp)
                 ) {
                     Row(
@@ -137,24 +154,25 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
                             text = sector,
                             color = sectorColor,
                             fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
+                            fontSize = 11.sp,
+                            letterSpacing = 0.5.sp
                         )
                         Text(
-                            text = "$d/$t",
-                            color = if (isComplete) NeonZostaje else TextPrimary,
+                            text = if (isComplete && t > 0) "✓ $d/$t" else "$d/$t",
+                            color = if (isComplete && t > 0) NeonZostaje else TextPrimary,
                             fontWeight = FontWeight.Black,
                             fontSize = 10.sp
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
+                            .height(5.dp)
                             .clip(CircleShape),
-                        color = sectorColor,
-                        trackColor = SurfaceDark
+                        color = if (isComplete && t > 0) NeonZostaje else sectorColor,
+                        trackColor = SurfaceInput
                     )
                 }
             }
@@ -336,53 +354,70 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                         IconButton(
                             onClick = { showAuditLogDialog = true },
                             modifier = Modifier
-                                .size(30.dp)
-                                .background(if (showAuditLogDialog) NeonZostaje.copy(alpha = 0.2f) else SurfaceDark, RoundedCornerShape(6.dp))
-                                .border(1.dp, if (showAuditLogDialog) NeonZostaje else BorderDark, RoundedCornerShape(6.dp))
+                                .size(32.dp)
+                                .background(if (showAuditLogDialog) NeonZostaje.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (showAuditLogDialog) NeonZostaje.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
                         ) {
-                            Text("📜", fontSize = 10.sp)
+                            Icon(
+                                imageVector = Icons.Filled.History,
+                                contentDescription = "Dziennik zdarzeń",
+                                tint = if (showAuditLogDialog) NeonZostaje else TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
 
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
 
                         // Full Screen Mode Toggle Button
                         IconButton(
                             onClick = { toggleFullScreen() },
                             modifier = Modifier
-                                .size(30.dp)
-                                .background(if (isFullScreen) NeonPaton.copy(alpha = 0.2f) else SurfaceDark, RoundedCornerShape(6.dp))
-                                .border(1.dp, if (isFullScreen) NeonPaton else BorderDark, RoundedCornerShape(6.dp))
+                                .size(32.dp)
+                                .background(if (isFullScreen) NeonPaton.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (isFullScreen) NeonPaton.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
                         ) {
-                            Text(if (isFullScreen) "🔲" else "📺", fontSize = 10.sp)
+                            Icon(
+                                imageVector = if (isFullScreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                contentDescription = "Pełny ekran",
+                                tint = if (isFullScreen) NeonPaton else TextSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
 
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
 
+                        // Sector Widget Toggle Button
                         IconButton(
                             onClick = { showSectorWidget = !showSectorWidget },
                             modifier = Modifier
-                                .size(30.dp)
-                                .background(if (showSectorWidget) NeonB25.copy(alpha = 0.2f) else SurfaceDark, RoundedCornerShape(6.dp))
-                                .border(1.dp, if (showSectorWidget) NeonB25 else BorderDark, RoundedCornerShape(6.dp))
+                                .size(32.dp)
+                                .background(if (showSectorWidget) NeonB25.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (showSectorWidget) NeonB25.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
                         ) {
-                            Text("📊", fontSize = 10.sp)
+                            Icon(
+                                imageVector = Icons.Filled.BarChart,
+                                contentDescription = "Statystyki sektorów",
+                                tint = if (showSectorWidget) NeonB25 else TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
 
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
 
+                        // Audio Toggle Button
                         IconButton(
                             onClick = { viewModel.toggleAudio() },
                             modifier = Modifier
                                 .padding(end = 4.dp)
-                                .size(30.dp)
-                                .background(SurfaceDark, RoundedCornerShape(6.dp))
-                                .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
+                                .size(32.dp)
+                                .background(if (audioEnabled) NeonZostaje.copy(alpha = 0.15f) else SurfaceDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (audioEnabled) NeonZostaje.copy(alpha = 0.7f) else BorderDark, RoundedCornerShape(8.dp))
                         ) {
                             Icon(
                                 imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                                 contentDescription = "Dźwięk",
                                 tint = if (audioEnabled) NeonZostaje else TextSecondary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     },
@@ -421,9 +456,10 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .background(SurfaceDark, androidx.compose.foundation.shape.CircleShape)
-                            .border(1.dp, BorderDark, androidx.compose.foundation.shape.CircleShape)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SurfaceDark)
+                            .border(BorderStroke(1.2.dp, BorderLight), RoundedCornerShape(14.dp))
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -439,19 +475,19 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 Screen.WebAdmin -> NeonB25
                             }
     
-                            val countText = when (screen) {
-                                Screen.Import -> if (stagingList.isNotEmpty()) " (${stagingList.size})" else ""
-                                Screen.Database -> if (inboundPackages.isNotEmpty()) " (${inboundPackages.size})" else ""
-                                else -> ""
+                            val count = when (screen) {
+                                Screen.Import -> stagingList.size
+                                Screen.Database -> inboundPackages.size
+                                else -> 0
                             }
     
                             // Animated Selection Background
                             val animatedBgColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (isSelected) tileAccent.copy(alpha = 0.2f) else Color.Transparent,
+                                targetValue = if (isSelected) tileAccent.copy(alpha = 0.32f) else Color.Transparent,
                                 label = "TabBackground"
                             )
                             val animatedBorderColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (isSelected) tileAccent.copy(alpha = 0.8f) else Color.Transparent,
+                                targetValue = if (isSelected) tileAccent else Color.Transparent,
                                 label = "TabBorder"
                             )
                             val animatedTextColor by androidx.compose.animation.animateColorAsState(
@@ -463,12 +499,12 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(animatedBgColor)
-                                    .border(1.dp, animatedBorderColor, androidx.compose.foundation.shape.CircleShape)
+                                    .border(BorderStroke(1.2.dp, animatedBorderColor), RoundedCornerShape(10.dp))
                                     .then(
                                         if (isSelected) {
-                                            Modifier.shadow(8.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = tileAccent, spotColor = tileAccent)
+                                            Modifier.shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = tileAccent, spotColor = tileAccent)
                                         } else Modifier
                                     )
                                     .clickable {
@@ -483,23 +519,46 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 2.dp)
                                 ) {
                                     Icon(
                                         imageVector = screen.icon,
                                         contentDescription = screen.title,
-                                        tint = if (isSelected) tileAccent else TextSecondary,
+                                        tint = if (isSelected) Color.White else TextSecondary,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = screen.title.uppercase() + countText,
+                                        text = screen.title.uppercase(),
                                         color = animatedTextColor,
                                         fontSize = 9.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                                        letterSpacing = 0.5.sp,
+                                        letterSpacing = 0.4.sp,
                                         maxLines = 1
                                     )
+                                    if (count > 0) {
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .background(
+                                                    if (isSelected) tileAccent else DarkBackgroundElevated,
+                                                    RoundedCornerShape(6.dp)
+                                                )
+                                                .border(
+                                                    0.8.dp,
+                                                    if (isSelected) Color.White else BorderDark,
+                                                    RoundedCornerShape(6.dp)
+                                                )
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = if (count > 999) "999+" else "$count",
+                                                color = if (isSelected) Color.Black else TextSecondary,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Black
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

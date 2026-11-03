@@ -302,12 +302,12 @@ fun ImportTab(viewModel: AppViewModel) {
 
                         IconButton(
                             onClick = { isGlobalHelperVisible = !isGlobalHelperVisible },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(46.dp)
                         ) {
                             Text(
                                 if (isGlobalHelperVisible) "▲ ZWIŃ" else "▼ ROZWIŃ",
                                 color = TextSecondary,
-                                fontSize = 8.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -333,15 +333,15 @@ fun ImportTab(viewModel: AppViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(34.dp)
+                                        .height(46.dp)
                                         .background(
                                             if (isSel) color.copy(alpha = 0.25f) else DarkBackground,
-                                            RoundedCornerShape(6.dp)
+                                            RoundedCornerShape(8.dp)
                                         )
                                         .border(
                                             1.dp,
                                             if (isSel) color else BorderDark,
-                                            RoundedCornerShape(6.dp)
+                                            RoundedCornerShape(8.dp)
                                         )
                                         .clickable { setGlobalStatus(st) },
                                     contentAlignment = Alignment.Center
@@ -350,11 +350,11 @@ fun ImportTab(viewModel: AppViewModel) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(if (st == "OCZEKIWANIE") "⏳" else "📦", fontSize = 11.sp)
+                                        Text(if (st == "OCZEKIWANIE") "⏳" else "📦", fontSize = 12.sp)
                                         Text(
                                             if (st == "OCZEKIWANIE") "OCZEKIWANIE (Awizacja)" else "ZOSTAJE (Magazyn)",
                                             color = if (isSel) color else TextSecondary,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Black
                                         )
                                     }
@@ -398,9 +398,9 @@ fun ImportTab(viewModel: AppViewModel) {
                         } else {
                             IconButton(
                                 onClick = { viewModel.showImapConfigDialog.value = true },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(46.dp)
                             ) {
-                                Icon(Icons.Filled.Settings, contentDescription = "Ustawienia IMAP", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.Settings, contentDescription = "Ustawienia IMAP", tint = TextSecondary, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -412,16 +412,16 @@ fun ImportTab(viewModel: AppViewModel) {
                     ) {
                         Text(
                             "Skrzynka: $imapUser ($imapHost:993)",
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = NeonB10
                         )
                         TextButton(
                             onClick = { viewModel.showImapConfigDialog.value = true },
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.height(20.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
                         ) {
-                            Text("⚙️ ZMIEŃ HASŁO / SERWER", fontSize = 8.sp, color = TextSecondary)
+                            Text("⚙️ ZMIEŃ HASŁO / SERWER", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -443,16 +443,16 @@ fun ImportTab(viewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(30.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(6.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(6.dp))
+                                    .height(46.dp)
+                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
                                     .clickable { imapImportStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
                                     color = if (isSel) color else TextSecondary,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Black
                                 )
                             }
@@ -478,22 +478,22 @@ fun ImportTab(viewModel: AppViewModel) {
                         Button(
                             onClick = { viewModel.syncFromInbox(directToDb = true, defaultStatus = imapImportStatus) },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            modifier = Modifier.weight(1.3f).height(38.dp),
+                            modifier = Modifier.weight(1.3f).height(48.dp),
                             shape = RoundedCornerShape(8.dp),
                             enabled = !isSyncing
                         ) {
-                            Text("⚡ ODBIERZ ($imapImportStatus)", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
+                            Text("⚡ ODBIERZ ($imapImportStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
                         }
 
                         Button(
                             onClick = { viewModel.syncFromInbox(directToDb = false, defaultStatus = imapImportStatus) },
                             colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, BorderDark),
                             enabled = !isSyncing
                         ) {
-                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = TextPrimary)
+                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
@@ -529,10 +529,10 @@ fun ImportTab(viewModel: AppViewModel) {
                                     packagePasteText = clipText
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(40.dp)
                         ) {
-                            Text("📋 WKLEJ ZE SCHOWKA", fontSize = 9.sp, fontWeight = FontWeight.Black, color = NeonB10)
+                            Text("📋 WKLEJ ZE SCHOWKA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonB10)
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -555,16 +555,16 @@ fun ImportTab(viewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(30.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(6.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(6.dp))
+                                    .height(46.dp)
+                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
                                     .clickable { bulkPackageStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
                                     color = if (isSel) color else TextSecondary,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Black
                                 )
                             }
@@ -578,7 +578,7 @@ fun ImportTab(viewModel: AppViewModel) {
                         onValueChange = { packagePasteText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(85.dp),
+                            .height(95.dp),
                         placeholder = { Text("Wklej treść maila lub listę:\n111111111111 1 20\n111111111111,1,30\n111111111111;1;10\n111111111111|1|10\n111111111111;2\n111111111111", color = TextSecondary.copy(alpha = 0.5f), fontSize = 10.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
@@ -604,10 +604,10 @@ fun ImportTab(viewModel: AppViewModel) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = if (bulkPackageStatus == "OCZEKIWANIE") NeonWc else NeonZostaje),
-                            modifier = Modifier.weight(1.3f).height(38.dp),
+                            modifier = Modifier.weight(1.3f).height(48.dp),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("⚡ BAZA ($bulkPackageStatus)", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.Black)
+                            Text("⚡ BAZA ($bulkPackageStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.Black)
                         }
 
                         Button(
@@ -618,11 +618,11 @@ fun ImportTab(viewModel: AppViewModel) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                            modifier = Modifier.weight(1f).height(38.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = TextPrimary)
+                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
@@ -683,10 +683,10 @@ fun ImportTab(viewModel: AppViewModel) {
                         colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(36.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("DODAJ SEKTORY", fontWeight = FontWeight.Black, fontSize = 10.sp)
+                        Text("DODAJ SEKTORY", fontWeight = FontWeight.Black, fontSize = 11.sp)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -704,16 +704,16 @@ fun ImportTab(viewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(30.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(6.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(6.dp))
+                                    .height(46.dp)
+                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
                                     .clickable { fileImportStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
                                     color = if (isSel) color else TextSecondary,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Black
                                 )
                             }
@@ -730,11 +730,11 @@ fun ImportTab(viewModel: AppViewModel) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(34.dp)
-                                .background(DarkBackground, RoundedCornerShape(6.dp))
-                                .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
+                                .height(46.dp)
+                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                                 .clickable { modeExpanded = true }
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Row(
@@ -742,8 +742,8 @@ fun ImportTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(autoDetectMode, color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                                Text("▼", color = TextSecondary, fontSize = 8.sp)
+                                Text(autoDetectMode, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                Text("▼", color = TextSecondary, fontSize = 9.sp)
                             }
                         }
 
@@ -776,10 +776,10 @@ fun ImportTab(viewModel: AppViewModel) {
                                 filePickerLauncher.launch("*/*")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = if (fileImportStatus == "OCZEKIWANIE") NeonWc else NeonZostaje),
-                            modifier = Modifier.fillMaxWidth().height(36.dp),
-                            shape = RoundedCornerShape(6.dp)
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("📄 PLIK DO BAZY ($fileImportStatus)", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.Black)
+                            Text("📄 PLIK DO BAZY ($fileImportStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.Black)
                         }
 
                         Button(
@@ -788,10 +788,10 @@ fun ImportTab(viewModel: AppViewModel) {
                                 filePickerLauncher.launch("*/*")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                            modifier = Modifier.fillMaxWidth().height(36.dp),
-                            shape = RoundedCornerShape(6.dp)
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("🧭 PLIK DO SEKTORÓW", fontWeight = FontWeight.Black, fontSize = 10.sp)
+                            Text("🧭 PLIK DO SEKTORÓW", fontWeight = FontWeight.Black, fontSize = 11.sp)
                         }
 
                         Button(
@@ -801,10 +801,10 @@ fun ImportTab(viewModel: AppViewModel) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(NeonB10)),
-                            modifier = Modifier.fillMaxWidth().height(36.dp),
-                            shape = RoundedCornerShape(6.dp)
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("⬆ WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = NeonB10, fontWeight = FontWeight.Black, fontSize = 10.sp)
+                            Text("⬆ WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = NeonB10, fontWeight = FontWeight.Black, fontSize = 11.sp)
                         }
                     }
 
@@ -897,16 +897,16 @@ fun ImportTab(viewModel: AppViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(30.dp)
-                                        .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(6.dp))
-                                        .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(6.dp))
+                                        .height(46.dp)
+                                        .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
+                                        .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
                                         .clickable { ocrPackageStatus = st },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
                                         color = if (isSel) color else TextSecondary,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Black
                                     )
                                 }
@@ -933,12 +933,12 @@ fun ImportTab(viewModel: AppViewModel) {
                             colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp),
+                                .height(48.dp),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("📸 APARAT", fontWeight = FontWeight.Black, fontSize = 10.sp)
+                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("📸 APARAT", fontWeight = FontWeight.Black, fontSize = 11.sp)
                         }
 
                         Button(
@@ -947,12 +947,12 @@ fun ImportTab(viewModel: AppViewModel) {
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(NeonB25)),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp),
+                                .height(48.dp),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = NeonB25, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("📁 GALERIA", color = NeonB25, fontWeight = FontWeight.Black, fontSize = 10.sp)
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("📁 GALERIA", color = NeonB25, fontWeight = FontWeight.Black, fontSize = 11.sp)
                         }
                     }
 
@@ -1586,32 +1586,32 @@ fun ImportTab(viewModel: AppViewModel) {
                                     onClick = {
                                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(item.awb))
                                     },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
-                                    Text("📋", fontSize = 11.sp)
+                                    Text("📋", fontSize = 14.sp)
                                 }
                             }
 
-                            // Quick Action Buttons (Accept / Reject)
+                            // Quick Action Buttons (Accept / Reject) - Glove friendly 46dp
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
                                     onClick = { viewModel.acceptStagingItem(item.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.height(30.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(46.dp)
                                 ) {
-                                    Text("✔ ZATWIERDŹ", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                    Text("✔ ZATWIERDŹ", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black)
                                 }
                                 Button(
                                     onClick = { viewModel.rejectStagingItem(item.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
                                     border = BorderStroke(1.dp, NeonError),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.height(30.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(46.dp)
                                 ) {
-                                    Text("✕", color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                    Text("✕", color = NeonError, fontSize = 14.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                         }

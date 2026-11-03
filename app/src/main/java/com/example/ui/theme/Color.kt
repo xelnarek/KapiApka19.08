@@ -3,50 +3,83 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Super Premium Matte Industrial Charcoal & Deep Graphite Palette (Anti-Glare, Eye-Safe)
-val DarkBackground = Color(0xFF0C0E12)          // Deep Matte Obsidian (#0C0E12)
-val DarkBackgroundElevated = Color(0xFF13171F)  // Elevated Matte Panel (#13171F)
-val SurfaceDark = Color(0xFF181C24)             // Smooth Matte Titanium Surface (#181C24)
-val SurfaceGlass = Color(0xE6181C24)            // Matte Frosted Glass Layer
-val SurfaceVariantDark = Color(0xFF1E232E)       // Card & Section Container Background
-val SurfaceCardHighlight = Color(0xFF252C3A)     // Elevated hover / header surface
-val SurfaceInput = Color(0xFF0F1218)            // High contrast recessed matte input
-val BorderDark = Color(0xFF28303E)              // Subtle Precision Titanium Border
-val BorderLight = Color(0x22FFFFFF)             // Soft Matte Glass Border
-val BorderGlow = Color(0x440EA5E9)              // Subtle Matte Cyan Border Accent
+// ============================================================================
+// Ultra-HD High-Contrast Cyber-Industrial Logistics Palette (Razor-Sharp, Vibrant)
+// ============================================================================
 
-// Typography Colors (Crisp, High-Legibility Logistics Contrast)
-val TextPrimary = Color(0xFFF1F5F9)            // Pure Crisp White/Slate Text
-val TextSecondary = Color(0xFF94A3B8)          // Muted Slate Text (Eye-Safe)
-val TextMuted = Color(0xFF64748B)              // Tertiary Subtle Gray
-val TextAccent = Color(0xFF38BDF8)             // Soft Sky Blue Accent
+// Backgrounds & Surface Depths (Pitch Obsidian Canvas for Maximum Contrast)
+val DarkBackground = Color(0xFF030712)          // Pure Pitch Obsidian Midnight Canvas
+val DarkBackgroundElevated = Color(0xFF0B1120)  // Deep Cockpit Slate Base Panel
+val SurfaceDark = Color(0xFF0F172A)             // Rich Dark Titanium Slate Surface
+val SurfaceGlass = Color(0xF20F172A)            // Crisp Frosted Glass Layer
+val SurfaceVariantDark = Color(0xFF162036)       // Elevated Card & Section Container
+val SurfaceCardHighlight = Color(0xFF1E293B)     // Specular Highlight Surface
+val SurfaceInput = Color(0xFF060A13)            // Deep Recessed High-Contrast Chamber
 
-// Accent & Status Indicators (Matte, Muted Luxury Tones - No Harsh Glare)
-val NeonPaton = Color(0xFF8B5CF6)               // Matte Amethyst Violet (Paton)
-val NeonB25 = Color(0xFF0EA5E9)                 // Matte Precision Cyan (B25 / Active)
-val NeonB10 = Color(0xFF3B82F6)                 // Matte Sapphire Blue (B10)
-val NeonWc = Color(0xFFD97706)                  // Matte Amber Ochre (WC / Awizacja / Oczekiwanie)
-val NeonZostaje = Color(0xFF10B981)             // Matte Emerald Sage Green (Zostaje / Fizyczne przyjęcie)
-val NeonError = Color(0xFFEF4444)               // Matte Crimson Rose (Błąd / Odrzucenie / Duplikat)
-val NeonIssued = Color(0xFF6366F1)              // Matte Indigo (Wydana)
-val StatusWarning = Color(0xFFF59E0B)           // Matte Warm Amber
+// Precision High-Definition Borders
+val BorderDark = Color(0xFF1E293B)              // Crisp Structural Border
+val BorderLight = Color(0x4D38BDF8)             // Crisp Laser Hairline Border
+val BorderGlow = Color(0x9900F0FF)              // High-Definition Electric Cyan Rim Glow
+val BorderSpecular = Color(0x66FFFFFF)          // High-Luminance Crisp Specular Rim
+val BorderAmber = Color(0x99FFB300)             // Crisp Amber Rim
+val BorderGreen = Color(0x9900E676)             // Crisp Emerald Rim
+val BorderPurple = Color(0x99B026FF)            // Crisp Amethyst Rim
 
-// Subtle Ambient Gradients (Smooth & Non-Distracting)
+// Typography Colors (Maximum Crispness & Subpixel Contrast)
+val TextPrimary = Color(0xFFFFFFFF)            // 100% Pure Brilliant White
+val TextSecondary = Color(0xFFCBD5E1)          // Crisp Light Slate Silver (Ultra-Readable)
+val TextMuted = Color(0xFF8193B0)              // Clean Mid Slate (No Blurriness)
+val TextAccent = Color(0xFF00F0FF)             // Laser Cyan Accent
+
+// Sector & Status Accents (Vivid, High-Luminance Laser Tones - Zero Dullness)
+val NeonPaton = Color(0xFFB026FF)               // Laser Royal Amethyst (PATON)
+val NeonB25 = Color(0xFF00F0FF)                 // Ultra-Crisp Laser Cyan (B25 / Active)
+val NeonB10 = Color(0xFF3882F6)                 // Electric Sapphire Cobalt (B10)
+val NeonWc = Color(0xFFFFB300)                  // Intense High-Energy Amber Gold (WC / Awizacja)
+val NeonZostaje = Color(0xFF00E676)             // Electric Neon Emerald Green (ZOSTAJE)
+val NeonError = Color(0xFFFF1744)               // Laser Hyper Crimson (Błąd / Odrzucenie)
+val NeonIssued = Color(0xFF6366F1)              // Vivid Royal Indigo (Wydana)
+val StatusWarning = Color(0xFFFF9100)           // Blaze Orange Amber
+
+// Authentic Courier Brand Accents
+val CarrierDhlYellow = Color(0xFFFFCC00)        // Official DHL Brilliant Canary Yellow
+val CarrierDhlRed = Color(0xFFD40511)           // Official DHL Flame Red
+val CarrierFedExPurple = Color(0xFF7C3AED)      // Official FedEx Deep Royal Violet
+val CarrierFedExOrange = Color(0xFFFF6600)      // Official FedEx Blaze Orange
+
+// Razor-Sharp Ambient Gradients & Specular Edge Brushes
 val CardGradientDark = Brush.verticalGradient(
     colors = listOf(SurfaceDark, DarkBackgroundElevated)
 )
 
+val SurfaceGradientCard = Brush.linearGradient(
+    colors = listOf(SurfaceDark, SurfaceVariantDark)
+)
+
 val GlowGradientCyan = Brush.linearGradient(
-    colors = listOf(NeonB25.copy(alpha = 0.15f), Color.Transparent)
+    colors = listOf(NeonB25.copy(alpha = 0.35f), Color.Transparent)
 )
 
 val GlowGradientGreen = Brush.linearGradient(
-    colors = listOf(NeonZostaje.copy(alpha = 0.15f), Color.Transparent)
+    colors = listOf(NeonZostaje.copy(alpha = 0.35f), Color.Transparent)
 )
 
 val GlowGradientAmber = Brush.linearGradient(
-    colors = listOf(NeonWc.copy(alpha = 0.15f), Color.Transparent)
+    colors = listOf(NeonWc.copy(alpha = 0.35f), Color.Transparent)
 )
 
+val GlowGradientViolet = Brush.linearGradient(
+    colors = listOf(NeonPaton.copy(alpha = 0.35f), Color.Transparent)
+)
 
+val HeaderGradient = Brush.verticalGradient(
+    colors = listOf(Color(0xFF0A1020), DarkBackground)
+)
 
+val SpecularBorderBrush = Brush.linearGradient(
+    colors = listOf(
+        Color(0x9938BDF8),
+        Color(0x221E293B),
+        Color(0x88B026FF)
+    )
+)

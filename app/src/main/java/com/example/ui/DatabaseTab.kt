@@ -79,6 +79,15 @@ fun DatabaseTab(viewModel: AppViewModel) {
     val totalHistoryColli = remember(historyPackages) { historyPackages.sumOf { it.colli ?: 1 } }
     val filteredColli = remember(filteredList) { filteredList.sumOf { it.colli ?: 1 } }
 
+    val dhlCount = remember(currentList) { currentList.count { AwbValidator.isDhl(it.awb) } }
+    val fedexCount = remember(currentList) { currentList.count { AwbValidator.isFedEx(it.awb) } }
+    val patonCount = remember(currentList) { currentList.count { it.dest == "PATON" } }
+    val b25Count = remember(currentList) { currentList.count { it.dest == "B25" } }
+    val b10Count = remember(currentList) { currentList.count { it.dest == "B10" } }
+    val wcCount = remember(currentList) { currentList.count { it.dest == "WC" } }
+    val zostajeCount = remember(currentList) { currentList.count { it.dest == "ZOSTAJE" || it.status == "ZOSTAJE" } }
+    val oczekiwanieCount = remember(currentList) { currentList.count { it.status == "OCZEKIWANIE" } }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -165,12 +174,20 @@ fun DatabaseTab(viewModel: AppViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(48.dp)
                     .background(SurfaceDark, androidx.compose.foundation.shape.CircleShape)
                     .border(
-                        1.dp,
-                        if (searchQuery.isNotBlank()) NeonPaton else BorderDark,
+                        BorderStroke(
+                            1.2.dp,
+                            if (searchQuery.isNotBlank()) NeonPaton else BorderLight
+                        ),
                         androidx.compose.foundation.shape.CircleShape
+                    )
+                    .shadow(
+                        6.dp,
+                        androidx.compose.foundation.shape.CircleShape,
+                        ambientColor = if (searchQuery.isNotBlank()) NeonPaton else Color.Transparent,
+                        spotColor = if (searchQuery.isNotBlank()) NeonPaton else Color.Transparent
                     )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart
@@ -184,14 +201,15 @@ fun DatabaseTab(viewModel: AppViewModel) {
                         Icons.Filled.Search,
                         contentDescription = "Szukaj",
                         tint = if (searchQuery.isNotBlank()) NeonPaton else TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text(
                                 "Filtruj po AWB lub sektorze...",
-                                color = TextSecondary.copy(alpha = 0.8f),
-                                fontSize = 12.sp
+                                color = TextSecondary.copy(alpha = 0.9f),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         BasicTextField(
@@ -200,7 +218,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                             singleLine = true,
                             textStyle = TextStyle(
                                 color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             ),
@@ -211,46 +229,42 @@ fun DatabaseTab(viewModel: AppViewModel) {
                     if (searchQuery.isNotBlank()) {
                         IconButton(
                             onClick = { searchQuery = "" },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(26.dp)
                         ) {
-                            Text("✕", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                            Text("✕", color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Sector, Carrier & Status Filter Chips Bar
+            // Sector, Carrier & Status Filter Chips Bar with Live Dynamic Counts
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(
-                        "WSZYSTKIE",
-                        "🟡 DHL (10)",
-                        "🔵 FEDEX (12)",
-                        "PATON",
-                        "B25",
-                        "B10",
-                        "WC",
-                        "ZOSTAJE",
-                        "OCZEKIWANIE"
-                    ).forEach { chip ->
-                        val isSelected = when (chip) {
-                            "🟡 DHL (10)" -> selectedSectorFilter == "DHL"
-                            "🔵 FEDEX (12)" -> selectedSectorFilter == "FEDEX"
-                            "ZOSTAJE" -> selectedSectorFilter == "ZOSTAJE"
-                            "OCZEKIWANIE" -> selectedSectorFilter == "OCZEKIWANIE"
-                            else -> selectedSectorFilter == chip
-                        }
-                        val chipColor = when (chip) {
-                            "🟡 DHL (10)" -> NeonZostaje
-                            "🔵 FEDEX (12)" -> NeonB25
+                    val filterChips = listOf(
+                        Triple("WSZYSTKIE", "WSZYSTKIE", currentList.size),
+                        Triple("DHL", "🟡 DHL", dhlCount),
+                        Triple("FEDEX", "🟣 FEDEX", fedexCount),
+                        Triple("PATON", "PATON", patonCount),
+                        Triple("B25", "B25", b25Count),
+                        Triple("B10", "B10", b10Count),
+                        Triple("WC", "WC", wcCount),
+                        Triple("ZOSTAJE", "ZOSTAJE", zostajeCount),
+                        Triple("OCZEKIWANIE", "OCZEKIWANIE", oczekiwanieCount)
+                    )
+
+                    filterChips.forEach { (filterKey, label, count) ->
+                        val isSelected = selectedSectorFilter == filterKey
+                        val chipColor = when (filterKey) {
+                            "DHL" -> CarrierDhlYellow
+                            "FEDEX" -> CarrierFedExPurple
                             "PATON" -> NeonPaton
                             "B25" -> NeonB25
                             "B10" -> NeonB10
@@ -261,76 +275,118 @@ fun DatabaseTab(viewModel: AppViewModel) {
 
                         Box(
                             modifier = Modifier
-                                .background(
-                                    if (isSelected) chipColor.copy(alpha = 0.25f) else SurfaceDark,
-                                    androidx.compose.foundation.shape.CircleShape
-                                )
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSelected) chipColor.copy(alpha = 0.28f) else SurfaceDark)
                                 .border(
-                                    1.dp,
-                                    if (isSelected) chipColor else BorderDark,
-                                    androidx.compose.foundation.shape.CircleShape
+                                    BorderStroke(1.2.dp, if (isSelected) chipColor else BorderDark),
+                                    RoundedCornerShape(8.dp)
                                 )
-                                .clickable {
-                                    selectedSectorFilter = when (chip) {
-                                        "🟡 DHL (10)" -> "DHL"
-                                        "🔵 FEDEX (12)" -> "FEDEX"
-                                        "ZOSTAJE" -> "ZOSTAJE"
-                                        "OCZEKIWANIE" -> "OCZEKIWANIE"
-                                        else -> chip
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .then(
+                                    if (isSelected) Modifier.shadow(6.dp, RoundedCornerShape(8.dp), ambientColor = chipColor, spotColor = chipColor)
+                                    else Modifier
+                                )
+                                .clickable { selectedSectorFilter = filterKey }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = chip,
-                                color = if (isSelected) chipColor else TextSecondary,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) Color.White else TextSecondary,
+                                    fontSize = 9.sp,
+                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .background(if (isSelected) chipColor else DarkBackgroundElevated, CircleShape)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        color = if (isSelected) Color.Black else TextSecondary,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Sub-Tab Switcher
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = SurfaceDark,
-                contentColor = NeonPaton,
+            // Sub-Tab Switcher (Modern Segmented Control)
+            Row(
                 modifier = Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SurfaceDark)
+                    .border(BorderStroke(1.dp, BorderLight), RoundedCornerShape(10.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = {
-                        Text(
-                            "DO ROZDZIELENIA: ${inboundPackages.size} ($totalInboundColli paczek)",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 8.5.sp,
-                            color = if (selectedTab == 0) NeonPaton else TextSecondary
+                // Tab 0: DO ROZDZIELENIA
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selectedTab == 0) NeonPaton.copy(alpha = 0.28f) else Color.Transparent)
+                        .border(
+                            BorderStroke(1.2.dp, if (selectedTab == 0) NeonPaton else Color.Transparent),
+                            RoundedCornerShape(8.dp)
                         )
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = {
-                        Text(
-                            "HISTORIA WYDANYCH: ${historyPackages.size} ($totalHistoryColli paczek)",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 8.5.sp,
-                            color = if (selectedTab == 1) NeonPaton else TextSecondary
+                        .then(
+                            if (selectedTab == 0) Modifier.shadow(8.dp, RoundedCornerShape(8.dp), ambientColor = NeonPaton, spotColor = NeonPaton)
+                            else Modifier
                         )
-                    }
-                )
+                        .clickable { selectedTab = 0 },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "DO ROZDZIELENIA: ${inboundPackages.size} ($totalInboundColli paczek)",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.5.sp,
+                        color = if (selectedTab == 0) Color.White else TextSecondary,
+                        letterSpacing = 0.3.sp
+                    )
+                }
+
+                // Tab 1: HISTORIA WYDANYCH
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selectedTab == 1) NeonZostaje.copy(alpha = 0.28f) else Color.Transparent)
+                        .border(
+                            BorderStroke(1.2.dp, if (selectedTab == 1) NeonZostaje else Color.Transparent),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .then(
+                            if (selectedTab == 1) Modifier.shadow(8.dp, RoundedCornerShape(8.dp), ambientColor = NeonZostaje, spotColor = NeonZostaje)
+                            else Modifier
+                        )
+                        .clickable { selectedTab = 1 },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "HISTORIA WYDANYCH: ${historyPackages.size} ($totalHistoryColli paczek)",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.5.sp,
+                        color = if (selectedTab == 1) Color.White else TextSecondary,
+                        letterSpacing = 0.3.sp
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Admin Only: Copy Packages Bar (For Piotr Admin)
             if (isPiotrAdmin) {
@@ -451,12 +507,33 @@ fun DatabaseTab(viewModel: AppViewModel) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.dp),
+                        .padding(vertical = 3.dp)
+                        .shadow(4.dp, RoundedCornerShape(10.dp), ambientColor = sectorColor.copy(alpha = 0.25f), spotColor = sectorColor.copy(alpha = 0.4f)),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, BorderDark),
+                    border = BorderStroke(
+                        1.dp,
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(sectorColor.copy(alpha = 0.65f), BorderDark)
+                        )
+                    ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
+                                .background(sectorColor)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,35 +549,35 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                     modifier = Modifier
                                         .background(
                                             when {
-                                                isDhl -> NeonWc.copy(alpha = 0.2f)
-                                                isFedex -> NeonPaton.copy(alpha = 0.2f)
-                                                else -> NeonB25.copy(alpha = 0.2f)
+                                                isDhl -> CarrierDhlYellow.copy(alpha = 0.22f)
+                                                isFedex -> CarrierFedExPurple.copy(alpha = 0.22f)
+                                                else -> NeonB25.copy(alpha = 0.22f)
                                             },
-                                            RoundedCornerShape(4.dp)
+                                            RoundedCornerShape(6.dp)
                                         )
                                         .border(
                                             1.dp,
                                             when {
-                                                isDhl -> NeonWc
-                                                isFedex -> NeonPaton
+                                                isDhl -> CarrierDhlYellow
+                                                isFedex -> CarrierFedExPurple
                                                 else -> NeonB25
                                             },
-                                            RoundedCornerShape(4.dp)
+                                            RoundedCornerShape(6.dp)
                                         )
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.5.dp)
                                 ) {
                                     Text(
                                         text = when {
                                             isDhl -> "🟡 DHL"
-                                            isFedex -> "🔵 FEDEX"
+                                            isFedex -> "🟣 FEDEX"
                                             else -> "📦 INNE"
                                         },
                                         color = when {
-                                            isDhl -> NeonWc
-                                            isFedex -> NeonPaton
+                                            isDhl -> CarrierDhlYellow
+                                            isFedex -> CarrierFedExPurple
                                             else -> NeonB25
                                         },
-                                        fontSize = 8.sp,
+                                        fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Black
                                     )
                                 }
@@ -636,26 +713,27 @@ fun DatabaseTab(viewModel: AppViewModel) {
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 IconButton(
                                     onClick = { activeTrackingPkg = pkg },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, "Śledzenie", tint = NeonB25, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, "Śledzenie", tint = NeonB25, modifier = Modifier.size(16.dp))
                                 }
 
                                 IconButton(
                                     onClick = { activeDetailPkg = pkg },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Filled.Info, "Detale", tint = NeonB10, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.Info, "Detale", tint = NeonB10, modifier = Modifier.size(16.dp))
                                 }
 
                                 IconButton(
                                     onClick = { viewModel.deletePackage(pkg.id) },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Filled.Delete, "Usuń", tint = NeonError, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.Delete, "Usuń", tint = NeonError, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

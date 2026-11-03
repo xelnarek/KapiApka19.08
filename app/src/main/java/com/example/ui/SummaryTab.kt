@@ -199,8 +199,9 @@ fun SummaryTab(viewModel: AppViewModel) {
                         Button(
                             onClick = { showOptionsPanel = !showOptionsPanel },
                             colors = ButtonDefaults.buttonColors(containerColor = if (showOptionsPanel) NeonB10 else DarkBackground),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(44.dp)
                         ) {
                             Text(
                                 if (showOptionsPanel) "▲ UKRYJ OPCJE" else "▼ POKAŻ OPCJE",
@@ -267,9 +268,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         onClick = { showAdminPinDialog = true },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                                         shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        modifier = Modifier.height(44.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
-                                        Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White)
+                                        Text("PIN ADMINA", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
                                     }
                                 }
                             }
@@ -496,14 +498,14 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         enabled = !isTestingImap,
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonWc),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.weight(1f).height(38.dp)
+                                        modifier = Modifier.weight(1f).height(48.dp)
                                     ) {
                                         if (isTestingImap) {
-                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.Black, strokeWidth = 2.dp)
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("ŁĄCZENIE...", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                            Text("ŁĄCZENIE...", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
                                         } else {
-                                            Text("⚡ TESTUJ POCZTĘ", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                            Text("⚡ TESTUJ POCZTĘ", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
                                         }
                                     }
 
@@ -519,9 +521,9 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.weight(1f).height(38.dp)
+                                        modifier = Modifier.weight(1f).height(48.dp)
                                     ) {
-                                        Text("💾 ZAPISZ POCZTĘ", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                        Text("💾 ZAPISZ POCZTĘ", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
                                     }
                                 }
 
@@ -569,15 +571,15 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     onClick = { viewModel.testGeminiKey() },
                                     enabled = !isTestingGeminiKey,
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     if (isTestingGeminiKey) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("TESTOWANIE POŁĄCZENIA...", fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                        Text("TESTOWANIE POŁĄCZENIA...", fontSize = 11.sp, fontWeight = FontWeight.Black)
                                     } else {
-                                        Text("⚡ TESTUJ KLUCZ GEMINI API", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White)
+                                        Text("⚡ TESTUJ KLUCZ GEMINI API", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
                                     }
                                 }
 
@@ -627,7 +629,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.saveSettings() },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text("💾 ZAPISZ KLUCZE API I USTAWIENIA W APCE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
@@ -646,7 +648,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (audioEnabled) NeonZostaje.copy(alpha = 0.2f) else DarkBackground
                                     ),
-                                    modifier = Modifier.weight(1f).border(1.dp, if (audioEnabled) NeonZostaje else BorderDark, RoundedCornerShape(8.dp)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .border(1.dp, if (audioEnabled) NeonZostaje else BorderDark, RoundedCornerShape(8.dp)),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(if (audioEnabled) "🔊 DŹWIĘK: WŁ" else "🔇 DŹWIĘK: WYŁ", fontSize = 11.sp, color = if (audioEnabled) NeonZostaje else TextSecondary, fontWeight = FontWeight.Bold)
@@ -655,7 +660,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.toggleVoiceMode() },
                                     colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                                    modifier = Modifier.weight(1f).border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text("Głos: ${if (voiceMode == "long") "PEŁNY" else "KRÓTKI"}", fontSize = 11.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -670,7 +678,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                                    modifier = Modifier.weight(1f).border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text("TTS: $ttsMode", fontSize = 11.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -687,10 +698,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje.copy(alpha = 0.15f)),
                                     border = BorderStroke(1.dp, NeonZostaje),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(34.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("🔔 BEEP: OK", fontSize = 9.sp, fontWeight = FontWeight.Black, color = NeonZostaje)
+                                    Text("🔔 BEEP: OK", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonZostaje)
                                 }
 
                                 Button(
@@ -698,10 +709,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = StatusWarning.copy(alpha = 0.15f)),
                                     border = BorderStroke(1.dp, StatusWarning),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(34.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("⚠️ DUPLIKAT", fontSize = 9.sp, fontWeight = FontWeight.Black, color = StatusWarning)
+                                    Text("⚠️ DUPLIKAT", fontSize = 10.sp, fontWeight = FontWeight.Black, color = StatusWarning)
                                 }
 
                                 Button(
@@ -709,10 +720,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
                                     border = BorderStroke(1.dp, NeonError),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(34.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("❌ BŁĄD", fontSize = 9.sp, fontWeight = FontWeight.Black, color = NeonError)
+                                    Text("❌ BŁĄD", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonError)
                                 }
                             }
 
@@ -956,7 +967,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                             Spacer(modifier = Modifier.height(4.dp))
                             LinearProgressIndicator(
                                 progress = { percent },
-                                modifier = Modifier.fillMaxWidth().height(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape),
                                 color = sColor,
                                 trackColor = DarkBackground,
                             )
@@ -1469,17 +1483,54 @@ fun KpiCard(
 ) {
     Box(
         modifier = modifier
-            .shadow(12.dp, spotColor = color.copy(alpha = 0.4f), ambientColor = color.copy(alpha = 0.1f))
-            .background(SurfaceDark, RoundedCornerShape(16.dp))
-            .border(1.5.dp, color, RoundedCornerShape(16.dp))
+            .shadow(14.dp, RoundedCornerShape(16.dp), spotColor = color, ambientColor = color.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(SurfaceDark, DarkBackgroundElevated)
+                )
+            )
+            .border(
+                BorderStroke(
+                    1.5.dp,
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(color, color.copy(alpha = 0.25f))
+                    )
+                ),
+                RoundedCornerShape(16.dp)
+            )
             .padding(16.dp)
     ) {
         Column {
-            Text(title, color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(value, color = color, fontSize = 24.sp, fontWeight = FontWeight.Black)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(subtext, color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(color, CircleShape)
+                        .shadow(4.dp, CircleShape, ambientColor = color, spotColor = color)
+                )
+                Text(
+                    text = title,
+                    color = color,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.8.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = value,
+                color = Color.White,
+                fontSize = 24.sp,
+                style = MetricMonoStyle
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtext,
+                color = TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

@@ -3,6 +3,10 @@ package com.example.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -10,9 +14,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,20 +28,28 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 class WebAppBridge(
     private val viewModel: AppViewModel,
-    private val context: Context
+    private val context: Context,
+    private val webViewProvider: () -> WebView?
 ) {
     @JavascriptInterface
     fun getPackagesJson(): String {
@@ -147,15 +163,100 @@ class WebAppBridge(
     }
 
     @JavascriptInterface
+    fun triggerNativePrint(docTitle: String) {
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                val webView = webViewProvider()
+                if (printManager != null && webView != null) {
+                    val printAdapter = webView.createPrintDocumentAdapter(docTitle.ifBlank { "KapiKluska_WMS_Dokument" })
+                    val printAttributes = PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .setResolution(PrintAttributes.Resolution("res1", "default", 300, 300))
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build()
+                    printManager.print(docTitle.ifBlank { "KapiKluska_WMS_Dokument" }, printAdapter, printAttributes)
+                } else {
+                    Toast.makeText(context, "Drukarka systemowa nie jest dostępna", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Błąd wydruku: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun exportCsv(csvContent: String, filename: String) {
+        try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_SUBJECT, filename)
+                putExtra(Intent.EXTRA_TEXT, csvContent)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Eksportuj plik CSV").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Błąd udostępniania CSV: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @JavascriptInterface
+    fun exportJson(jsonContent: String, filename: String) {
+        try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_SUBJECT, filename)
+                putExtra(Intent.EXTRA_TEXT, jsonContent)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Eksportuj kopię JSON").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Błąd udostępniania JSON: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @JavascriptInterface
     fun isNativeBridge(): Boolean = true
+}
+
+fun getDeviceLocalIp(): String {
+    try {
+        val interfaces = NetworkInterface.getNetworkInterfaces()
+        while (interfaces.hasMoreElements()) {
+            val networkInterface = interfaces.nextElement()
+            val addresses = networkInterface.inetAddresses
+            while (addresses.hasMoreElements()) {
+                val address = addresses.nextElement()
+                if (!address.isLoopbackAddress && address is Inet4Address) {
+                    val ip = address.hostAddress ?: ""
+                    if (ip.isNotBlank() && !ip.startsWith("127.")) {
+                        return ip
+                    }
+                }
+            }
+        }
+    } catch (e: Exception) {
+        // ignore
+    }
+    return "Brak połączenia Wi-Fi"
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebAdminTab(viewModel: AppViewModel) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var showLanDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
     val currentUrl = "file:///android_asset/admin_panel.html"
 
     // Real-time synchronization: push update event to WebView whenever packages or logs change
@@ -181,85 +282,167 @@ fun WebAdminTab(viewModel: AppViewModel) {
             .fillMaxSize()
             .background(DarkBackground)
     ) {
-        // Górny pasek narzędziowy Web Admina
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = SurfaceDark,
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        // Górny pasek narzędziowy Web Admina (chowany w trybie pełnoekranowym)
+        AnimatedVisibility(visible = !isFullscreen) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = SurfaceDark,
+                border = BorderStroke(1.dp, BorderDark)
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .background(NeonB25.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                            .border(1.dp, NeonB25, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "CONTROL TOWER WEB",
-                            color = NeonB25,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = NeonPaton,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Przycisk Wymuś Odświeżenie
-                    IconButton(
-                        onClick = {
-                            webViewInstance?.reload()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Odśwież",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Przycisk Udostępnij / Eksportuj plik HTML
-                    IconButton(
-                        onClick = {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Web Admin Panel HTML")
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "Panel Web WMS KapiKluska: Otwórz plik KapiKluska_Web_Admin_Standalone.html w dowolnej przeglądarce na PC lub wgraj na hosting (Firebase / Netlify / Vercel)."
+                        Box(
+                            modifier = Modifier
+                                .background(NeonB25.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                                .border(1.dp, NeonB25, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(NeonPaton, CircleShape)
+                                )
+                                Text(
+                                    text = "CONTROL TOWER",
+                                    color = NeonB25,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.5.sp
                                 )
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Udostępnij Panel Web"))
-                        },
-                        modifier = Modifier.size(36.dp)
+                        }
+
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = NeonPaton,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+
+                    // Przyciski akcji z dotykiem przystosowanym do rękawic (min 44-48 dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Szybkie wywołanie protokołu A4
+                        IconButton(
+                            onClick = {
+                                webViewInstance?.evaluateJavascript(
+                                    "if (window.openProtocolModalFromNative) { window.openProtocolModalFromNative(); }",
+                                    null
+                                )
+                            },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Print,
+                                contentDescription = "Drukuj protokół",
+                                tint = NeonB10,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Menu eksportu (CSV / JSON)
+                        IconButton(
+                            onClick = { showExportDialog = true },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = "Eksport danych",
+                                tint = NeonZostaje,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Centrum łączności LAN / Wi-Fi
+                        IconButton(
+                            onClick = { showLanDialog = true },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Wifi,
+                                contentDescription = "Sieć LAN i dostęp",
+                                tint = NeonPaton,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Przełącznik pełnego ekranu dla tabletów magazynowych
+                        IconButton(
+                            onClick = { isFullscreen = true },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Fullscreen,
+                                contentDescription = "Pełny ekran",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Wymuś Odświeżenie
+                        IconButton(
+                            onClick = { webViewInstance?.reload() },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Odśwież",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pływający przycisk wyjścia z trybu pełnoekranowego
+        if (isFullscreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Surface(
+                    onClick = { isFullscreen = false },
+                    shape = RoundedCornerShape(20.dp),
+                    color = SurfaceDark.copy(alpha = 0.9f),
+                    border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "Udostępnij",
-                            tint = NeonPaton,
-                            modifier = Modifier.size(18.dp)
+                            Icons.Filled.FullscreenExit,
+                            contentDescription = "Wyjdź z pełnego ekranu",
+                            tint = NeonB25,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            "ZAMKNIJ PEŁNY EKRAN",
+                            fontSize = 10.sp,
+                            color = NeonB25,
+                            fontWeight = FontWeight.Black
                         )
                     }
                 }
@@ -292,10 +475,10 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             displayZoomControls = false
                             cacheMode = WebSettings.LOAD_DEFAULT
                         }
-                        setBackgroundColor(android.graphics.Color.parseColor("#090D16"))
+                        setBackgroundColor(android.graphics.Color.parseColor("#06090E"))
 
-                        // Dodanie mostka JavaScript
-                        addJavascriptInterface(WebAppBridge(viewModel, ctx), "AndroidBridge")
+                        // Dodanie mostka JavaScript ze wsparciem druku i eksportu
+                        addJavascriptInterface(WebAppBridge(viewModel, ctx) { webViewInstance }, "AndroidBridge")
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -309,7 +492,6 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
-                                // Notify Web page that native bridge is active
                                 view?.evaluateJavascript(
                                     "if (window.onNativeDataUpdate) { window.onNativeDataUpdate(); }",
                                     null
@@ -326,4 +508,266 @@ fun WebAdminTab(viewModel: AppViewModel) {
             )
         }
     }
+
+    // Modal: Centrum Łączności LAN / Dostęp Biurowy
+    if (showLanDialog) {
+        val deviceIp = remember { getDeviceLocalIp() }
+        Dialog(onDismissRequest = { showLanDialog = false }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                border = BorderStroke(1.dp, NeonPaton),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(22.dp))
+                            Text(
+                                "CENTRUM ŁĄCZNOŚCI WMS",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        IconButton(
+                            onClick = { showLanDialog = false },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextSecondary)
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderDark)
+
+                    Text(
+                        "Dostęp do Control Tower z komputerów w sieci magazynowej:",
+                        fontSize = 11.sp,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    // Karta IP urządzenia
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("LOKALNY ADRES IP TEGO SKANERA:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    deviceIp,
+                                    fontSize = 14.sp,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    color = NeonPaton
+                                )
+                                TextButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(deviceIp))
+                                        Toast.makeText(context, "Skopiowano adres IP: $deviceIp", Toast.LENGTH_SHORT).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("KOPIUJ IP", fontSize = 10.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+
+                    // Informacje o wersji Standalone
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("SAMODZIELNY PLIK WEB DLA DYSPEDYTORA:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Możesz wyeksportować i otworzyć plik admin_panel.html bezpośrednio na dowolnym laptopie lub komputerze dyspozytora. Obsługuje druk protokołów A4, etykiety kodów kreskowych i synchronizację.",
+                                fontSize = 10.sp,
+                                color = TextSecondary,
+                                lineHeight = 13.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Web Admin Panel Standalone")
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Panel dyspozytorski WMS KapiKluska: Otwórz plik admin_panel.html w przeglądarce Chrome/Edge na komputerze w sieci magazynowej."
+                                    )
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij instrukcję panelu"))
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("UDOSTĘPNIJ", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { showLanDialog = false },
+                            modifier = Modifier
+                                .weight(0.7f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderDark)
+                        ) {
+                            Text("ZAMKNIJ", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal: Szybki Eksport Danych (CSV / JSON)
+    if (showExportDialog) {
+        Dialog(onDismissRequest = { showExportDialog = false }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                border = BorderStroke(1.dp, NeonZostaje),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(22.dp))
+                            Text(
+                                "EKSPORT DANYCH WMS",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        IconButton(
+                            onClick = { showExportDialog = false },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextSecondary)
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderDark)
+
+                    Text(
+                        "Wybierz format eksportu bieżącego stanu magazynu:",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+
+                    // Przycisk Eksport CSV
+                    Button(
+                        onClick = {
+                            showExportDialog = false
+                            webViewInstance?.evaluateJavascript(
+                                "if (window.exportCsvFromNative) { window.exportCsvFromNative(); }",
+                                null
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Description, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("EKSPORTUJ ARKUSZ CSV (EXCEL)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+
+                    // Przycisk Eksport JSON
+                    Button(
+                        onClick = {
+                            showExportDialog = false
+                            webViewInstance?.evaluateJavascript(
+                                "if (window.exportJsonFromNative) { window.exportJsonFromNative(); }",
+                                null
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("EKSPORTUJ KOPIĘ JSON (BACKUP)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+
+                    // Przycisk Protokół A4
+                    Button(
+                        onClick = {
+                            showExportDialog = false
+                            webViewInstance?.evaluateJavascript(
+                                "if (window.openProtocolModalFromNative) { window.openProtocolModalFromNative(); }",
+                                null
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                        border = BorderStroke(1.dp, NeonB25),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Print, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("OTWÓRZ PROTOKÓŁ ZDAWCZY A4", color = NeonB25, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
 }
+

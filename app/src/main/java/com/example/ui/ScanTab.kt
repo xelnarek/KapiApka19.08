@@ -256,39 +256,41 @@ fun ScanTab(viewModel: AppViewModel) {
                         .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Pending Card
+                    // Pending Card (Oczekuje)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = NeonWc.copy(alpha=0.3f), spotColor = NeonWc.copy(alpha=0.5f))
-                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = NeonWc, spotColor = NeonWc)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        SurfaceDark,
-                                        DarkBackgroundElevated
-                                    )
+                                    colors = listOf(SurfaceDark, DarkBackgroundElevated)
                                 )
                             )
                             .border(
                                 BorderStroke(
-                                    1.dp,
+                                    1.5.dp,
                                     Brush.verticalGradient(
-                                        listOf(NeonWc.copy(alpha = 0.5f), BorderDark)
+                                        listOf(NeonWc, NeonWc.copy(alpha = 0.25f))
                                     )
                                 ),
-                                RoundedCornerShape(20.dp)
+                                RoundedCornerShape(14.dp)
                             )
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(5.dp).background(NeonWc, CircleShape))
-                                Text("OCZEKUJE", fontSize = 8.5.sp, color = NeonWc, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(NeonWc, CircleShape)
+                                        .shadow(4.dp, CircleShape, ambientColor = NeonWc, spotColor = NeonWc)
+                                )
+                                Text("OCZEKUJE", fontSize = 9.5.sp, color = NeonWc, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text("$pendingCount", fontSize = 21.sp, style = MetricMonoStyle, color = Color.White)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("$pendingCount", fontSize = 26.sp, style = MetricMonoStyle, color = Color.White)
                         }
                     }
 
@@ -296,76 +298,80 @@ fun ScanTab(viewModel: AppViewModel) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = NeonZostaje.copy(alpha=0.3f), spotColor = NeonZostaje.copy(alpha=0.5f))
-                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = NeonZostaje, spotColor = NeonZostaje)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        SurfaceDark,
-                                        DarkBackgroundElevated
-                                    )
+                                    colors = listOf(SurfaceDark, DarkBackgroundElevated)
                                 )
                             )
                             .border(
                                 BorderStroke(
-                                    1.dp,
+                                    1.5.dp,
                                     Brush.verticalGradient(
-                                        listOf(NeonZostaje.copy(alpha = 0.6f), BorderDark)
+                                        listOf(NeonZostaje, NeonZostaje.copy(alpha = 0.25f))
                                     )
                                 ),
-                                RoundedCornerShape(20.dp)
+                                RoundedCornerShape(14.dp)
                             )
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(5.dp).background(NeonZostaje, CircleShape))
-                                Text("ZOSTAJE", fontSize = 8.5.sp, color = NeonZostaje, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(NeonZostaje, CircleShape)
+                                        .shadow(4.dp, CircleShape, ambientColor = NeonZostaje, spotColor = NeonZostaje)
+                                )
+                                Text("ZOSTAJE", fontSize = 9.5.sp, color = NeonZostaje, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text("$zostajeCount", fontSize = 21.sp, style = MetricMonoStyle, color = Color.White)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("$zostajeCount", fontSize = 26.sp, style = MetricMonoStyle, color = Color.White)
                         }
                     }
 
-                    // Issued Card
+                    // Issued Card (Wydane)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = NeonB25.copy(alpha=0.3f), spotColor = NeonB25.copy(alpha=0.5f))
-                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = NeonB25, spotColor = NeonB25)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        SurfaceDark,
-                                        DarkBackgroundElevated
-                                    )
+                                    colors = listOf(SurfaceDark, DarkBackgroundElevated)
                                 )
                             )
                             .border(
                                 BorderStroke(
-                                    1.dp,
+                                    1.5.dp,
                                     Brush.verticalGradient(
-                                        listOf(NeonB25.copy(alpha = 0.6f), BorderDark)
+                                        listOf(NeonB25, NeonB25.copy(alpha = 0.25f))
                                     )
                                 ),
-                                RoundedCornerShape(20.dp)
+                                RoundedCornerShape(14.dp)
                             )
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(5.dp).background(NeonB25, CircleShape))
-                                Text("WYDANE", fontSize = 8.5.sp, color = NeonB25, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(NeonB25, CircleShape)
+                                        .shadow(4.dp, CircleShape, ambientColor = NeonB25, spotColor = NeonB25)
+                                )
+                                Text("WYDANE", fontSize = 9.5.sp, color = NeonB25, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text("$issuedCount", fontSize = 21.sp, style = MetricMonoStyle, color = Color.White)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("$issuedCount", fontSize = 26.sp, style = MetricMonoStyle, color = Color.White)
                         }
                     }
                 }
 
-                // Quick Action Bar: Wklej Masowo, Cofnij, Dyktuj
+                // Quick Action Bar: Wklej Masowo, Cofnij, Dyktuj (48dp height, rounded 12dp squircle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -377,22 +383,22 @@ fun ScanTab(viewModel: AppViewModel) {
                     Card(
                         modifier = Modifier
                             .weight(1.3f)
-                            .height(42.dp)
-                            .shadow(8.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = NeonZostaje.copy(alpha=0.4f), spotColor = NeonZostaje.copy(alpha=0.6f))
-                            .border(1.dp, NeonZostaje.copy(alpha = 0.5f), androidx.compose.foundation.shape.CircleShape)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .height(48.dp)
+                            .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = NeonZostaje, spotColor = NeonZostaje)
+                            .border(BorderStroke(1.2.dp, NeonZostaje), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { showQuickPasteDialog = true },
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = androidx.compose.foundation.shape.CircleShape
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.ContentPaste, "Wklej masowo", tint = NeonZostaje, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("WKLEJ MASOWO", fontSize = 9.sp, fontWeight = FontWeight.Black, color = NeonZostaje)
+                            Icon(Icons.Filled.ContentPaste, "Wklej masowo", tint = NeonZostaje, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("WKLEJ MASOWO", fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = NeonZostaje, letterSpacing = 0.5.sp)
                         }
                     }
 
@@ -400,21 +406,22 @@ fun ScanTab(viewModel: AppViewModel) {
                     Card(
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
-                            .border(1.dp, BorderDark, androidx.compose.foundation.shape.CircleShape)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .height(48.dp)
+                            .shadow(4.dp, RoundedCornerShape(12.dp), ambientColor = NeonWc.copy(alpha = 0.4f), spotColor = NeonWc.copy(alpha = 0.4f))
+                            .border(BorderStroke(1.2.dp, NeonWc.copy(alpha = 0.8f)), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { viewModel.undoLastScan() },
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = androidx.compose.foundation.shape.CircleShape
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, "Cofnij", tint = NeonWc, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("COFNIJ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Icon(Icons.AutoMirrored.Filled.Undo, "Cofnij", tint = NeonWc, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("COFNIJ", fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = Color.White)
                         }
                     }
 
@@ -422,24 +429,25 @@ fun ScanTab(viewModel: AppViewModel) {
                     Card(
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
-                            .border(1.dp, BorderDark, androidx.compose.foundation.shape.CircleShape)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .height(48.dp)
+                            .shadow(4.dp, RoundedCornerShape(12.dp), ambientColor = NeonB25.copy(alpha = 0.4f), spotColor = NeonB25.copy(alpha = 0.4f))
+                            .border(BorderStroke(1.2.dp, NeonB25.copy(alpha = 0.8f)), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 if (micPermissionState.status.isGranted) viewModel.startListening()
                                 else micPermissionState.launchPermissionRequest()
                             },
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = androidx.compose.foundation.shape.CircleShape
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Mic, "Mikrofon", tint = NeonB25, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("DYKTUJ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Icon(Icons.Filled.Mic, "Mikrofon", tint = NeonB25, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("DYKTUJ", fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = Color.White)
                         }
                     }
                 }
@@ -621,34 +629,35 @@ fun ScanTab(viewModel: AppViewModel) {
 
                 // Carrier Scan Filter Selector (DHL / FEDEX / WSZYSTKIE) + Multi-Colli Mode
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(
-                        "ALL" to "🟢 WSZYSTKIE",
+                        "ALL" to "🌐 WSZYSTKIE",
                         "DHL" to "🟡 DHL",
-                        "FEDEX" to "🔵 FEDEX"
+                        "FEDEX" to "🟣 FEDEX"
                     ).forEach { (filterKey, label) ->
                         val isSelected = carrierScanFilter == filterKey
                         val chipColor = when (filterKey) {
-                            "DHL" -> NeonZostaje
-                            "FEDEX" -> NeonB25
-                            else -> NeonB10
+                            "DHL" -> CarrierDhlYellow
+                            "FEDEX" -> CarrierFedExPurple
+                            else -> NeonB25
                         }
                         Box(
                             modifier = Modifier
-                                .weight(if (filterKey == "ALL") 0.9f else 0.8f)
-                                .background(if (isSelected) chipColor.copy(alpha = 0.25f) else SurfaceDark, RoundedCornerShape(6.dp))
-                                .border(1.dp, if (isSelected) chipColor else BorderDark, RoundedCornerShape(6.dp))
-                                .clickable { viewModel.setCarrierScanFilter(filterKey) }
-                                .padding(vertical = 5.dp),
+                                .weight(if (filterKey == "ALL") 0.95f else 0.85f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSelected) chipColor.copy(alpha = 0.22f) else SurfaceDark)
+                                .border(1.dp, if (isSelected) chipColor else BorderDark, RoundedCornerShape(8.dp))
+                                .clickable { viewModel.setCarrierScanFilter(filterKey) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 color = if (isSelected) chipColor else TextSecondary,
-                                fontSize = 8.5.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Black
                             )
                         }
@@ -657,17 +666,19 @@ fun ScanTab(viewModel: AppViewModel) {
                     // Multi-colli mode toggle chip
                     Box(
                         modifier = Modifier
-                            .weight(1.3f)
-                            .background(if (multiColliStepByStep) NeonB25.copy(alpha = 0.25f) else SurfaceDark, RoundedCornerShape(6.dp))
-                            .border(1.dp, if (multiColliStepByStep) NeonB25 else BorderDark, RoundedCornerShape(6.dp))
+                            .weight(1.35f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (multiColliStepByStep) NeonB10.copy(alpha = 0.22f) else SurfaceDark)
+                            .border(1.dp, if (multiColliStepByStep) NeonB10 else BorderDark, RoundedCornerShape(8.dp))
                             .clickable { viewModel.toggleMultiColliMode() }
-                            .padding(vertical = 5.dp, horizontal = 4.dp),
+                            .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (multiColliStepByStep) "📦 WIELOPACZKI: 1/N" else "⚡ 1 SKAN = CAŁOŚĆ",
-                            color = if (multiColliStepByStep) NeonB25 else TextSecondary,
-                            fontSize = 8.sp,
+                            color = if (multiColliStepByStep) NeonB10 else TextSecondary,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -682,11 +693,11 @@ fun ScanTab(viewModel: AppViewModel) {
                     OutlinedTextField(
                         value = barcode,
                         onValueChange = { barcode = it.uppercase() },
-                        placeholder = { Text("WPISZ LUB ZESKANUJ AWB...", color = TextSecondary, fontSize = 11.sp) },
+                        placeholder = { Text("WPISZ LUB ZESKANUJ AWB...", color = TextSecondary.copy(alpha = 0.9f), fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp),
+                            .height(54.dp),
                         textStyle = TextStyle(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
@@ -696,12 +707,12 @@ fun ScanTab(viewModel: AppViewModel) {
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedBorderColor = NeonZostaje,
+                            focusedBorderColor = NeonB25,
                             unfocusedBorderColor = BorderDark,
-                            focusedContainerColor = SurfaceDark,
-                            unfocusedContainerColor = SurfaceDark.copy(alpha = 0.5f)
+                            focusedContainerColor = SurfaceInput,
+                            unfocusedContainerColor = SurfaceDark
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -725,13 +736,14 @@ fun ScanTab(viewModel: AppViewModel) {
                             }
                         },
                         modifier = Modifier
-                            .height(52.dp)
-                            .widthIn(min = 54.dp),
+                            .height(54.dp)
+                            .widthIn(min = 58.dp)
+                            .shadow(6.dp, RoundedCornerShape(10.dp), ambientColor = if (isLiveCameraActive) NeonError else NeonB25, spotColor = if (isLiveCameraActive) NeonError else NeonB25),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isLiveCameraActive) NeonError else NeonB25
                         ),
                         contentPadding = PaddingValues(horizontal = 6.dp),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -741,11 +753,11 @@ fun ScanTab(viewModel: AppViewModel) {
                                 Icons.Filled.CameraAlt,
                                 contentDescription = "Aparat",
                                 tint = if (isLiveCameraActive) Color.White else Color.Black,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 if (isLiveCameraActive) "ZAMKNIJ" else "APARAT",
-                                fontSize = 8.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (isLiveCameraActive) Color.White else Color.Black
                             )
@@ -762,18 +774,19 @@ fun ScanTab(viewModel: AppViewModel) {
                             focusManager.clearFocus()
                         },
                         modifier = Modifier
-                            .height(52.dp)
-                            .widthIn(min = 82.dp),
+                            .height(54.dp)
+                            .widthIn(min = 88.dp)
+                            .shadow(8.dp, RoundedCornerShape(10.dp), ambientColor = NeonZostaje, spotColor = NeonZostaje),
                         colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        shape = RoundedCornerShape(8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
                             "SKANUJ",
-                            fontSize = 12.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.Black,
-                            letterSpacing = 0.5.sp
+                            letterSpacing = 0.8.sp
                         )
                     }
                 }
@@ -784,9 +797,9 @@ fun ScanTab(viewModel: AppViewModel) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(16.dp, RoundedCornerShape(16.dp), ambientColor = statusColor.copy(alpha = 0.4f), spotColor = statusColor.copy(alpha = 0.6f))
+                        .shadow(20.dp, RoundedCornerShape(16.dp), ambientColor = statusColor.copy(alpha = 0.5f), spotColor = statusColor)
                         .background(
-                            if (scanStatus.isError) NeonError.copy(alpha = 0.15f)
+                            if (scanStatus.isError) SurfaceDark
                             else SurfaceDark,
                             RoundedCornerShape(16.dp)
                         )
@@ -795,7 +808,7 @@ fun ScanTab(viewModel: AppViewModel) {
                             statusColor,
                             RoundedCornerShape(16.dp)
                         )
-                        .padding(12.dp),
+                        .padding(14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -806,36 +819,36 @@ fun ScanTab(viewModel: AppViewModel) {
                         ) {
                             Text(
                                 if (scanStatus.isError) "⚠️ KOMUNIKAT BŁĘDU" else "STATUS SKANU",
-                                color = if (scanStatus.isError) NeonError else TextSecondary,
-                                fontSize = 9.sp,
+                                color = if (scanStatus.isError) NeonError else NeonB25,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 1.sp
                             )
                             if (scanStatus.timestamp.isNotEmpty()) {
                                 Text(
                                     text = scanStatus.timestamp,
-                                    color = if (scanStatus.isError) NeonError.copy(alpha = 0.8f) else TextSecondary.copy(alpha = 0.5f),
-                                    fontSize = 9.sp,
+                                    color = if (scanStatus.isError) NeonError.copy(alpha = 0.9f) else TextSecondary,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = scanStatus.title,
-                            color = if (scanStatus.isError) NeonError else TextPrimary,
-                            fontSize = 16.sp,
+                            color = if (scanStatus.isError) NeonError else Color.White,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Black
                         )
 
                         if (scanStatus.detail.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = scanStatus.detail,
                                 color = if (scanStatus.isError) Color.White else TextSecondary,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (scanStatus.isError) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -868,13 +881,13 @@ fun ScanTab(viewModel: AppViewModel) {
                             ) {
                                 // Carrier Badge
                                 if (isDhl || isFedex) {
-                                    val carrierColor = if (isDhl) NeonZostaje else NeonB25
+                                    val carrierColor = if (isDhl) CarrierDhlYellow else CarrierFedExPurple
                                     Box(
                                         modifier = Modifier
-                                            .shadow(8.dp, RoundedCornerShape(10.dp), ambientColor = carrierColor, spotColor = carrierColor)
+                                            .shadow(6.dp, RoundedCornerShape(10.dp), ambientColor = carrierColor.copy(alpha = 0.3f), spotColor = carrierColor.copy(alpha = 0.5f))
                                             .background(
                                                 Brush.verticalGradient(
-                                                    listOf(carrierColor.copy(alpha = 0.25f), SurfaceDark)
+                                                    listOf(carrierColor.copy(alpha = 0.22f), SurfaceDark)
                                                 ),
                                                 RoundedCornerShape(10.dp)
                                             )
@@ -882,7 +895,7 @@ fun ScanTab(viewModel: AppViewModel) {
                                             .padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
                                         Text(
-                                            text = if (isDhl) "🟡 DHL EXPRESS" else "🔵 FEDEX GROUND",
+                                            text = if (isDhl) "🟡 DHL EXPRESS" else "🟣 FEDEX GROUND",
                                             color = carrierColor,
                                             fontWeight = FontWeight.Black,
                                             fontSize = 11.sp,
@@ -945,13 +958,13 @@ fun ScanTab(viewModel: AppViewModel) {
                                             viewModel.updateDestination(scanStatus.awb, sec)
                                             viewModel.processScan(scanStatus.awb)
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = secColor.copy(alpha = 0.2f)),
-                                        border = androidx.compose.foundation.BorderStroke(1.2.dp, secColor),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.weight(1f).height(36.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = secColor.copy(alpha = 0.22f)),
+                                        border = androidx.compose.foundation.BorderStroke(1.4.dp, secColor),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp),
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text(sec, color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                        Text(sec, color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 0.5.sp)
                                     }
                                 }
                             }
@@ -1342,15 +1355,15 @@ fun ScanTab(viewModel: AppViewModel) {
                                 // Circular Icon for Carrier or Default Package
                                 val isDhl = AwbValidator.isDhl(entry.awb)
                                 val isFedex = AwbValidator.isFedEx(entry.awb)
-                                val carrierColor = if(isDhl) NeonZostaje else if (isFedex) NeonB25 else NeonB10
+                                val carrierColor = if (isDhl) CarrierDhlYellow else if (isFedex) CarrierFedExPurple else NeonB10
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .background(carrierColor.copy(alpha = 0.15f), CircleShape)
-                                        .border(1.dp, carrierColor.copy(alpha = 0.4f), CircleShape),
+                                        .background(carrierColor.copy(alpha = 0.18f), CircleShape)
+                                        .border(1.dp, carrierColor.copy(alpha = 0.5f), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(if (isDhl) "DHL" else if (isFedex) "FDX" else "📦", fontSize = 8.sp, color = carrierColor, fontWeight = FontWeight.Black)
+                                    Text(if (isDhl) "DHL" else if (isFedex) "FDX" else "📦", fontSize = 8.5.sp, color = carrierColor, fontWeight = FontWeight.Black)
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
 
