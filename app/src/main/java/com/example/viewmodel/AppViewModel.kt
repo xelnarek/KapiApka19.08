@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1883,6 +1885,102 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val clip = ClipData.newPlainText("Raport KapiKluska", text)
         clipboard.setPrimaryClip(clip)
         Toast.makeText(context, "Raport skopiowany do schowka!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun generateCsvContent(): String {
+        val inbounds = inboundPackages.value.ifEmpty { _localInbound.value }
+        val history = historyPackages.value.ifEmpty { _localHistory.value }
+        val combined = (inbounds + history).distinctBy { it.id }
+
+        val sb = java.lang.StringBuilder()
+        sb.append("AWB;KURIER;COLLI;WAGA_KG;STATUS;SEKTOR;DATA;CZAS\n")
+        combined.forEach { p ->
+            val carrier = if (AwbValidator.isFedEx(p.awb)) "FEDEX" else if (AwbValidator.isDhl(p.awb)) "DHL" else "INNY"
+            val colli = p.colli ?: 1
+            val weightStr = p.weight?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+            val status = p.status
+            val dest = p.dest
+            val date = p.dateIn
+            val time = p.historyTime ?: ""
+            sb.append("${p.awb};$carrier;$colli;$weightStr;$status;$dest;$date;$time\n")
+        }
+        return sb.toString()
+    }
+
+    fun sendWarehouseReportViaEmail(context: Context, customRecipient: String? = null) {
+        val targetEmail = customRecipient?.trim()?.ifBlank { null }
+            ?: userEmail.value?.trim()?.ifBlank { null }
+            ?: imapUser.value.trim().ifBlank { null }
+            ?: "Xelnarek@gmail.com"
+
+        val reportText = generateReportText()
+        val date = currentDateString()
+        val subject = "DTA KapiKluska - Raport Magazynowy ($date)"
+
+        try {
+            val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
+            val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, reportText)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Wyślij raport e-mail ($targetEmail)"))
+            addAuditLog("EMAIL_REPORT", "Otwarto wysyłkę raportu do $targetEmail")
+            speak("Otwieram klienta poczty z gotowym raportem")
+        } catch (e: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_SEND).apply {
+                    type = "message/rfc822"
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TEXT, reportText)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(fallback, "Wyślij raport e-mail"))
+                speak("Otwieram klienta poczty z raportem")
+            } catch (err: Exception) {
+                Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
+                speak("Brak aplikacji pocztowej w systemie")
+            }
+        }
+    }
+
+    fun sendCsvExportViaEmail(context: Context, customRecipient: String? = null) {
+        val targetEmail = customRecipient?.trim()?.ifBlank { null }
+            ?: userEmail.value?.trim()?.ifBlank { null }
+            ?: imapUser.value.trim().ifBlank { null }
+            ?: "Xelnarek@gmail.com"
+
+        val csvText = generateCsvContent()
+        val date = currentDateString()
+        val subject = "DTA KapiKluska - Wykaz Paczek CSV ($date)"
+
+        try {
+            val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
+            val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, "W załączeniu przesyłam zestawienie paczek z systemu magazynowego KapiKluska WMS ($date).\n\nDane CSV:\n\n$csvText")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Wyślij CSV na e-mail ($targetEmail)"))
+            addAuditLog("EMAIL_CSV", "Otwarto wysyłkę CSV do $targetEmail")
+            speak("Otwieram klienta poczty z wykazem CSV")
+        } catch (e: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TEXT, csvText)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(fallback, "Wyślij CSV na e-mail"))
+            } catch (err: Exception) {
+                Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun generateFullDecryptedAppCodeAndDataReport(): String {

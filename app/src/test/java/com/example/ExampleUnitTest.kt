@@ -386,6 +386,72 @@ class ExampleUnitTest {
         assertTrue(AwbValidator.validateAwbCarrier("1234567890").valid)
         assertTrue(AwbValidator.validateAwbCarrier("794801750851").valid)
     }
+
+    @Test
+    fun testQuotedCsvAndDecimalCommaSeparators() {
+        // Quoted CSV with decimal comma: "111111111111","2","14,5"
+        val q1 = AwbValidator.parseSingleStructuredLine("\"111111111111\",\"2\",\"14,5\"")
+        assertNotNull(q1)
+        assertEquals("111111111111", q1?.awb)
+        assertEquals(2, q1?.colli)
+        assertEquals(14.5, q1?.weight ?: 0.0, 0.001)
+
+        // Quoted semicolon CSV: "111111111111";"2";"14,5"
+        val q2 = AwbValidator.parseSingleStructuredLine("\"111111111111\";\"2\";\"14,5\"")
+        assertNotNull(q2)
+        assertEquals("111111111111", q2?.awb)
+        assertEquals(2, q2?.colli)
+        assertEquals(14.5, q2?.weight ?: 0.0, 0.001)
+
+        // Comma-delimited unquoted with decimal comma: 111111111111,2,14,5
+        val p1 = AwbValidator.parseSingleStructuredLine("111111111111,2,14,5")
+        assertNotNull(p1)
+        assertEquals("111111111111", p1?.awb)
+        assertEquals(2, p1?.colli)
+        assertEquals(14.5, p1?.weight ?: 0.0, 0.001)
+
+        // Spaces with decimal comma: 111111111111 2 14,5
+        val p2 = AwbValidator.parseSingleStructuredLine("111111111111 2 14,5")
+        assertNotNull(p2)
+        assertEquals("111111111111", p2?.awb)
+        assertEquals(2, p2?.colli)
+        assertEquals(14.5, p2?.weight ?: 0.0, 0.001)
+
+        // Semicolon with sector, colli, decimal weight: 111111111111;PATON;1;15,5
+        val p3 = AwbValidator.parseSingleStructuredLine("111111111111;PATON;1;15,5")
+        assertNotNull(p3)
+        assertEquals("111111111111", p3?.awb)
+        assertEquals("PATON", p3?.dest)
+        assertEquals(1, p3?.colli)
+        assertEquals(15.5, p3?.weight ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun testEmailHtmlTableConversion() {
+        val htmlEmail = """
+            <html>
+                <body>
+                    <p>Awizacja przesyłek na dzień dzisiejszy:</p>
+                    <table>
+                        <tr><th>AWB</th><th>Colli</th><th>Waga</th></tr>
+                        <tr><td>1234567890</td><td>2</td><td>14.5 kg</td></tr>
+                        <tr><td>794801750851</td><td>1</td><td>30 kg</td></tr>
+                    </table>
+                </body>
+            </html>
+        """.trimIndent()
+
+        val text = com.example.service.ImapMailService.convertHtmlToStructuredText(htmlEmail)
+        val entries = AwbValidator.extractPackageEntriesFromText(text)
+        assertEquals(2, entries.size)
+        assertEquals("1234567890", entries[0].awb)
+        assertEquals(2, entries[0].colli)
+        assertEquals(14.5, entries[0].weight ?: 0.0, 0.001)
+
+        assertEquals("794801750851", entries[1].awb)
+        assertEquals(1, entries[1].colli)
+        assertEquals(30.0, entries[1].weight ?: 0.0, 0.001)
+    }
 }
 
 

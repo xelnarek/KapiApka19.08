@@ -675,6 +675,13 @@ object AwbValidator {
 
         var normalized = trimmed
 
+        // First: normalize quotes from Excel or CSV e.g. "111111111111","2","14,5"
+        // Any comma inside quotes is a decimal comma or field value, replace with dot
+        normalized = normalized.replace(Regex("\"([^\"]*)\"")) { match ->
+            val inner = match.groupValues[1].replace(',', '.')
+            inner
+        }
+
         // 1. If line contains semicolons, tabs, or pipes, commas are decimal points in numbers (e.g. 1111111111;2;14,5)
         val hasSemicolonOrTab = normalized.contains(";") || normalized.contains("\t") || normalized.contains("|")
         if (hasSemicolonOrTab) {
@@ -682,8 +689,8 @@ object AwbValidator {
             normalized = normalized.replace(Regex("[;|\t]+"), " ")
             normalized = normalized.replace(",", " ")
         } else {
-            // Line has NO semicolons/tabs/pipes. Comma is a column separator between fields (e.g. 333333333333,2,30 or 111111111111,1,30).
-            // Comma is a decimal separator ONLY if followed by an explicit weight unit (kg/lbs) or starting with 0, (e.g. 0,8 kg)
+            // Line has NO semicolons/tabs/pipes.
+            // Explicit weight units with decimal commas e.g. 14,5 kg -> 14.5 kg
             normalized = normalized.replace(Regex("(?i)(\\b\\d+),(\\d+)\\s*(kg|kgs|kilo|lbs)\\b")) { match ->
                 val intPart = match.groupValues[1]
                 val decPart = match.groupValues[2]
@@ -691,9 +698,34 @@ object AwbValidator {
                 "$intPart.$decPart $unit"
             }
             normalized = normalized.replace(Regex("(?i)\\b0,(\\d+)\\b"), "0.$1")
-            
-            // All other commas are strictly column delimiters (e.g. 333333333333,2,30 -> 333333333333 2 30)
-            normalized = normalized.replace(",", " ")
+
+            // Multi-segment comma separated line e.g. 111111111111,2,14,5 (4 segments where 14,5 is weight)
+            val commaParts = normalized.split(",")
+            if (commaParts.size >= 4) {
+                val p2 = commaParts[2].trim()
+                val p3 = commaParts[3].trim()
+                val p2IsInt = p2.matches(Regex("^\\d+$"))
+                val p3IsInt = p3.matches(Regex("^\\d{1,3}(?:\\s+[A-Za-z]+)?$"))
+                if (p2IsInt && p3IsInt) {
+                    val p3Digits = Regex("^\\d{1,3}").find(p3)?.value ?: ""
+                    val p3Rest = p3.substring(p3Digits.length)
+                    val combinedWeight = "$p2.$p3Digits$p3Rest"
+                    val newParts = mutableListOf<String>()
+                    newParts.add(commaParts[0])
+                    newParts.add(commaParts[1])
+                    newParts.add(combinedWeight)
+                    for (k in 4 until commaParts.size) {
+                        newParts.add(commaParts[k])
+                    }
+                    normalized = newParts.joinToString(" ")
+                } else {
+                    normalized = normalized.replace(",", " ")
+                }
+            } else {
+                // Space-separated decimal comma e.g. "111111111111 2 14,5" or "111111111111 14,5"
+                normalized = normalized.replace(Regex("(?<=\\s)(\\d{1,4}),(\\d{1,3})(?=\\s|$)"), "$1.$2")
+                normalized = normalized.replace(",", " ")
+            }
         }
 
         val primaryTokens = normalized.split(Regex("\\s+"))
@@ -828,7 +860,20 @@ object AwbValidator {
 
         // 3. Resolve Colli and Weight from remaining numeric tokens
         if (explicitColli == null && explicitWeight == null) {
-            if (remainingNumericTokens.size >= 2) {
+            if (remainingNumericTokens.size >= 3) {
+                val n1 = remainingNumericTokens[1].toIntOrNull()
+                val n2 = remainingNumericTokens[2].toIntOrNull()
+                if (n1 != null && n2 != null && remainingNumericTokens[2].length <= 2) {
+                    val combinedWeight = "$n1.${remainingNumericTokens[2]}".toDoubleOrNull()
+                    if (combinedWeight != null) {
+                        explicitColli = remainingNumericTokens[0].toIntOrNull() ?: 1
+                        explicitWeight = combinedWeight
+                        colliSource = "PARSED"
+                        weightSource = "PARSED"
+                    }
+                }
+            }
+            if (explicitColli == null && explicitWeight == null && remainingNumericTokens.size >= 2) {
                 // Heuristic: If we have multiple numbers, try to figure out which is colli and which is weight
                 // Colli is usually an integer and usually smaller (e.g., 1-100). Weight can be decimal or large integer.
                 val n0 = remainingNumericTokens[0].replace(',', '.').toDoubleOrNull()

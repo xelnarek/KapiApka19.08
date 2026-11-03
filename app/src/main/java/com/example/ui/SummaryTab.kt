@@ -25,6 +25,11 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,6 +78,8 @@ fun SummaryTab(viewModel: AppViewModel) {
 
     val isAdmin by viewModel.isAdminState.collectAsState()
     val allowedUsers by viewModel.allowedUsers.collectAsState()
+    val userEmail by viewModel.userEmail.collectAsState()
+    val imapUserVal by viewModel.imapUser.collectAsState()
 
     val context = LocalContext.current
     var jsonImportText by remember { mutableStateOf("") }
@@ -277,8 +284,6 @@ fun SummaryTab(viewModel: AppViewModel) {
                             }
 
                             // 1. Profil Operatora & Tryb Chmury & Konto Google
-                            val userEmail by viewModel.userEmail.collectAsState()
-                            val imapUserVal by viewModel.imapUser.collectAsState()
                             val imapPassVal by viewModel.imapPassword.collectAsState()
                             val imapHostVal by viewModel.imapHost.collectAsState()
                             val imapPortVal by viewModel.imapPort.collectAsState()
@@ -1206,24 +1211,89 @@ fun SummaryTab(viewModel: AppViewModel) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // State Backup & Restore Controls
+            // Centrum Raportów, Zestawień CSV i Wysyłki E-mail
+            Text(
+                "CENTRUM RAPORTÓW, EKSPORTU I WYSYŁKI E-MAIL",
+                color = TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)
+            )
+
+            // Rząd 1: Wysyłka e-mailowa (Raport text + Wykaz CSV)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = {
-                        val json = viewModel.exportBackupJSON()
+                        val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
+                        viewModel.sendWarehouseReportViaEmail(context, recipient)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Filled.Email, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("✉️ WYŚLIJ RAPORT E-MAIL", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                }
+
+                Button(
+                    onClick = {
+                        val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
+                        viewModel.sendCsvExportViaEmail(context, recipient)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("📊 WYŚLIJ CSV E-MAIL", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Rząd 2: Schowek i Kopia JSON
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
                         viewModel.copyReportToClipboard(context)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                    modifier = Modifier.weight(1f).height(40.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                    modifier = Modifier.weight(1f).height(40.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                 ) {
-                    Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Filled.ContentCopy, null, tint = NeonB25, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("KOPIA ZAPASOWA JSON", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                    Text("KOPIUJ TEKST", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        val json = viewModel.exportBackupJSON()
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("Kopia JSON KapiKluska", json)
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "Kopia JSON bazy skopiowana do schowka!", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                    modifier = Modifier.weight(1.1f).height(40.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Filled.Download, null, tint = NeonPaton, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("KOPIA JSON", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
 
                 Button(
@@ -1235,7 +1305,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                 ) {
                     Icon(Icons.Filled.Upload, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("WCZYTAJ KOPIĘ", fontSize = 10.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("PRZYWRÓĆ", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
 
