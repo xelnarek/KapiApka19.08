@@ -381,6 +381,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         // Restore any missing credentials from internal filesystem vault backup
         restoreCredentialsFromFileIfEmpty()
+
+        // Start embedded HTTP web server for local network PCs and laptops
+        startLocalWebServer()
     }
 
     fun logout() {
@@ -637,7 +640,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun currentDateString(): String {
-        return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    }
+
+    fun currentTimeString(): String {
+        return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
     }
 
     fun toggleVoiceMode() {
@@ -2098,13 +2105,115 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun validateAwbCarrier(rawAwb: String?): AwbValidationResult = AwbValidator.validateAwbCarrier(rawAwb)
 
-    private fun currentTimeString(): String {
-        return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+    // Embedded Local Web Server (Port 8080) for LAN PC / Laptop access
+    private var localWebServer: com.example.service.LocalWebServer? = null
+    val isLocalWebServerRunning = MutableStateFlow(false)
+    val localWebServerPort = 8080
+
+    fun startLocalWebServer() {
+        if (localWebServer == null) {
+            localWebServer = com.example.service.LocalWebServer(
+                context = getApplication(),
+                port = localWebServerPort,
+                packagesJsonProvider = { getPackagesJson() },
+                logsJsonProvider = { getAuditLogsJson() }
+            )
+        }
+        localWebServer?.start()
+        isLocalWebServerRunning.value = localWebServer?.isRunning == true
+        addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $localWebServerPort")
+    }
+
+    fun stopLocalWebServer() {
+        localWebServer?.stop()
+        isLocalWebServerRunning.value = false
+    }
+
+    fun getPackagesJson(): String {
+        return try {
+            val inbounds = inboundPackages.value.ifEmpty { _localInbound.value }
+            val history = historyPackages.value.ifEmpty { _localHistory.value }
+            val combined = (inbounds + history).distinctBy { it.id }
+            val array = JSONArray()
+            combined.forEach { p ->
+                val obj = JSONObject()
+                obj.put("id", p.id)
+                obj.put("awb", p.awb)
+                obj.put("colli", p.colli ?: 1)
+                obj.put("weight", p.weight ?: 0.0)
+                obj.put("dest", p.dest)
+                obj.put("status", p.status)
+                obj.put("scanned", p.scanned)
+                obj.put("carrier", if (AwbValidator.isFedEx(p.awb)) "FEDEX" else "DHL")
+                obj.put("historyTime", p.historyTime ?: "")
+                obj.put("operator", activeUser.value)
+                obj.put("createdAt", p.dateIn)
+                array.put(obj)
+            }
+            array.toString()
+        } catch (e: Exception) {
+            "[]"
+        }
+    }
+
+    fun getAuditLogsJson(): String {
+        return try {
+            val logs = auditLogs.value
+            val array = JSONArray()
+            logs.take(100).forEach { l ->
+                val obj = JSONObject()
+                obj.put("id", l.id)
+                obj.put("action", l.type)
+                obj.put("operator", l.user)
+                obj.put("timestamp", l.timestamp)
+                obj.put("details", if (l.details.isNotBlank()) "${l.message} - ${l.details}" else l.message)
+                array.put(obj)
+            }
+            array.toString()
+        } catch (e: Exception) {
+            "[]"
+        }
+    }
+
+    fun sendAdminPanelHtmlViaEmail(context: Context, customRecipient: String? = null) {
+        val targetEmail = customRecipient?.trim()?.ifBlank { null }
+            ?: userEmail.value?.trim()?.ifBlank { null }
+            ?: imapUser.value.trim().ifBlank { null }
+            ?: "Xelnarek@gmail.com"
+
+        try {
+            val assetContent = context.assets.open("admin_panel.html").bufferedReader().use { it.readText() }
+            val exportFile = File(context.cacheDir, "KapiKluska_ControlTower_Web.html")
+            exportFile.writeText(assetContent)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                exportFile
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/html"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "KapiKluska WMS - Plik Panelu Dyspozytorskiego HTML")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "W załączeniu przesyłam samodzielny plik panelu dyspozytorskiego KapiKluska Control Tower (KapiKluska_ControlTower_Web.html).\n\nMożesz go otworzyć bezpośrednio na dowolnym komputerze w przeglądarce Chrome lub Edge (wystarczy podwójne kliknięcie).\n\nPozdrawiamy,\nKapiKluska WMS Engine"
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Wyślij panel HTML na e-mail ($targetEmail)"))
+            addAuditLog("EMAIL_HTML", "Wysłano plik panelu web do $targetEmail")
+            speak("Otwieram klienta poczty z plikiem panelu web")
+        } catch (e: Exception) {
+            Toast.makeText(context, "Błąd wysyłki pliku: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
         ttsHelper.shutdown()
         speechHelper.stopListening()
+        stopLocalWebServer()
     }
 }

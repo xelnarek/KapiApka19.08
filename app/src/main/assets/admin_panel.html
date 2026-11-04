@@ -2019,10 +2019,31 @@
         if (synced) return;
       }
 
-      // Step 2: Try Firebase Compat if standalone
+      // Step 2: Try HTTP API or Firebase Compat if standalone
       setTimeout(() => {
         if (!syncFromNativeBridge()) {
-          initFirebaseCompat();
+          if (window.location.protocol.startsWith('http')) {
+            fetch('/api/packages')
+              .then(res => res.json())
+              .then(data => {
+                if (Array.isArray(data) && data.length > 0) {
+                  allPackages = data;
+                  renderAll();
+                  fetch('/api/logs').then(r => r.json()).then(logs => {
+                    if (Array.isArray(logs)) {
+                      auditLogs = logs;
+                      renderAuditLogs();
+                    }
+                  }).catch(() => {});
+                  showToast('Pobrano dane z lokalnego serwera skanera WMS', 'success');
+                } else {
+                  initFirebaseCompat();
+                }
+              })
+              .catch(() => initFirebaseCompat());
+          } else {
+            initFirebaseCompat();
+          }
         }
       }, 200);
     });

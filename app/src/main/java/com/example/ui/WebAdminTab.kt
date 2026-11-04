@@ -54,52 +54,10 @@ class WebAppBridge(
     private val webViewProvider: () -> WebView?
 ) {
     @JavascriptInterface
-    fun getPackagesJson(): String {
-        return try {
-            val inbounds = viewModel.inboundPackages.value
-            val history = viewModel.historyPackages.value
-            val combined = (inbounds + history).distinctBy { it.id }
-            val array = JSONArray()
-            combined.forEach { p ->
-                val obj = JSONObject()
-                obj.put("id", p.id)
-                obj.put("awb", p.awb)
-                obj.put("colli", p.colli ?: 1)
-                obj.put("weight", p.weight ?: 0.0)
-                obj.put("dest", p.dest)
-                obj.put("status", p.status)
-                obj.put("scanned", p.scanned)
-                obj.put("carrier", if (com.example.data.AwbValidator.isFedEx(p.awb)) "FEDEX" else "DHL")
-                obj.put("historyTime", p.historyTime ?: "")
-                obj.put("operator", viewModel.activeUser.value)
-                obj.put("createdAt", p.dateIn)
-                array.put(obj)
-            }
-            array.toString()
-        } catch (e: Exception) {
-            "[]"
-        }
-    }
+    fun getPackagesJson(): String = viewModel.getPackagesJson()
 
     @JavascriptInterface
-    fun getAuditLogsJson(): String {
-        return try {
-            val logs = viewModel.auditLogs.value
-            val array = JSONArray()
-            logs.take(100).forEach { l ->
-                val obj = JSONObject()
-                obj.put("id", l.id)
-                obj.put("action", l.type)
-                obj.put("operator", l.user)
-                obj.put("timestamp", l.timestamp)
-                obj.put("details", if (l.details.isNotBlank()) "${l.message} - ${l.details}" else l.message)
-                array.put(obj)
-            }
-            array.toString()
-        } catch (e: Exception) {
-            "[]"
-        }
-    }
+    fun getAuditLogsJson(): String = viewModel.getAuditLogsJson()
 
     @JavascriptInterface
     fun getOperatorName(): String {
@@ -621,13 +579,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    // Publiczny link do aplikacji Web / Emulatora
-                    val publicWebUrl = "https://ais-pre-kf5fw4xzzvs5bovczwbkbh-328741373935.europe-west3.run.app"
+                    // Karta Serwera HTTP w sieci lokalnej LAN / Wi-Fi
+                    val lanHttpUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:8080/" else "http://localhost:8080/"
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonB25.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonPaton.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -636,21 +594,26 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("PUBLICZNY LINK DO PANELU WEB:", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                Text("SERWER HTTP DLA KOMPUTERA PC (LAN):", fontSize = 9.sp, color = NeonPaton, fontWeight = FontWeight.Black)
                                 Box(
                                     modifier = Modifier
                                         .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("LIVE ONLINE", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                    Text("PORT 8080 AKTYWNY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                             Text(
-                                publicWebUrl,
-                                fontSize = 10.sp,
+                                lanHttpUrl,
+                                fontSize = 12.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                color = Color.White,
-                                maxLines = 2
+                                fontWeight = FontWeight.Black,
+                                color = Color.White
+                            )
+                            Text(
+                                "Wpisz ten adres w przeglądarce Chrome/Edge na komputerze w tej samej sieci Wi-Fi.",
+                                fontSize = 9.5.sp,
+                                color = TextSecondary
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -658,23 +621,23 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             ) {
                                 Button(
                                     onClick = {
-                                        clipboardManager.setText(AnnotatedString(publicWebUrl))
-                                        Toast.makeText(context, "Skopiowano publiczny link do schowka!", Toast.LENGTH_SHORT).show()
+                                        clipboardManager.setText(AnnotatedString(lanHttpUrl))
+                                        Toast.makeText(context, "Skopiowano adres LAN: $lanHttpUrl", Toast.LENGTH_SHORT).show()
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
                                     modifier = Modifier.weight(1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("KOPIUJ LINK", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    Text("KOPIUJ ADRES", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                                 }
 
                                 Button(
                                     onClick = {
                                         try {
-                                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(publicWebUrl)).apply {
+                                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(lanHttpUrl)).apply {
                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             }
                                             context.startActivity(browserIntent)
@@ -682,17 +645,84 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                             Toast.makeText(context, "Błąd otwierania przeglądarki", Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                     modifier = Modifier.weight(1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Icon(Icons.Filled.OpenInBrowser, null, tint = Color.Black, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("OTWÓRZ WEB", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    Text("OTWÓRZ", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                         }
+                    }
+
+                    // Samodzielny plik HTML dla dyspozytora na PC
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonZostaje.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("SAMODZIELNY PLIK HTML PANELU DYSPEDYTORSKIEGO:", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                            Text(
+                                "Wyślij gotowy plik HTML na swój e-mail lub komputer. Otworzysz go natychmiast w Chrome/Edge bez potrzeby połączenia z serwerem!",
+                                fontSize = 9.5.sp,
+                                color = TextSecondary,
+                                lineHeight = 13.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.sendAdminPanelHtmlViaEmail(context)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                                    modifier = Modifier.weight(1.2f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.Email, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("WYŚLIJ NA E-MAIL", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        shareAdminPanelHtmlFile(context)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                                    border = BorderStroke(1.dp, NeonZostaje),
+                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.Share, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("UDOSTĘPNIJ", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Informacja o wbudowanej zakładce
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SurfaceDark, RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            "💡 Wskazówka: Na telefonie/skanerze cały panel Control Tower jest dostępny bezpośrednio w 5. zakładce 'WEB ADMIN' na dolnym pasku nawigacji.",
+                            fontSize = 9.sp,
+                            color = TextSecondary,
+                            lineHeight = 12.sp
+                        )
                     }
 
                     // Informacje o wersji Standalone (Plik HTML dla dyspozytora)
