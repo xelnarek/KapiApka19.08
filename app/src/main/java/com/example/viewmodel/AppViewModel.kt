@@ -239,6 +239,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val lastSyncSummary = MutableStateFlow<String?>(null)
     val showImapConfigDialog = MutableStateFlow(false)
 
+    // Embedded Local Web Server (Port 8080) for LAN PC / Laptop access
+    val localWebServerPort = 8080
+    val isLocalWebServerRunning = MutableStateFlow(false)
+    private var localWebServer: com.example.service.LocalWebServer? = null
+
     // OCR Multi-Stage Parser Debug Report
     val lastOcrDebugReport = MutableStateFlow<com.example.data.OcrParsingDebugReport?>(null)
     val isOcrDebugDialogOpen = MutableStateFlow(false)
@@ -382,8 +387,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // Restore any missing credentials from internal filesystem vault backup
         restoreCredentialsFromFileIfEmpty()
 
-        // Start embedded HTTP web server for local network PCs and laptops
-        startLocalWebServer()
+        // Start embedded HTTP web server for local network PCs and laptops in background
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                startLocalWebServer()
+            }
+        }
     }
 
     fun logout() {
@@ -2105,23 +2114,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun validateAwbCarrier(rawAwb: String?): AwbValidationResult = AwbValidator.validateAwbCarrier(rawAwb)
 
-    // Embedded Local Web Server (Port 8080) for LAN PC / Laptop access
-    private var localWebServer: com.example.service.LocalWebServer? = null
-    val isLocalWebServerRunning = MutableStateFlow(false)
-    val localWebServerPort = 8080
-
     fun startLocalWebServer() {
-        if (localWebServer == null) {
-            localWebServer = com.example.service.LocalWebServer(
-                context = getApplication(),
-                port = localWebServerPort,
-                packagesJsonProvider = { getPackagesJson() },
-                logsJsonProvider = { getAuditLogsJson() }
-            )
+        try {
+            if (localWebServer == null) {
+                localWebServer = com.example.service.LocalWebServer(
+                    context = getApplication(),
+                    port = localWebServerPort,
+                    packagesJsonProvider = { getPackagesJson() },
+                    logsJsonProvider = { getAuditLogsJson() }
+                )
+            }
+            localWebServer?.start()
+            isLocalWebServerRunning.value = localWebServer?.isRunning == true
+            addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $localWebServerPort")
+        } catch (e: Throwable) {
+            android.util.Log.e("AppViewModel", "Błąd startu serwera lokalnego", e)
         }
-        localWebServer?.start()
-        isLocalWebServerRunning.value = localWebServer?.isRunning == true
-        addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $localWebServerPort")
     }
 
     fun stopLocalWebServer() {

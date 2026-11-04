@@ -18,4 +18,12 @@ class ExampleRobolectricTest {
     val appName = context.getString(R.string.app_name)
     assertEquals("KapiKluska", appName)
   }
+
+  @Test
+  fun `verify AppViewModel instantiation`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.viewmodel.AppViewModel(application)
+    org.junit.Assert.assertNotNull(viewModel)
+    org.junit.Assert.assertEquals(8080, viewModel.localWebServerPort)
+  }
 }
