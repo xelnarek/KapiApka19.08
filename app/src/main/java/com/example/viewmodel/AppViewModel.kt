@@ -1095,18 +1095,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun undoLastScan() {
         val last = _recentScanHistory.value.firstOrNull() ?: return
-        viewModelScope.launch {
-            deletePackage(last.awb)
-            _recentScanHistory.value = _recentScanHistory.value.drop(1)
-            _scanStatus.value = ScanStatus(
-                title = "COFNIĘTO SKAN",
-                detail = "Anulowano ostatni skan AWB: ${last.awb}",
-                dest = "ZOSTAJE",
-                isError = false,
-                timestamp = currentTimeString()
-            )
-            speak("Cofnięto skan")
-        }
+        // Scan history does not yet retain the complete before-image of a package.
+        // Never delete a shipment as a substitute for an actual rollback.
+        _scanStatus.value = ScanStatus(
+            title = "COFNIĘCIE WYMAGA WERYFIKACJI",
+            detail = "Nie zmieniono rekordu AWB: ${last.awb}. Brak zapisanego stanu sprzed skanu — sprawdź przesyłkę w bazie i popraw jej status ręcznie.",
+            dest = last.dest,
+            isError = true,
+            timestamp = currentTimeString(),
+            awb = last.awb
+        )
+        addAuditLog("UNDO_BLOCKED", "Zablokowano niebezpieczne cofnięcie skanu", "AWB: ${last.awb}; rekord magazynowy pozostawiono bez zmian")
+        speak("Nie cofnięto skanu. Rekord przesyłki pozostał bez zmian.")
     }
 
     // Smart & Flexible Parser (Separatory: spacja, przecinek, średnik, tabulator, pipe, nowa linia; Paczki wirtualne/oczekujące vs Sektory)
@@ -1615,6 +1615,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePackage(id: String) {
         viewModelScope.launch {
+            if (!isAdmin()) {
+                addAuditLog("ACCESS_DENIED", "Zablokowano usunięcie przesyłki", "AWB: $id; użytkownik: ${activeUser.value}")
+                speak("Usuwanie przesyłek wymaga administratora")
+                return@launch
+            }
             if (isCloudActive()) repository.deletePackage(id)
             else {
                 _localInbound.value = _localInbound.value.filter { it.id != id && it.awb != id }
@@ -1672,6 +1677,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearDatabase() {
         viewModelScope.launch {
+            if (!isAdmin()) {
+                addAuditLog("ACCESS_DENIED", "Zablokowano czyszczenie bazy", "Użytkownik: ${activeUser.value}")
+                speak("Czyszczenie bazy wymaga administratora")
+                return@launch
+            }
             _localInbound.value = emptyList()
             _localHistory.value = emptyList()
             _stagingList.value = emptyList()
@@ -1691,6 +1701,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun wipeAllSessionAndCache() {
         viewModelScope.launch {
+            if (!isAdmin()) {
+                addAuditLog("ACCESS_DENIED", "Zablokowano pełne czyszczenie systemu", "Użytkownik: ${activeUser.value}")
+                speak("Pełne czyszczenie systemu wymaga administratora")
+                return@launch
+            }
             _localInbound.value = emptyList()
             _localHistory.value = emptyList()
             _stagingList.value = emptyList()
