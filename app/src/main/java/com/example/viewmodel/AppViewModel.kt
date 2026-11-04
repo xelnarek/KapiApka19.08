@@ -215,6 +215,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
+    private val credentialVault = com.example.util.CredentialVault(application)
 
     // Toggles & Settings
     val audioEnabled = MutableStateFlow(true)
@@ -272,68 +273,82 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun backupCredentialsToFile() {
-        try {
-            val file = File(getApplication<Application>().filesDir, "kapi_credentials_vault.json")
-            val json = JSONObject().apply {
-                put("imap_host", imapHost.value)
-                put("imap_port", imapPort.value)
-                put("imap_user", imapUser.value)
-                put("imap_pass", imapPassword.value)
-                put("imap_filter", imapSubjectFilter.value)
-                put("active_user_email", userEmail.value ?: "")
-                put("active_user", activeUser.value)
-                put("gemini_api_key", geminiApiKey.value)
-                put("openai_api_key", openAiKey.value)
-                put("allowed_users", allowedUsers.value.joinToString(","))
-            }
-            file.writeText(json.toString())
-        } catch (e: Exception) {
-            e.printStackTrace()
+    private fun readStoredSecret(key: String): String {
+        val encryptedValue = credentialVault.get(key)
+        if (!encryptedValue.isNullOrBlank()) {
+            prefs.edit().remove(key).apply()
+            return encryptedValue
         }
+
+        // One-time migration from older app versions that used plaintext SharedPreferences.
+        val legacyValue = prefs.getString(key, "") ?: ""
+        if (legacyValue.isNotBlank() && credentialVault.put(key, legacyValue)) {
+            prefs.edit().remove(key).apply()
+        }
+        return legacyValue
     }
 
-    private fun restoreCredentialsFromFileIfEmpty() {
-        try {
-            val file = File(getApplication<Application>().filesDir, "kapi_credentials_vault.json")
-            if (file.exists()) {
-                val json = JSONObject(file.readText())
-                if (imapPassword.value.isBlank() && json.has("imap_pass")) {
-                    val p = json.optString("imap_pass", "")
-                    if (p.isNotBlank()) imapPassword.value = p
-                }
-                if (imapUser.value.isBlank() || imapUser.value == "Xelnarek@gmail.com") {
-                    val savedUser = json.optString("imap_user", "")
-                    if (savedUser.isNotBlank()) imapUser.value = savedUser
-                }
-                if (userEmail.value == null) {
-                    val savedMail = json.optString("active_user_email", "")
-                    if (savedMail.isNotBlank()) userEmail.value = savedMail
-                }
-                if (geminiApiKey.value.isBlank() && json.has("gemini_api_key")) {
-                    val k = json.optString("gemini_api_key", "")
-                    if (k.isNotBlank()) geminiApiKey.value = k
-                }
-                if (openAiKey.value.isBlank() && json.has("openai_api_key")) {
-                    val k = json.optString("openai_api_key", "")
-                    if (k.isNotBlank()) openAiKey.value = k
-                }
-                if (json.has("imap_host") && json.optString("imap_host", "").isNotBlank()) {
-                    imapHost.value = json.optString("imap_host")
-                }
-                if (json.has("imap_port") && json.optInt("imap_port", 0) > 0) {
-                    imapPort.value = json.optInt("imap_port")
-                }
+    private fun storeSecret(key: String, value: String): Boolean {
+        val stored = credentialVault.put(key, value)
+        if (stored) prefs.edit().remove(key).apply()
+        return stored
+    }
+
+    private fun migrateLegacyCredentialFile() {
+        val legacyFile = File(getApplication<Application>().filesDir, "kapi_credentials_vault.json")
+        if (!legacyFile.isFile) return
+
+        val legacyJson = runCatching { JSONObject(legacyFile.readText()) }.getOrNull() ?: return
+        var migrationSucceeded = true
+
+        listOf(
+            "imap_pass" to "imap_pass",
+            "gemini_api_key" to "gemini_api_key",
+            "openai_api_key" to "openai_api_key"
+        ).forEach { (storageKey, jsonKey) ->
+            val legacyValue = legacyJson.optString(jsonKey, "")
+            if (credentialVault.get(storageKey).isNullOrBlank() && legacyValue.isNotBlank()) {
+                if (!credentialVault.put(storageKey, legacyValue)) migrationSucceeded = false
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
+
+        if (!migrationSucceeded) return
+
+        val editor = prefs.edit()
+        val legacyHost = legacyJson.optString("imap_host", "")
+        val legacyUser = legacyJson.optString("imap_user", "")
+        val legacyFilter = legacyJson.optString("imap_filter", "")
+        val legacyPort = legacyJson.optInt("imap_port", 0)
+
+        if (legacyHost.isNotBlank() && prefs.getString("imap_host", "imap.gmail.com") == "imap.gmail.com") {
+            editor.putString("imap_host", legacyHost)
+        }
+        if (legacyUser.isNotBlank() && prefs.getString("imap_user", "Xelnarek@gmail.com") == "Xelnarek@gmail.com") {
+            editor.putString("imap_user", legacyUser)
+        }
+        if (legacyPort > 0 && prefs.getInt("imap_port", 993) == 993) {
+            editor.putInt("imap_port", legacyPort)
+        }
+        if (legacyFilter.isNotBlank() && (prefs.getString("imap_filter", "") ?: "").isBlank()) {
+            editor.putString("imap_filter", legacyFilter)
+        }
+        val legacyEmail = legacyJson.optString("active_user_email", "")
+        if (legacyEmail.isNotBlank() && (prefs.getString("active_user_email", "") ?: "").isBlank()) {
+            editor.putString("active_user_email", legacyEmail)
+        }
+        editor.apply()
+
+        // Delete the legacy plaintext file only after the secret migration has succeeded.
+        legacyFile.delete()
     }
 
     init {
-        // Load persisted settings
-        val savedGemini = prefs.getString("gemini_api_key", "") ?: ""
-        val savedOpenAi = prefs.getString("openai_api_key", "") ?: ""
+        // Migrate legacy plaintext values before loading app settings.
+        migrateLegacyCredentialFile()
+
+        // Load persisted settings; secrets now live in Android Keystore-backed storage.
+        val savedGemini = readStoredSecret("gemini_api_key")
+        val savedOpenAi = readStoredSecret("openai_api_key")
         val savedAudio = prefs.getBoolean("audio_enabled", true)
         val savedVoiceMode = prefs.getString("voice_mode", "short") ?: "short"
         val savedTtsMode = prefs.getString("tts_mode", "AUTO") ?: "AUTO"
@@ -344,7 +359,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val savedImapHost = prefs.getString("imap_host", "imap.gmail.com") ?: "imap.gmail.com"
         val savedImapPort = prefs.getInt("imap_port", 993)
         val savedImapUser = prefs.getString("imap_user", "Xelnarek@gmail.com") ?: "Xelnarek@gmail.com"
-        val savedImapPass = prefs.getString("imap_pass", "") ?: ""
+        val savedImapPass = readStoredSecret("imap_pass")
         val savedImapFilter = prefs.getString("imap_filter", "") ?: ""
 
         imapHost.value = savedImapHost
@@ -379,8 +394,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         isLoggedIn.value = savedLoggedIn
         isAdminState.value = savedIsAdmin || savedUser.contains("ADMIN", ignoreCase = true)
 
-        // Restore any missing credentials from internal filesystem vault backup
-        restoreCredentialsFromFileIfEmpty()
     }
 
     fun logout() {
@@ -392,14 +405,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGeminiApiKey(key: String) {
         geminiApiKey.value = key
-        prefs.edit().putString("gemini_api_key", key).apply()
-        backupCredentialsToFile()
+        if (!storeSecret("gemini_api_key", key)) {
+            Toast.makeText(getApplication(), "Nie udało się bezpiecznie zapisać klucza Gemini.", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun setOpenAiKey(key: String) {
         openAiKey.value = key
-        prefs.edit().putString("openai_api_key", key).apply()
-        backupCredentialsToFile()
+        if (!storeSecret("openai_api_key", key)) {
+            Toast.makeText(getApplication(), "Nie udało się bezpiecznie zapisać klucza OpenAI.", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun saveImapConfig(host: String, port: Int, user: String, pass: String, filter: String) {
@@ -413,18 +428,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .putString("imap_host", host)
             .putInt("imap_port", port)
             .putString("imap_user", user)
-            .putString("imap_pass", pass)
             .putString("imap_filter", filter)
             .apply()
 
-        backupCredentialsToFile()
-        Toast.makeText(getApplication(), "💾 Zapisano konfigurację poczty IMAP w trwałej pamięci!", Toast.LENGTH_SHORT).show()
+        val passwordStored = storeSecret("imap_pass", pass)
+        Toast.makeText(
+            getApplication(),
+            if (passwordStored) "Zapisano konfigurację poczty IMAP." else "Konfiguracja zapisana, ale hasło nie zostało bezpiecznie utrwalone.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     fun saveSettings() {
         prefs.edit()
-            .putString("gemini_api_key", geminiApiKey.value)
-            .putString("openai_api_key", openAiKey.value)
             .putBoolean("audio_enabled", audioEnabled.value)
             .putString("voice_mode", voiceMode.value)
             .putString("tts_mode", ttsMode.value)
@@ -434,12 +450,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .putString("imap_host", imapHost.value)
             .putInt("imap_port", imapPort.value)
             .putString("imap_user", imapUser.value)
-            .putString("imap_pass", imapPassword.value)
             .putString("imap_filter", imapSubjectFilter.value)
             .apply()
-        backupCredentialsToFile()
-        addAuditLog("SETTINGS", "Zapisano klucze API, hasła i konfigurację e-mail")
-        Toast.makeText(getApplication(), "💾 Wszystkie klucze API, hasła i ustawienia trwale zapisane!", Toast.LENGTH_SHORT).show()
+        val secretsStored = storeSecret("gemini_api_key", geminiApiKey.value) &&
+            storeSecret("openai_api_key", openAiKey.value) &&
+            storeSecret("imap_pass", imapPassword.value)
+        addAuditLog("SETTINGS", "Zapisano ustawienia aplikacji")
+        Toast.makeText(
+            getApplication(),
+            if (secretsStored) "Zapisano ustawienia i zaszyfrowane dane dostępowe." else "Ustawienia zapisane, ale co najmniej jednego sekretu nie udało się zaszyfrować.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     fun testBeepSuccess() {
