@@ -18,7 +18,10 @@ class LocalWebServer(
     private val context: Context,
     private val port: Int = 8080,
     private val packagesJsonProvider: () -> String,
-    private val logsJsonProvider: () -> String
+    private val logsJsonProvider: () -> String,
+    private val onUpdateStatus: ((id: String, status: String, dest: String) -> Unit)? = null,
+    private val onDeletePackage: ((id: String) -> Unit)? = null,
+    private val onAddPackage: ((awb: String, colli: Int, weight: Double, dest: String, status: String) -> Unit)? = null
 ) {
     private val tag = "LocalWebServer"
     private var serverSocket: ServerSocket? = null
@@ -74,10 +77,60 @@ class LocalWebServer(
                 val method = parts[0]
                 val path = parts[1].split("?")[0]
 
+                var contentLength = 0
+                var line = reader.readLine()
+                while (!line.isNullOrBlank()) {
+                    if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                    }
+                    line = reader.readLine()
+                }
+
+                val body = if (contentLength > 0) {
+                    val buffer = CharArray(contentLength)
+                    var readTotal = 0
+                    while (readTotal < contentLength) {
+                        val r = reader.read(buffer, readTotal, contentLength - readTotal)
+                        if (r <= 0) break
+                        readTotal += r
+                    }
+                    String(buffer, 0, readTotal)
+                } else ""
+
                 val output = s.getOutputStream()
                 if (method == "OPTIONS") {
                     sendCorsResponse(output)
                     return
+                }
+
+                if (method == "POST") {
+                    val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                    when (path) {
+                        "/api/update_status" -> {
+                            val id = json?.optString("id") ?: ""
+                            val status = json?.optString("status") ?: ""
+                            val dest = json?.optString("dest") ?: ""
+                            if (id.isNotBlank()) onUpdateStatus?.invoke(id, status, dest)
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
+                        "/api/delete" -> {
+                            val id = json?.optString("id") ?: ""
+                            if (id.isNotBlank()) onDeletePackage?.invoke(id)
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
+                        "/api/add" -> {
+                            val awb = json?.optString("awb") ?: ""
+                            val colli = json?.optInt("colli", 1) ?: 1
+                            val weight = json?.optDouble("weight", 0.0) ?: 0.0
+                            val dest = json?.optString("dest") ?: "PATON"
+                            val status = json?.optString("status") ?: "DOSTARCZONA"
+                            if (awb.isNotBlank()) onAddPackage?.invoke(awb, colli, weight, dest, status)
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
+                    }
                 }
 
                 when (path) {

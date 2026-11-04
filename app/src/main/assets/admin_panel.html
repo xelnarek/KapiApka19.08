@@ -1678,6 +1678,14 @@
       if (!confirm(`Usunąć przesyłkę ${id}?`)) return;
       if (window.AndroidBridge) {
         window.AndroidBridge.deletePackage(id);
+      } else if (window.location.protocol.startsWith('http')) {
+        fetch('/api/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        rawPackages = rawPackages.filter(p => p.id !== id);
+        renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
         firebase.firestore().collection('packages').doc(id).delete();
       } else {
@@ -1740,6 +1748,29 @@
         } else {
           window.AndroidBridge.addManualPackage(awb, colli, weight, dest, status);
         }
+      } else if (window.location.protocol.startsWith('http')) {
+        if (id) {
+          fetch('/api/update_status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, status, dest })
+          }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        } else {
+          fetch('/api/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ awb, colli, weight, dest, status })
+          }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        }
+        const existingIdx = rawPackages.findIndex(p => p.id === (id || awb));
+        const item = {
+          id: id || awb, awb, carrier, dest, colli, weight, status,
+          operator: currentOperator,
+          createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+        };
+        if (existingIdx >= 0) rawPackages[existingIdx] = item;
+        else rawPackages.unshift(item);
+        renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
         const pkgData = {
           awb, carrier, dest, colli, weight, status,
@@ -1990,12 +2021,44 @@
       showToast(soundEnabled ? 'Dźwięki aktywne' : 'Dźwięki wyciszone', 'info');
     });
 
+    // HTTP REST API Fetcher for LAN & Remote PC browser mode
+    function fetchFromHttpServer(showFeedback = false) {
+      if (!window.location.protocol.startsWith('http')) return;
+      fetch('/api/packages')
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data)) {
+            rawPackages = data;
+            setConnectionStatus('ONLINE');
+            renderDashboard();
+            renderAuditLogs();
+            renderLeaderboard();
+            updateActivityChart();
+            if (showFeedback) showToast('Zsynchronizowano z telefonem (REST API)', 'success');
+          }
+          return fetch('/api/logs');
+        })
+        .then(res => res ? res.json() : null)
+        .then(logs => {
+          if (Array.isArray(logs)) {
+            auditLogs = logs;
+            renderAuditLogs();
+          }
+        })
+        .catch(err => {
+          console.warn('Błąd pobierania danych HTTP:', err);
+          if (showFeedback) showToast('Błąd połączenia z serwerem telefonu', 'warning');
+        });
+    }
+
     // Refresh Button
     document.getElementById('refresh-data-btn').addEventListener('click', () => {
       AudioEngine.playSuccess();
       if (window.AndroidBridge) {
         syncFromNativeBridge();
         showToast('Zsynchronizowano z aplikacją Android', 'success');
+      } else if (window.location.protocol.startsWith('http')) {
+        fetchFromHttpServer(true);
       } else {
         initFirebaseCompat();
         showToast('Odświeżono stan bazy danych', 'info');
@@ -2019,33 +2082,19 @@
         if (synced) return;
       }
 
-      // Step 2: Try HTTP API or Firebase Compat if standalone
-      setTimeout(() => {
-        if (!syncFromNativeBridge()) {
-          if (window.location.protocol.startsWith('http')) {
-            fetch('/api/packages')
-              .then(res => res.json())
-              .then(data => {
-                if (Array.isArray(data) && data.length > 0) {
-                  allPackages = data;
-                  renderAll();
-                  fetch('/api/logs').then(r => r.json()).then(logs => {
-                    if (Array.isArray(logs)) {
-                      auditLogs = logs;
-                      renderAuditLogs();
-                    }
-                  }).catch(() => {});
-                  showToast('Pobrano dane z lokalnego serwera skanera WMS', 'success');
-                } else {
-                  initFirebaseCompat();
-                }
-              })
-              .catch(() => initFirebaseCompat());
-          } else {
+      // Step 2: Try HTTP API (if opened in browser via LAN http://IP:8080)
+      if (window.location.protocol.startsWith('http')) {
+        fetchFromHttpServer(true);
+        // Live poll every 5 seconds on desktop browser
+        setInterval(() => fetchFromHttpServer(false), 5000);
+      } else {
+        // Step 3: Standalone file opened directly from disk - fallback to Firebase Firestore
+        setTimeout(() => {
+          if (!syncFromNativeBridge()) {
             initFirebaseCompat();
           }
-        }
-      }, 200);
+        }, 300);
+      }
     });
   </script>
 </body>

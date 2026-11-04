@@ -2121,7 +2121,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     context = getApplication(),
                     port = localWebServerPort,
                     packagesJsonProvider = { getPackagesJson() },
-                    logsJsonProvider = { getAuditLogsJson() }
+                    logsJsonProvider = { getAuditLogsJson() },
+                    onUpdateStatus = { id, status, dest ->
+                        updatePackageStatusAndDest(id, status, dest)
+                    },
+                    onDeletePackage = { id ->
+                        deletePackage(id)
+                    },
+                    onAddPackage = { awb, colli, weight, dest, status ->
+                        addManualPackage(awb, colli, weight, dest, status)
+                    }
                 )
             }
             localWebServer?.start()
