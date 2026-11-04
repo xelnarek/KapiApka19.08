@@ -462,13 +462,15 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
+                            // Keep local Android assets available, but do not expose content providers
+                            // or grant file-origin pages cross-origin filesystem/network privileges.
                             allowFileAccess = true
-                            allowContentAccess = true
+                            allowContentAccess = false
                             @Suppress("DEPRECATION")
-                            allowFileAccessFromFileURLs = true
+                            allowFileAccessFromFileURLs = false
                             @Suppress("DEPRECATION")
-                            allowUniversalAccessFromFileURLs = true
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            allowUniversalAccessFromFileURLs = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             loadWithOverviewMode = true
                             useWideViewPort = true
                             builtInZoomControls = true
@@ -490,6 +492,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            @Suppress("DEPRECATION")
+                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                // The privileged JavaScript bridge is intended only for bundled assets.
+                                // Do not allow external pages to load inside this WebView.
+                                return url?.startsWith("file:///android_asset/") != true
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
                                 view?.evaluateJavascript(
