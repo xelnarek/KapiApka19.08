@@ -3,6 +3,8 @@ package com.example.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import java.io.File
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
@@ -245,6 +247,30 @@ fun getDeviceLocalIp(): String {
         // ignore
     }
     return "Brak połączenia Wi-Fi"
+}
+
+fun shareAdminPanelHtmlFile(context: Context) {
+    try {
+        val assetContent = context.assets.open("admin_panel.html").bufferedReader().use { it.readText() }
+        val exportFile = File(context.cacheDir, "KapiKluska_ControlTower_Web.html")
+        exportFile.writeText(assetContent)
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            exportFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/html"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Web Admin Panel Standalone")
+            putExtra(Intent.EXTRA_TEXT, "Samodzielny plik panelu dyspozytorskiego WMS KapiKluska. Otwórz w przeglądarce Chrome/Edge na komputerze.")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, "Udostępnij plik panelu dyspozytora"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Błąd udostępniania pliku HTML: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -595,7 +621,81 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    // Informacje o wersji Standalone
+                    // Publiczny link do aplikacji Web / Emulatora
+                    val publicWebUrl = "https://ais-pre-kf5fw4xzzvs5bovczwbkbh-328741373935.europe-west3.run.app"
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("PUBLICZNY LINK DO PANELU WEB:", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                Box(
+                                    modifier = Modifier
+                                        .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("LIVE ONLINE", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                            Text(
+                                publicWebUrl,
+                                fontSize = 10.sp,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                color = Color.White,
+                                maxLines = 2
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(publicWebUrl))
+                                        Toast.makeText(context, "Skopiowano publiczny link do schowka!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("KOPIUJ LINK", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        try {
+                                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(publicWebUrl)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(browserIntent)
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Błąd otwierania przeglądarki", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.OpenInBrowser, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("OTWÓRZ WEB", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+
+                    // Informacje o wersji Standalone (Plik HTML dla dyspozytora)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -603,54 +703,40 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("SAMODZIELNY PLIK WEB DLA DYSPEDYTORA:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("SAMODZIELNY PLIK HTML PANELU DYSPEDYTORSKIEGO:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
                             Text(
-                                "Możesz wyeksportować i otworzyć plik admin_panel.html bezpośrednio na dowolnym laptopie lub komputerze dyspozytora. Obsługuje druk protokołów A4, etykiety kodów kreskowych i synchronizację.",
+                                "Możesz wyeksportować i wysłać plik HTML panelu bezpośrednio na komputer dyspozytora. Działa w każdej przeglądarce Chrome/Edge z pełnym wsparciem druku A4.",
                                 fontSize = 10.sp,
                                 color = TextSecondary,
                                 lineHeight = 13.sp
                             )
+                            Button(
+                                onClick = {
+                                    shareAdminPanelHtmlFile(context)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                                border = BorderStroke(1.dp, NeonZostaje),
+                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("UDOSTĘPNIJ PLIK HTML PANELU", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                            }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = { showLanDialog = false },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderDark)
                     ) {
-                        Button(
-                            onClick = {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Web Admin Panel Standalone")
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "Panel dyspozytorski WMS KapiKluska: Otwórz plik admin_panel.html w przeglądarce Chrome/Edge na komputerze w sieci magazynowej."
-                                    )
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij instrukcję panelu"))
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Filled.Share, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("UDOSTĘPNIJ", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = { showLanDialog = false },
-                            modifier = Modifier
-                                .weight(0.7f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BorderDark)
-                        ) {
-                            Text("ZAMKNIJ", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Text("ZAMKNIJ", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
