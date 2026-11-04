@@ -382,7 +382,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Throwable) { "" }
 
         val savedLoggedIn = false // Always require operator selection on startup
-        val savedIsAdmin = false
 
         geminiApiKey.value = savedGemini.ifBlank { defaultKey }
         openAiKey.value = savedOpenAi.ifBlank { defaultOpenAiKey }
@@ -392,7 +391,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         activeUser.value = savedUser
         userEmail.value = if (!savedEmail.isNullOrBlank()) savedEmail else null
         isLoggedIn.value = savedLoggedIn
-        isAdminState.value = savedIsAdmin || savedUser.contains("ADMIN", ignoreCase = true)
+        // Roles are session-only. A remembered display name must never restore admin privileges.
+        isAdminState.value = false
 
     }
 
@@ -452,9 +452,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .putString("imap_user", imapUser.value)
             .putString("imap_filter", imapSubjectFilter.value)
             .apply()
-        val secretsStored = storeSecret("gemini_api_key", geminiApiKey.value) &&
-            storeSecret("openai_api_key", openAiKey.value) &&
-            storeSecret("imap_pass", imapPassword.value)
+        val geminiStored = storeSecret("gemini_api_key", geminiApiKey.value)
+        val openAiStored = storeSecret("openai_api_key", openAiKey.value)
+        val imapStored = storeSecret("imap_pass", imapPassword.value)
+        val secretsStored = geminiStored && openAiStored && imapStored
         addAuditLog("SETTINGS", "Zapisano ustawienia aplikacji")
         Toast.makeText(
             getApplication(),
