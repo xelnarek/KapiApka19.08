@@ -1,19 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <!-- API keys, IMAP credentials and legacy plaintext settings are device-bound. -->
+        <exclude domain="sharedpref" path="dta_warehouse_settings.xml" />
+        <exclude domain="sharedpref" path="kapi_secure_credentials.xml" />
+        <exclude domain="file" path="kapi_credentials_vault.json" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <!-- Do not transfer encrypted values without their device Keystore key. -->
+        <exclude domain="sharedpref" path="dta_warehouse_settings.xml" />
+        <exclude domain="sharedpref" path="kapi_secure_credentials.xml" />
+        <exclude domain="file" path="kapi_credentials_vault.json" />
     </device-transfer>
-    -->
 </data-extraction-rules>
