@@ -150,6 +150,15 @@ class LocalWebServer(
                         val status = """{"status":"ok","app":"KapiKluska WMS Control Tower","port":$port}"""
                         sendResponse(output, "application/json; charset=utf-8", status.toByteArray(StandardCharsets.UTF_8))
                     }
+                    "/audyt.pdf", "/api/audyt.pdf", "/audit.pdf" -> {
+                        val pdfBytes = getAuditPdfBytes()
+                        sendResponse(
+                            output,
+                            "application/pdf",
+                            pdfBytes,
+                            extraHeaders = "Content-Disposition: inline; filename=\"Audyt_Techniczny_KapiKluska_WMS.pdf\"\r\n"
+                        )
+                    }
                     else -> {
                         val notFound = "<html><body><h1>404 Not Found</h1></body></html>"
                         sendResponse(output, "text/html; charset=utf-8", notFound.toByteArray(StandardCharsets.UTF_8), statusCode = "404 Not Found")
@@ -157,6 +166,23 @@ class LocalWebServer(
                 }
             } catch (e: Exception) {
                 Log.e(tag, "Client handle error", e)
+            }
+        }
+    }
+
+    private fun getAuditPdfBytes(): ByteArray {
+        return try {
+            val file = java.io.File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
+            if (file.exists() && file.length() > 500) {
+                file.readBytes()
+            } else {
+                context.assets.open("Audyt_Techniczny_KapiKluska_WMS.pdf").use { it.readBytes() }
+            }
+        } catch (_: Exception) {
+            try {
+                context.assets.open("Audyt_Techniczny_KapiKluska_WMS.pdf").use { it.readBytes() }
+            } catch (_: Exception) {
+                com.example.util.AuditReportPdfGenerator.generateFallbackReportText().toByteArray(StandardCharsets.UTF_8)
             }
         }
     }
@@ -183,12 +209,14 @@ class LocalWebServer(
         output: OutputStream,
         contentType: String,
         body: ByteArray,
-        statusCode: String = "200 OK"
+        statusCode: String = "200 OK",
+        extraHeaders: String = ""
     ) {
         val headers = "HTTP/1.1 $statusCode\r\n" +
                 "Content-Type: $contentType\r\n" +
                 "Content-Length: ${body.size}\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
+                extraHeaders +
                 "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
                 "Connection: close\r\n\r\n"
         output.write(headers.toByteArray(StandardCharsets.US_ASCII))

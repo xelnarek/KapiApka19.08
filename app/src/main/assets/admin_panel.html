@@ -190,8 +190,12 @@
         </div>
       </div>
 
-      <!-- RIGHT: Actions, Sound & Operator -->
-      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- PDF Master Audit Download Button -->
+        <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" title="Pobierz oficjalny raport Master Audytu Technicznego i Wyceny (12 stron PDF)" class="p-2 sm:px-3 sm:py-2 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5 text-xs font-bold shadow-sm">
+          <i data-lucide="file-down" class="w-4 h-4 text-emerald-400"></i>
+          <span class="hidden sm:inline">Master Audyt PDF</span>
+        </a>
+
         <button id="sound-toggle-btn" title="Przełącz dźwięki" class="p-2 rounded-lg bg-obsidian-850 hover:bg-slate-800 text-slate-300 border border-white/10 transition">
           <i id="sound-icon" data-lucide="volume-2" class="w-4 h-4 text-cyan-400"></i>
         </button>
@@ -231,6 +235,10 @@
         <i data-lucide="award" class="w-4 h-4"></i>
         <span>Ranking Operatorów</span>
       </button>
+      <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" class="ml-auto px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 shrink-0">
+        <i data-lucide="file-text" class="w-4 h-4"></i>
+        <span>📄 Pobierz Master Audyt PDF (12 stron)</span>
+      </a>
     </nav>
 
     <!-- FLOATING BULK ACTIONS TOOLBAR (Pojawia się gdy zaznaczono paczki) -->

@@ -1309,6 +1309,139 @@ fun SummaryTab(viewModel: AppViewModel) {
                 }
             }
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Card: MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF - 12 STRON)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SurfaceDark, RoundedCornerShape(16.dp))
+                    .border(1.dp, NeonB25.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
+                            Text(
+                                "MASTER AUDYT & WYCENA (12 STRON)",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                .border(1.dp, NeonZostaje.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("PROD-READY MASTER", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
+
+                    Text(
+                        "Zintegrowana monografia inżynierska łącząca kod, diagramy klas, silnik separatorów, analizę ciągłości BCP, protokoły IoT (BLE/ZPL), zgodność z NIS-2/RODO, analizę zalet/wad (Comarch, Asseco, Zebra, SAP) oraz 3-letni model TCO i pakiety umów SLA we Wrocławiu.",
+                        fontSize = 10.sp,
+                        color = TextSecondary,
+                        lineHeight = 14.sp
+                    )
+
+                    // 4 Kafelki Metryk
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .padding(6.dp)
+                        ) {
+                            Column {
+                                Text("CZAS IT", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                                Text("680 h", fontSize = 11.sp, color = NeonPaton, fontWeight = FontWeight.Black)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .padding(6.dp)
+                        ) {
+                            Column {
+                                Text("WYCENA NETTO", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                                Text("149 600 zł", fontSize = 11.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .padding(6.dp)
+                        ) {
+                            Column {
+                                Text("TCO 3 LATA", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                                Text("158 tys. zł", fontSize = 11.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .padding(6.dp)
+                        ) {
+                            Column {
+                                Text("ZWROT ROI", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                                Text("< 4.2 mies", fontSize = 11.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.generateAndOpenAuditPdf(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                            modifier = Modifier.weight(1.1f).height(44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("📄 POBIERZ MASTER PDF", fontSize = 9.5.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                        }
+
+                        Button(
+                            onClick = {
+                                viewModel.sendAuditPdfViaEmail(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                            border = BorderStroke(1.dp, NeonZostaje),
+                            modifier = Modifier.weight(1.2f).height(44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("✉️ WYŚLIJ NA E-MAIL", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(28.dp))
 
             Text(

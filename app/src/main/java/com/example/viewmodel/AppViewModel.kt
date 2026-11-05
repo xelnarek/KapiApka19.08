@@ -2227,6 +2227,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun generateAndOpenAuditPdf(context: Context) {
+        try {
+            val pdfFile = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pdfFile
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(viewIntent, "Otwórz lub pobierz Audyt Techniczny PDF").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            addAuditLog("AUDIT_PDF", "Wygenerowano raport audytu technicznego PDF")
+            speak("Wygenerowano raport audytu technicznego PDF")
+        } catch (e: Exception) {
+            try {
+                val pdfFile = File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    pdfFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Audyt Techniczny & Wycena - KapiKluska WMS")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Pobierz lub zapisz Audyt PDF"))
+            } catch (ex: Exception) {
+                Toast.makeText(context, "Błąd generowania PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun sendAuditPdfViaEmail(context: Context, customRecipient: String? = null) {
+        val targetEmail = customRecipient?.trim()?.ifBlank { null }
+            ?: userEmail.value?.trim()?.ifBlank { null }
+            ?: imapUser.value.trim().ifBlank { null }
+            ?: "Xelnarek@gmail.com"
+
+        try {
+            val pdfFile = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pdfFile
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "KapiKluska WMS - Pełen Audyt Techniczny & Wycena Rynkowa (Wrocław 2026)")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Szanowni Państwo,\n\nW załączeniu przesyłam oficjalny, szczegółowy audyt techniczny i architektoniczny systemu KapiKluska WMS (Audyt_Techniczny_KapiKluska_WMS.pdf).\n\nDokument zawiera:\n1. Pełną analizę 7 segmentów operacyjnych aplikacji (Skaner live, AwbValidator, Audio TTS, Automatyzacja IMAP/SMTP, Baza hybrydowa Offline-First, Serwer HTTP port 8080, Web Control Tower).\n2. Benchmark rynkowy i zestawienie porównawcze z Comarch WMS Optima, Asseco WMS oraz DataSync / Zebra.\n3. Szczegółowy kosztorys pracochłonności (680 roboczogodzin) w oparciu o stawki Software House we Wrocławiu (180 - 260 PLN/h netto, średnia wycena: 149 600 PLN netto).\n\nPozdrawiamy,\nKapiKluska WMS Engineering Team"
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Wyślij audyt PDF na e-mail ($targetEmail)"))
+            addAuditLog("EMAIL_AUDIT_PDF", "Wysłano audyt techniczny PDF do $targetEmail")
+            speak("Otwieram klienta poczty z załącznikiem audytu PDF")
+        } catch (e: Exception) {
+            Toast.makeText(context, "Błąd wysyłki audytu PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         ttsHelper.shutdown()

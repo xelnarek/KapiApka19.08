@@ -367,6 +367,19 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
+                        // Oficjalny Audyt Techniczny i Wycena PDF
+                        IconButton(
+                            onClick = { viewModel.generateAndOpenAuditPdf(context) },
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = "Audyt i Wycena PDF",
+                                tint = NeonB25,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
                         // Przełącznik pełnego ekranu dla tabletów magazynowych
                         IconButton(
                             onClick = { isFullscreen = true },
@@ -753,7 +766,70 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             ) {
                                 Icon(Icons.Filled.Share, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("UDOSTĘPNIJ PLIK HTML PANELU", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                            }
+                        }
+                    }
+
+                    // Audyt Techniczny & Wycena Rynkowa (Wrocław 2026)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF):", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                Box(
+                                    modifier = Modifier
+                                        .background(NeonB25.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("680 h | ~149 600 PLN", color = NeonB25, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                            Text(
+                                "Kompletny audyt 7 segmentów WMS, benchmarking (Comarch, Asseco, DataSync) oraz kosztorys stawek wrocławskich.",
+                                fontSize = 9.5.sp,
+                                color = TextSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.generateAndOpenAuditPdf(context)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("POBIERZ PDF", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        viewModel.sendAuditPdfViaEmail(context)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                                    border = BorderStroke(1.dp, NeonZostaje),
+                                    modifier = Modifier.weight(1.2f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("WYŚLIJ NA E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                }
                             }
                         }
                     }

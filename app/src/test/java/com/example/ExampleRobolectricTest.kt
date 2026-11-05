@@ -26,4 +26,12 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertNotNull(viewModel)
     org.junit.Assert.assertEquals(8080, viewModel.localWebServerPort)
   }
+
+  @Test
+  fun `verify AuditReportPdfGenerator produces valid file`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val pdfFile = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
+    org.junit.Assert.assertTrue(pdfFile.exists())
+    org.junit.Assert.assertTrue("PDF file size should be > 1024 bytes", pdfFile.length() > 1024)
+  }
 }
