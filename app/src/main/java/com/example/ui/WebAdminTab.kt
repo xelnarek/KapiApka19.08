@@ -738,44 +738,12 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         )
                     }
 
-                    // Informacje o wersji Standalone (Plik HTML dla dyspozytora)
+                    // Master Audyt Techniczny & Wycena Rynkowa (12 stron PDF)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                            .padding(12.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("SAMODZIELNY PLIK HTML PANELU DYSPEDYTORSKIEGO:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Możesz wyeksportować i wysłać plik HTML panelu bezpośrednio na komputer dyspozytora. Działa w każdej przeglądarce Chrome/Edge z pełnym wsparciem druku A4.",
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                lineHeight = 13.sp
-                            )
-                            Button(
-                                onClick = {
-                                    shareAdminPanelHtmlFile(context)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                                border = BorderStroke(1.dp, NeonZostaje),
-                                modifier = Modifier.fillMaxWidth().height(38.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Icon(Icons.Filled.Share, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                        }
-                    }
-
-                    // Audyt Techniczny & Wycena Rynkowa (Wrocław 2026)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonB25.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -784,19 +752,21 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF):", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                Text("MASTER AUDYT & WYCENA (12 STRON PDF):", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonB25.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .border(1.dp, NeonZostaje.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("680 h | ~149 600 PLN", color = NeonB25, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                    Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                             Text(
-                                "Kompletny audyt 7 segmentów WMS, benchmarking (Comarch, Asseco, DataSync) oraz kosztorys stawek wrocławskich.",
+                                "Kompletna monografia: diagramy klas, silnik separatorów, BCP, wagi BLE, ZPL, NIS-2, analiza plusów/minusów (Comarch, Asseco, Zebra, SAP), TCO 3-letnie i pakiety SLA.",
                                 fontSize = 9.5.sp,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                lineHeight = 13.sp
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -807,13 +777,29 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         viewModel.generateAndOpenAuditPdf(context)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    modifier = Modifier.weight(1.1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
                                     Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("POBIERZ PDF", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                    Text("POBIERZ PDF", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                                }
+
+                                val pdfLanUrl = "${lanHttpUrl}audyt.pdf"
+                                Button(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(pdfLanUrl))
+                                        Toast.makeText(context, "Skopiowano link do PDF: $pdfLanUrl", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                                    modifier = Modifier.weight(1.1f).height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("LINK LAN", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.sp)
                                 }
 
                                 Button(
@@ -822,13 +808,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, NeonZostaje),
-                                    modifier = Modifier.weight(1.2f).height(38.dp),
+                                    modifier = Modifier.weight(1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
                                     Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("WYŚLIJ NA E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                    Text("E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.sp)
                                 }
                             }
                         }
