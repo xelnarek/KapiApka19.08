@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 private val PrecisionDarkColorScheme = darkColorScheme(
     primary = NeonB25,
-    onPrimary = Color(0xFF04101A),
+    onPrimary = Color(0xFF0A0C10),
     primaryContainer = SurfaceVariantDark,
     onPrimaryContainer = TextPrimary,
     secondary = NeonZostaje,

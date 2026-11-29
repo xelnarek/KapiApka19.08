@@ -897,4 +897,128 @@ class ExampleUnitTest {
             guardThread.join(2000)
         }
     }
+
+    @Test
+    fun testQuickBarcodeSelectorValidationAndDataMatrixZpl() {
+        // 1. Empty payload must fail validation (must NOT mask as valid default)
+        listOf(
+            com.example.service.BarcodeSymbology.CODE_128,
+            com.example.service.BarcodeSymbology.QR_CODE,
+            com.example.service.BarcodeSymbology.DATA_MATRIX,
+            com.example.service.BarcodeSymbology.CODE_39
+        ).forEach { sym ->
+            val emptyRes = com.example.service.BarcodeEncoder.validateBarcodePayload(
+                symbology = sym,
+                rawValue = "   ",
+                labelWidthMm = 100,
+                dpi = 203,
+                moduleWidth = 3
+            )
+            assertFalse("Empty payload must fail for $sym", emptyRes.isValid)
+        }
+
+        // 2. Code 128 rejects Polish diacritics & ZPL control delimiters with suggested auto-fix
+        val nonAscii128 = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.CODE_128,
+            rawValue = "AWB-ŻÓŁĆ^1",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 3
+        )
+        assertFalse(nonAscii128.isValid)
+        assertEquals("AWB-ZOLC1", nonAscii128.suggestedFixValue)
+
+        // 3. Data Matrix density warning (>120 chars) & hard limit (>500 chars) + ZPL delimiter guard
+        val dmWarn = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.DATA_MATRIX,
+            rawValue = "A".repeat(140),
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 5
+        )
+        assertTrue(dmWarn.isValid)
+        assertTrue(dmWarn.isDensityWarning)
+
+        val dmHardFail = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.DATA_MATRIX,
+            rawValue = "A".repeat(520),
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 5
+        )
+        assertFalse(dmHardFail.isValid)
+
+        val dmCaret = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.DATA_MATRIX,
+            rawValue = "DM~123^456",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 5
+        )
+        assertFalse(dmCaret.isValid)
+        assertEquals("DM123456", dmCaret.suggestedFixValue)
+
+        // 4. Combined symbology validation (128 + Data Matrix)
+        val comboInvalid = com.example.service.BarcodeEncoder.validateSymbologies(
+            symbologies = listOf(
+                com.example.service.BarcodeSymbology.CODE_128,
+                com.example.service.BarcodeSymbology.DATA_MATRIX
+            ),
+            rawValue = "PACZKA-ŁÓDŹ",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 3
+        )
+        assertFalse(comboInvalid.isValid)
+        assertEquals("PACZKA-LODZ", comboInvalid.suggestedFixValue)
+
+        val comboValid = com.example.service.BarcodeEncoder.validateSymbologies(
+            symbologies = listOf(
+                com.example.service.BarcodeSymbology.CODE_128,
+                com.example.service.BarcodeSymbology.DATA_MATRIX
+            ),
+            rawValue = "1234567890",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 3
+        )
+        assertTrue(comboValid.isValid)
+        assertTrue(comboValid.statusMessage.contains("CODE 128 + DATA MATRIX"))
+
+        // 5. Quick label ZPL output for DATA_MATRIX and CODE128_DATA_MATRIX + compact 100x50mm scaling
+        val cfg150 = com.example.data.ZebraPrinterConfig(labelWidthMm = 100, labelHeightMm = 150, dpi = 203)
+        val dmOnlyZpl = com.example.service.ZebraZplService.buildLabelZpl(
+            com.example.data.PrintLabelDraft(
+                awb = "DM-987654321",
+                sector = "PATON",
+                barcodeType = com.example.data.LabelBarcodeType.DATA_MATRIX
+            ),
+            cfg150
+        )
+        assertFalse(dmOnlyZpl.contains("^BCN"))
+        assertTrue(dmOnlyZpl.contains("^BXN,7,200^FDDM-987654321^FS"))
+
+        val comboZpl = com.example.service.ZebraZplService.buildLabelZpl(
+            com.example.data.PrintLabelDraft(
+                awb = "1234567890",
+                sector = "B25",
+                barcodeType = com.example.data.LabelBarcodeType.CODE128_DATA_MATRIX
+            ),
+            cfg150
+        )
+        assertTrue(comboZpl.contains("^BCN,184,Y,N,N^FD1234567890^FS"))
+        assertTrue(comboZpl.contains("^BXN,7,200^FD1234567890^FS"))
+
+        val cfg50 = com.example.data.ZebraPrinterConfig(labelWidthMm = 100, labelHeightMm = 50, dpi = 203)
+        val compactDmZpl = com.example.service.ZebraZplService.buildLabelZpl(
+            com.example.data.PrintLabelDraft(
+                awb = "1234567890",
+                sector = "WC",
+                barcodeType = com.example.data.LabelBarcodeType.DATA_MATRIX
+            ),
+            cfg50
+        )
+        assertTrue(compactDmZpl.contains("^LL400"))
+        assertTrue(compactDmZpl.contains("^BXN,4,200^FD1234567890^FS"))
+    }
 }

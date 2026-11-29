@@ -413,7 +413,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedTextColor = TextPrimary,
                                             unfocusedTextColor = TextPrimary,
-                                            focusedBorderColor = NeonB10,
+                                            focusedBorderColor = BorderSpecular,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
                                             unfocusedContainerColor = SurfaceDark
@@ -434,11 +434,11 @@ fun SummaryTab(viewModel: AppViewModel) {
                                                 )
                                             }
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                                        colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("ZAPISZ", color = Color(0xFF04101A), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                        Text("ZAPISZ", color = Color(0xFF0A0C10), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
@@ -504,7 +504,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedTextColor = TextPrimary,
                                             unfocusedTextColor = TextPrimary,
-                                            focusedBorderColor = NeonB10,
+                                            focusedBorderColor = BorderSpecular,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
                                             unfocusedContainerColor = SurfaceDark
@@ -520,7 +520,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedTextColor = TextPrimary,
                                             unfocusedTextColor = TextPrimary,
-                                            focusedBorderColor = NeonB10,
+                                            focusedBorderColor = BorderSpecular,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
                                             unfocusedContainerColor = SurfaceDark
@@ -594,7 +594,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("KONFIGURACJA AI & SENSORÓW OCR/TTS", color = NeonB10, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                Text("KONFIGURACJA AI & SENSORÓW OCR/TTS", color = TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                 if (!isAdmin) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Icon(Icons.Filled.Lock, contentDescription = null, tint = NeonError, modifier = Modifier.size(11.dp))
@@ -666,7 +666,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         focusedTextColor = TextPrimary,
                                         unfocusedTextColor = TextPrimary,
                                         disabledTextColor = TextSecondary,
-                                        focusedBorderColor = NeonB10,
+                                        focusedBorderColor = BorderSpecular,
                                         unfocusedBorderColor = BorderDark,
                                         disabledBorderColor = BorderDark
                                     )
@@ -674,27 +674,28 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                                 Button(
                                     onClick = { viewModel.speak("Test mowy silnika KapiKluska") },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                                    border = BorderStroke(1.dp, BorderSpecular),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("TEST", color = Color(0xFF04101A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("TEST", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
                             if (isAdmin) {
                                 Button(
                                     onClick = { viewModel.saveSettings() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                     modifier = Modifier.fillMaxWidth().height(46.dp),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.Save, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Save, contentDescription = null, tint = Color(0xFF0A0C10), modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("ZAPISZ KLUCZE API I USTAWIENIA W APCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF041710))
+                                    Text("ZAPISZ KLUCZE API I USTAWIENIA W APCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0C10))
                                 }
                             }
 
-                            Text("DŹWIĘKI, SYGNAŁY BEEP I POWIADOMIENIA GŁOSOWE", color = NeonPaton, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text("DŹWIĘKI, SYGNAŁY BEEP I POWIADOMIENIA GŁOSOWE", color = TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1585,7 +1586,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                     }
 
                     Text(
-                        "Zintegrowana monografia inżynierska łącząca kod, diagramy klas, silnik separatorów, analizę ciągłości BCP, protokoły IoT (BLE/ZPL), zgodność z NIS-2/RODO, analizę zalet/wad (Comarch, Asseco, Zebra, SAP) oraz 3-letni model TCO i pakiety umów SLA we Wrocławiu.",
+                        "Kompletna monografia inżynierska: sterownik Zebra ZM600 (ZPL II, Socket 9100, telemetria ~HS, 7 kodów kreskowych 1D/2D), protokoły IoT/BLE, silnik separatorów, audyt NIS-2/RODO, benchmark rynkowy (Zebra, Comarch, SAP) oraz model TCO i pakiety SLA we Wrocławiu.",
                         fontSize = 10.5.sp,
                         color = TextSecondary,
                         lineHeight = 15.sp
@@ -1596,10 +1597,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AuditMetricPill("CZAS IT", "680 h", NeonPaton, Modifier.weight(1f))
-                        AuditMetricPill("WYCENA NETTO", "149 600 zł", NeonZostaje, Modifier.weight(1.3f))
-                        AuditMetricPill("TCO 3 LATA", "158 tys. zł", NeonB25, Modifier.weight(1.2f))
-                        AuditMetricPill("ZWROT ROI", "< 4.2 mies", NeonZostaje, Modifier.weight(1.1f))
+                        AuditMetricPill("CZAS IT", "720 h", TextPrimary, Modifier.weight(1f))
+                        AuditMetricPill("WYCENA NETTO", "158 400 zł", NeonZostaje, Modifier.weight(1.3f))
+                        AuditMetricPill("TCO 3 LATA", "167 tys. zł", TextSecondary, Modifier.weight(1.2f))
+                        AuditMetricPill("ZWROT ROI", "< 4.0 mies", NeonZostaje, Modifier.weight(1.1f))
                     }
 
                     Row(
@@ -1614,23 +1615,23 @@ fun SummaryTab(viewModel: AppViewModel) {
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Icon(Icons.Filled.Download, null, tint = Color(0xFF04101A), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Download, null, tint = Color(0xFF0A0C10), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (isGeneratingAuditPdf) "TWORZENIE..." else "POBIERZ MASTER PDF", fontSize = 10.sp, color = Color(0xFF04101A), fontWeight = FontWeight.Bold)
+                            Text(if (isGeneratingAuditPdf) "TWORZENIE..." else "POBIERZ MASTER PDF", fontSize = 10.sp, color = Color(0xFF0A0C10), fontWeight = FontWeight.Bold)
                         }
 
                         Button(
                             onClick = { viewModel.sendAuditPdfViaEmail(context) },
                             enabled = !isSendingReportEmail,
                             colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
-                            border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, BorderSpecular),
                             modifier = Modifier.weight(1.2f).height(46.dp),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Email, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (isSendingReportEmail) "WYSYŁANIE..." else "WYŚLIJ NA E-MAIL", fontSize = 10.sp, color = NeonZostaje, fontWeight = FontWeight.Bold)
+                            Text(if (isSendingReportEmail) "WYSYŁANIE..." else "WYŚLIJ NA E-MAIL", fontSize = 10.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

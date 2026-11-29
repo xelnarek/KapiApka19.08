@@ -658,9 +658,9 @@ fun ImportTab(viewModel: AppViewModel) {
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(40.dp)
                         ) {
-                            Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = NeonB10, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("WKLEJ SCHOWEK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonB10)
+                            Text("WKLEJ SCHOWEK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -848,7 +848,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                 sectorPasteText = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
@@ -977,13 +977,14 @@ fun ImportTab(viewModel: AppViewModel) {
                                 activeImportTarget = "sector"
                                 filePickerLauncher.launch("*/*")
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                            border = BorderStroke(1.dp, BorderSpecular),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Filled.Explore, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Explore, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("PLIK DO SEKTORÓW", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
+                            Text("PLIK DO SEKTORÓW", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = TextPrimary)
                         }
 
                         OutlinedButton(
@@ -996,13 +997,13 @@ fun ImportTab(viewModel: AppViewModel) {
                                 filePickerLauncher.launch("*/*")
                             },
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceInput),
-                            border = BorderStroke(1.dp, NeonB10.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, BorderSpecular),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = NeonB10, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = NeonB10, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
 
@@ -1069,9 +1070,9 @@ fun ImportTab(viewModel: AppViewModel) {
                         }
 
                         Surface(
-                            color = (if (geminiKey.isNotBlank()) NeonZostaje else NeonB10).copy(alpha = 0.12f),
+                            color = (if (geminiKey.isNotBlank()) NeonZostaje else TextSecondary).copy(alpha = 0.12f),
                             shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, (if (geminiKey.isNotBlank()) NeonZostaje else NeonB10).copy(alpha = 0.4f))
+                            border = BorderStroke(1.dp, (if (geminiKey.isNotBlank()) NeonZostaje else BorderSpecular).copy(alpha = 0.4f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1081,11 +1082,11 @@ fun ImportTab(viewModel: AppViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
-                                        .background(if (geminiKey.isNotBlank()) NeonZostaje else NeonB10, CircleShape)
+                                        .background(if (geminiKey.isNotBlank()) NeonZostaje else TextSecondary, CircleShape)
                                 )
                                 Text(
                                     text = if (geminiKey.isNotBlank()) "AI Vision Gemini" else "MLKit Barcode",
-                                    color = if (geminiKey.isNotBlank()) NeonZostaje else NeonB10,
+                                    color = if (geminiKey.isNotBlank()) NeonZostaje else TextSecondary,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1192,7 +1193,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                     cameraPermissionState.launchPermissionRequest()
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),

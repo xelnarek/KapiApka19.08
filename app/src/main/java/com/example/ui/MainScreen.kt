@@ -564,15 +564,6 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                         ) {
                             items.forEach { screen ->
                                 val isSelected = currentRoute == screen.route
-
-                                val tileAccent = when (screen) {
-                                    Screen.Scan -> NeonB10
-                                    Screen.Import -> NeonB25
-                                    Screen.Database -> NeonPaton
-                                    Screen.Summary -> NeonZostaje
-                                    Screen.WebAdmin -> NeonB25
-                                }
-
                                 val count = when (screen) {
                                     Screen.Import -> stagingList.size
                                     Screen.Database -> inboundPackages.size
@@ -580,11 +571,11 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 }
 
                                 val animatedBgColor by androidx.compose.animation.animateColorAsState(
-                                    targetValue = if (isSelected) tileAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                    targetValue = if (isSelected) SurfaceCardHighlight else Color.Transparent,
                                     label = "TabBackground"
                                 )
                                 val animatedBorderColor by androidx.compose.animation.animateColorAsState(
-                                    targetValue = if (isSelected) tileAccent.copy(alpha = 0.75f) else Color.Transparent,
+                                    targetValue = if (isSelected) Color(0x60FFFFFF) else Color.Transparent,
                                     label = "TabBorder"
                                 )
                                 val animatedTextColor by androidx.compose.animation.animateColorAsState(
@@ -616,7 +607,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         Icon(
                                             imageVector = screen.icon,
                                             contentDescription = screen.title,
-                                            tint = if (isSelected) tileAccent else TextMuted,
+                                            tint = if (isSelected) TextPrimary else TextMuted,
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
@@ -633,14 +624,14 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                             Box(
                                                 modifier = Modifier
                                                     .background(
-                                                        if (isSelected) tileAccent else SurfaceVariantDark,
+                                                        if (isSelected) TextPrimary else SurfaceVariantDark,
                                                         RoundedCornerShape(6.dp)
                                                     )
                                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                                             ) {
                                                 Text(
                                                     text = if (count > 999) "999+" else "$count",
-                                                    color = if (isSelected) Color(0xFF04101A) else TextSecondary,
+                                                    color = if (isSelected) Color(0xFF0A0C10) else TextSecondary,
                                                     fontFamily = JetBrainsMonoFontFamily,
                                                     fontSize = 8.sp,
                                                     fontWeight = FontWeight.Bold
@@ -757,7 +748,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = NeonB10,
+                                        focusedBorderColor = BorderSpecular,
                                         unfocusedBorderColor = BorderDark,
                                         focusedTextColor = TextPrimary,
                                         unfocusedTextColor = TextPrimary
@@ -777,10 +768,10 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                             viewModel.setUserEmail(editEmailText.trim().ifBlank { null })
                                             isEditingEmail = false
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                                        colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
-                                        Text("ZAPISZ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("ZAPISZ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0C10))
                                     }
                                 }
                             } else {

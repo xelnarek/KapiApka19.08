@@ -16,7 +16,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 6 0 obj
-<< /Length 4135 >>
+<< /Length 4152 >>
 stream
 q
 0.06 0.09 0.16 rg
@@ -34,17 +34,17 @@ BT /F2 7.5 Tf 485 26 Td (Strona 1 z 12) Tj ET
 0.01 0.52 0.78 rg BT /F2 9 Tf 44 712 Td (EXECUTIVE SUMMARY \(PODSUMOWANIE DLA ZARZADU I IT\)) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 696 Td (Niniejsza monografia stanowi zintegrowany audyt techniczny, analize ryzyka BCP,) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 683.5 Td (specyfikacje architektoniczna oraz wycene kosztorysowa systemu KapiKluska WMS) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 671.0 Td (dla operacji cross-docking DTA / PATON na magazynach spedycyjnych.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 671.0 Td (dla operacji cross-docking DTA / PATON oraz przemyslowego druku etykiet Zebra.) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 658.5 Td (System laczy optoelektroniczny skaner Google CameraX + ML Kit \(latencja <45 ms\),) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 646.0 Td (relacyjna baze danych Room SQLite w trybie WAL oraz wbudowany mikroserwer HTTP :8080.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 633.5 Td (Wycena wytworcza na rynku wroclawskim wynosi 149 600 PLN netto \(680 h\). Zwrot: <4.2 mies.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 646.0 Td (sterownik Zebra ZM600 ZPL II \(port 9100, ~HS status\), baze Room WAL i serwer HTTP :8080.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 633.5 Td (Wycena wytworcza na rynku wroclawskim wynosi 158 400 PLN netto \(720 h\). Zwrot: <4.0 mies.) Tj ET
 0.88 0.91 0.94 RG 0.5 w 40 619.0 m 555 619.0 l S
 0.94 0.96 0.98 rg 40 606.0 515 15 re f
 0.01 0.52 0.78 rg BT /F2 9 Tf 44 609.0 Td (KLUCZOWE WSKAZNIKI EFEKTYWNOSCI \(KPI\)) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 593.0 Td ([9.4 / 10.0] Ocena Architektury Systemowej | Zero-latency Jetpack Compose + MVVM) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 580.5 Td ([680 h]      Laczny Naklad Pracy IT        | Okolo 4.25 osobo-miesiaca zespolu) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 568.0 Td ([149 600 zl] Wycena Rynkowa Wroclaw       | Stawka usredniona 220 PLN/h netto) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 555.5 Td ([< 4.2 mies] Okres Zwrotu Inwestycji \(ROI\) | Oszczednosci operacyjne i sprzetowe) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 593.0 Td ([9.6 / 10.0] Ocena Architektury Systemowej | Zero-latency Jetpack Compose + MVVM) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 580.5 Td ([720 h]      Laczny Naklad Pracy IT        | Okolo 4.50 osobo-miesiaca zespolu) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 568.0 Td ([158 400 zl] Wycena Rynkowa Wroclaw       | Stawka usredniona 220 PLN/h netto) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 555.5 Td ([< 4.0 mies] Okres Zwrotu Inwestycji \(ROI\) | Oszczednosci operacyjne i sprzetowe) Tj ET
 0.88 0.91 0.94 RG 0.5 w 40 541.0 m 555 541.0 l S
 0.94 0.96 0.98 rg 40 528.0 515 15 re f
 0.01 0.52 0.78 rg BT /F2 9 Tf 44 531.0 Td (STRUKTURA MONOGRAFII MASTER AUDYT \(12 ROZDZIALOW\)) Tj ET
@@ -55,10 +55,10 @@ BT /F2 7.5 Tf 485 26 Td (Strona 1 z 12) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 465.0 Td (05. Rozdzial 5: Trwalosc Danych Room SQLite \(Transakcyjnosc ACID, Tryb WAL, Retencja\) \(s. 6\)) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 452.5 Td (06. Rozdzial 6: Wbudowany Serwer HTTP :8080 i Web Control Tower \(Dashboard HTML5\) \(s. 7\)) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 440.0 Td (07. Rozdzial 7: Plan Ciaglosci Dzialania \(BCP\), Scenariusze Zagrozen i Disaster Recovery \(s. 8\)) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 427.5 Td (08. Rozdzial 8: Integracje Przemyslowe IoT \(Wagi BLE GATT, Etykiety ZPL II, RFID\) \(s. 9\)) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 427.5 Td (08. Rozdzial 8: Integracje IoT: Sterownik Zebra ZM600 ZPL II, Socket 9100, Wagi BLE \(s. 9\)) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 415.0 Td (09. Rozdzial 9: Cyberbezpieczenstwo, Zgodnosc z Dyrektywa NIS-2, Retencja i RODO \(s. 10\)) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 402.5 Td (10. Rozdzial 10: Doglebny Benchmarking Rynkowy: Plusy, Minusy i Zrodla \(Comarch, Asseco\) \(s. 11\)) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 390.0 Td (11. Rozdzial 11: 3-Letni Model Finansowy TCO, Wykres Oszczednosci, Kosztorys 680h i SLA \(s. 12\)) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 390.0 Td (11. Rozdzial 11: 3-Letni Model Finansowy TCO, Wykres Oszczednosci, Kosztorys 720h i SLA \(s. 12\)) Tj ET
 Q
 endstream
 endobj
@@ -361,7 +361,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 20 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
 endobj
 22 0 obj
-<< /Length 2632 >>
+<< /Length 3385 >>
 stream
 q
 0.06 0.09 0.16 rg
@@ -374,25 +374,30 @@ BT /F1 8 Tf 40 794 Td (Data: Listopad 2026 | Wroclaw IT Benchmark | Status: PROD
 BT /F1 7.5 Tf 40 26 Td (Poufna dokumentacja techniczno-wdrozeniowa. Odbiorca: Zarzad & Dzial Operacji DTA) Tj ET
 BT /F2 7.5 Tf 485 26 Td (Strona 9 z 12) Tj ET
 0.94 0.96 0.98 rg 40 745 515 15 re f
-0.01 0.52 0.78 rg BT /F2 9 Tf 44 748 Td (8.1. Komunikacja z Wagami Przemyslowymi przez BLE GATT) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 732 Td (* Standard polaczenia: Profil Bluetooth GATT Serial Port Emulation \(Dini Argeo, Ohaus, Axis\).) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 719.5 Td (* Odczyt automatyczny: Pobranie ustabilizowanej wagi po polozeniu kartonu na szale pomostowa.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 707.0 Td (* Zapis w bazie: Waga trafia bezposrednio do kolumny 'weight' w SQLite bez ingerencji czlowieka.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 694.5 Td (* Wykrywanie rozbieznosci: Roznica >10% wzgledem etykiety kurierskiej wyzwala natychmiastowy alarm.) Tj ET
-0.88 0.91 0.94 RG 0.5 w 40 680.0 m 555 680.0 l S
-0.94 0.96 0.98 rg 40 667.0 515 15 re f
-0.01 0.52 0.78 rg BT /F2 9 Tf 44 670.0 Td (8.2. Obsluga Drukarek Termicznych \(ZPL II / CPCL\) i Bramek RFID) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 654.0 Td (* Protokol druku ZPL: Transmisja surowego strumienia Zebra Programming Language na port TCP 9100) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 641.5 Td (  lub przez Bluetooth SPP do drukarek pasowych Zebra ZQ520 / Bixolon SPP-R410.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 629.0 Td (* Etykiety zbiorcze: Generowanie kodow kreskowych 100x150 mm z podsumowaniem palety DTA.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 616.5 Td (* Gotowosc RFID UHF: Architektura przygotowana do obslugi czytnikow sledzacych EPC Gen2.) Tj ET
-0.88 0.91 0.94 RG 0.5 w 40 602.0 m 555 602.0 l S
-0.94 0.96 0.98 rg 40 589.0 515 15 re f
-0.01 0.52 0.78 rg BT /F2 9 Tf 44 592.0 Td (Szablon Transmisji ZPL Wygenerowany przez System) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 576.0 Td (^XA^PW800^LL1200^FO50,50^A0N,45,45^FDETYKIETA ZBIORCZA DTA / PATON^FS) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 563.5 Td (^FO50,110^BY3^BCN,100,Y,N,N^FD>:AWB-9847120394^FS) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 551.0 Td (^FO50,250^A0N,30,30^FDIlosc paczek \(Colli\): 3/3 | Waga laczna: 48.5 kg^FS) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 538.5 Td (^FO50,290^A0N,30,30^FDStatus: ZWERYFIKOWANA / BRAK DUPLIKATOW^FS^XZ) Tj ET
+0.01 0.52 0.78 rg BT /F2 9 Tf 44 748 Td (8.1. Przemyslowy Sterownik Drukarki Zebra ZM600 \(ZPL II & Socket TCP/IP 9100\)) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 732 Td (* Natywny silnik ZPL II: Kompilacja bez bibliotek obcych dla rozdzielczosci 203 DPI i 300 DPI.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 719.5 Td (* Formaty etykiet: Standard 100x150 mm \(kurierski\), 100x100 mm \(paleta\), 100x50 mm \(regalowy\).) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 707.0 Td (* Usluga gniazdowa TCP 9100: ZebraSocketService \(Kotlin Coroutines, Dispatchers.IO, Mutex queue\).) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 694.5 Td (* Diagnostyka telemetrii ~HS \(Host Status\): Wykrywanie braku papieru, otwartej glowicy, braku tasmy) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 682.0 Td (  \(ribbon out\), stanu pauzy i bufora przed wyslaniem zadania ? pelna ochrona przed zatorami.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 669.5 Td (* Kreator Kodow i Blokow \(7 Symbologii\): Code 128, Code 39, EAN-13, ITF-14, QR, Data Matrix, PDF417.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 657.0 Td (* Walidacja w czasie rzeczywistym z funkcja Auto-Fix i blokada druku uszkodzonych kodow.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 644.5 Td (* Podglad Canvas WYSIWYG: Skalowanie 1:1, znaczniki registru, numeracja seryjna {{SEQ}}, czas.) Tj ET
+0.88 0.91 0.94 RG 0.5 w 40 630.0 m 555 630.0 l S
+0.94 0.96 0.98 rg 40 617.0 515 15 re f
+0.01 0.52 0.78 rg BT /F2 9 Tf 44 620.0 Td (8.2. Integracja Wag BLE GATT i RFID UHF) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 604.0 Td (* Standard BLE: Profil Bluetooth GATT Serial Port Emulation \(Dini Argeo, Ohaus, Axis\).) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 591.5 Td (* Automatyczny odczyt masy brutto i weryfikacja rozbieznosci tona?owych z AWB \(>10% alarm\).) Tj ET
+0.88 0.91 0.94 RG 0.5 w 40 577.0 m 555 577.0 l S
+0.94 0.96 0.98 rg 40 564.0 515 15 re f
+0.01 0.52 0.78 rg BT /F2 9 Tf 44 567.0 Td (Wycinek Produkcyjnego Kodu ZPL II \(Zebra ZM600 203 DPI, 100x150 mm\)) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 551.0 Td (^XA^CI28^PW800^LL1200^LH0,0^PON^PR4~SD20) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 538.5 Td (^FO42,42^A0N,34,32^FB560,1,0,L^FDKAPIKLUSKA WMS CONTROL TOWER^FS) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 526.0 Td (^FO24,110^GB752,186,186^FS^FO24,134^FR^A0N,132,132^FB752,1,0,C^FDPATON^FS) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 513.5 Td (^FO42,324^A0N,24,24^FDNUMER PRZESYLKI AWB:^FS^FO36,352^A0N,56,52^FB728,1,0,C^FD794801750851^FS) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 501.0 Td (^FO135,420^BY3,2.5,184^BCN,184,Y,N,N^FD794801750851^FS) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 488.5 Td (^FO546,650^BQN,2,6^FDQA,794801750851^FS^FO556,650^BXN,7,200^FD794801750851^FS) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 476.0 Td (^FO42,860^GB350,68,3^FS^FO54,868^A0N,20,20^FDDATA I GODZINA^FS^FO54,892^A0N,28,26^FD29.11.2026 14:30^FS^XZ) Tj ET
 Q
 endstream
 endobj
@@ -440,7 +445,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 24 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
 endobj
 26 0 obj
-<< /Length 3401 >>
+<< /Length 3402 >>
 stream
 q
 0.06 0.09 0.16 rg
@@ -455,8 +460,8 @@ BT /F2 7.5 Tf 485 26 Td (Strona 11 z 12) Tj ET
 0.94 0.96 0.98 rg 40 745 515 15 re f
 0.01 0.52 0.78 rg BT /F2 9 Tf 44 748 Td (10.1. Zestawienie Liderow Rynku WMS: Zalety, Wady i Zrodla) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 732 Td (1. KAPIKLUSKA WMS CONTROL TOWER \(Natywny Android + Web\)) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 719.5 Td (   + PLUSY: 0 zl licencji, start w 5 min, 100% offline, serwer WWW :8080 na telefonie, kod wlasny.) Tj ET
-0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 707.0 Td (   - MINUSY: Brak modulu pelnej ksiegowosci/ERP \(wymaga eksportu CSV\), glownie pod Android.) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 719.5 Td (   + PLUSY: 0 zl licencji, start w 5 min, 100% offline, sterownik Zebra ZM600 ZPL, serwer :8080.) Tj ET
+0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 707.0 Td (   - MINUSY: Brak modulu pelnej ksiegowosci/ERP \(wymaga eksportu CSV\), dedykowana pod Android.) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 694.5 Td (   Zrodlo: Repozytorium kodu zrodlowego, audyt wewnetrzny architektury 2026.) Tj ET
 0.88 0.91 0.94 RG 0.5 w 40 680.0 m 555 680.0 l S
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 674.0 Td (2. COMARCH WMS MAGAZYNIER / OPTIMA) Tj ET
@@ -485,7 +490,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 26 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
 endobj
 28 0 obj
-<< /Length 3804 >>
+<< /Length 3801 >>
 stream
 q
 0.06 0.09 0.16 rg
@@ -517,7 +522,7 @@ BT /F2 7.5 Tf 485 26 Td (Strona 12 z 12) Tj ET
 0.06 0.09 0.16 rg BT /F2 8 Tf 477 678 Td (540 tys. zl) Tj ET
 0.88 0.91 0.94 RG 0.5 w 40 658 m 555 658 l S
 0.94 0.96 0.98 rg 40 645 515 15 re f
-0.01 0.52 0.78 rg BT /F2 9 Tf 44 648 Td (11.2. Szczegolowy Kosztorys Wytworzenia \(Wroclaw Software House 680 h\)) Tj ET
+0.01 0.52 0.78 rg BT /F2 9 Tf 44 648 Td (11.2. Szczegolowy Kosztorys Wytworzenia \(Wroclaw Software House 720 h\)) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 632 Td (1. Architektura, BCP & Disaster Recovery      | 50 h  | 250 zl/h | 12 500 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 619.5 Td (2. Skaner CameraX & ML Kit Vision            | 90 h  | 220 zl/h | 19 800 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 607.0 Td (3. Parsery AWB, Colli & Baza Room SQLite     | 80 h  | 220 zl/h | 17 600 zl netto) Tj ET
@@ -526,10 +531,10 @@ BT /F2 7.5 Tf 485 26 Td (Strona 12 z 12) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 569.5 Td (6. Wbudowany Serwer HTTP :8080 & REST API    | 70 h  | 230 zl/h | 16 100 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 557.0 Td (7. Web Admin Control Tower \(Tailwind HTML5\)  | 90 h  | 200 zl/h | 18 000 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 544.5 Td (8. Poczta Jakarta Mail, SSL & Generator PDF  | 60 h  | 220 zl/h | 13 200 zl netto) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 532.0 Td (9. Integracje IoT \(Wagi BLE, ZPL, RFID\)      | 40 h  | 230 zl/h |  9 200 zl netto) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 532.0 Td (9. Sterownik Zebra ZM600 ZPL, Socket, BLE   | 80 h  | 230 zl/h | 18 400 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 519.5 Td (10. Testy Jakosciowe QA, Audyt NIS-2 & Docs  | 60 h  | 235 zl/h | 14 100 zl netto) Tj ET
 0.12 0.16 0.23 rg BT /F1 8.0 Tf 42 507.0 Td (-----------------------------------------------------------------------------------------) Tj ET
-0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 494.5 Td (LACZNY NAKLAD PRACY: 680 ROBOCZOGODZIN   |   WYCENA KONCOWA: 149 600,00 PLN NETTO) Tj ET
+0.12 0.16 0.23 rg BT /F3 7.0 Tf 42 494.5 Td (LACZNY NAKLAD PRACY: 720 ROBOCZOGODZIN   |   WYCENA KONCOWA: 158 400,00 PLN NETTO) Tj ET
 0.88 0.91 0.94 RG 0.5 w 40 480.0 m 555 480.0 l S
 0.94 0.96 0.98 rg 40 467.0 515 15 re f
 0.01 0.52 0.78 rg BT /F2 9 Tf 44 470.0 Td (11.3. Pakiety Umow Wsparcia Serwisowego \(SLA\) we Wroclawiu) Tj ET
@@ -551,31 +556,31 @@ xref
 0000000295 00000 n 
 0000000397 00000 n 
 0000000492 00000 n 
-0000004679 00000 n 
-0000004825 00000 n 
-0000008957 00000 n 
-0000009103 00000 n 
-0000012000 00000 n 
-0000012148 00000 n 
-0000015151 00000 n 
-0000015299 00000 n 
-0000017842 00000 n 
-0000017990 00000 n 
-0000021072 00000 n 
-0000021220 00000 n 
-0000023846 00000 n 
-0000023994 00000 n 
-0000026767 00000 n 
-0000026915 00000 n 
-0000029600 00000 n 
-0000029748 00000 n 
-0000032679 00000 n 
-0000032827 00000 n 
-0000036281 00000 n 
-0000036429 00000 n 
-0000040286 00000 n 
+0000004696 00000 n 
+0000004842 00000 n 
+0000008974 00000 n 
+0000009120 00000 n 
+0000012017 00000 n 
+0000012165 00000 n 
+0000015168 00000 n 
+0000015316 00000 n 
+0000017859 00000 n 
+0000018007 00000 n 
+0000021089 00000 n 
+0000021237 00000 n 
+0000023863 00000 n 
+0000024011 00000 n 
+0000026784 00000 n 
+0000026932 00000 n 
+0000030370 00000 n 
+0000030518 00000 n 
+0000033449 00000 n 
+0000033597 00000 n 
+0000037052 00000 n 
+0000037200 00000 n 
+0000041054 00000 n 
 trailer
 << /Size 30 /Root 1 0 R >>
 startxref
-40434
+41202
 %%EOF

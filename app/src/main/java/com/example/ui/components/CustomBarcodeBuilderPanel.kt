@@ -122,9 +122,9 @@ fun CustomBarcodeBuilderPanel(
             LabelBlockType.KEY_VALUE_ROW -> LabelBlock(
                 id = newId,
                 type = LabelBlockType.KEY_VALUE_ROW,
-                text = "POLE 1",
-                secondaryLabel = "{{LOCATION}}",
-                secondaryValue = "POLE 2 | {{REF}}"
+                text = "DATA I GODZ.",
+                secondaryLabel = "{{TIME}}",
+                secondaryValue = "ZLECENIE | {{REF}}"
             )
             LabelBlockType.DIVIDER -> LabelBlock(
                 id = newId,
@@ -206,7 +206,7 @@ fun CustomBarcodeBuilderPanel(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) NeonB25.copy(alpha = 0.2f) else SurfaceInput)
                             .border(1.dp, if (sel) NeonB25 else BorderDark, RoundedCornerShape(8.dp))
@@ -225,7 +225,7 @@ fun CustomBarcodeBuilderPanel(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) NeonZostaje.copy(alpha = 0.18f) else SurfaceInput)
                             .border(1.dp, if (sel) NeonZostaje else BorderDark, RoundedCornerShape(8.dp))
@@ -243,7 +243,7 @@ fun CustomBarcodeBuilderPanel(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) NeonWc.copy(alpha = 0.18f) else SurfaceInput)
                             .border(1.dp, if (sel) NeonWc else BorderDark, RoundedCornerShape(8.dp))
@@ -382,14 +382,34 @@ fun CustomBarcodeBuilderPanel(
                 LabelBlockType.DIVIDER -> if (block.isHazardStrip) "Pas ostrzegawczy" else "Linia pozioma"
             }
 
+            val blockBarcodeInvalid = block.isVisible && block.type == LabelBlockType.BARCODE && run {
+                val resolved = ZebraZplService.resolveTokens(
+                    template = block.barcodeData,
+                    draft = draft,
+                    useUtf8Polish = printerConfig.useUtf8Polish,
+                    serialSeqOverride = serialPreviewIndex
+                )
+                !BarcodeEncoder.validateBarcodePayload(
+                    symbology = block.barcodeSymbology,
+                    rawValue = resolved,
+                    labelWidthMm = printerConfig.labelWidthMm,
+                    dpi = printerConfig.dpi,
+                    moduleWidth = block.barcodeModuleWidth
+                ).isValid
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (isSelected) SurfaceInput else SurfaceDark)
                     .border(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) NeonB25 else BorderDark,
+                        width = if (isSelected || blockBarcodeInvalid) 1.5.dp else 1.dp,
+                        color = when {
+                            blockBarcodeInvalid -> NeonError
+                            isSelected -> NeonB25
+                            else -> BorderDark
+                        },
                         shape = RoundedCornerShape(12.dp)
                     )
                     .padding(10.dp),
@@ -398,17 +418,32 @@ fun CustomBarcodeBuilderPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clickable { onSelectBlock(if (isSelected) null else block.id) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${index + 1}. ${block.type.label}",
-                            color = if (isSelected) NeonB25 else TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = "${index + 1}. ${block.type.label}",
+                                color = when {
+                                    blockBarcodeInvalid -> NeonError
+                                    isSelected -> NeonB25
+                                    else -> TextPrimary
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (blockBarcodeInvalid) {
+                                Icon(
+                                    Icons.Filled.Warning,
+                                    contentDescription = "Błąd danych kodu",
+                                    tint = NeonError,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = blockSummary,
                             color = if (block.isVisible) TextSecondary else TextMuted,
@@ -423,20 +458,20 @@ fun CustomBarcodeBuilderPanel(
                         IconButton(
                             onClick = { moveBlock(index, -1) },
                             enabled = index > 0,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.ArrowUpward, contentDescription = "W górę", tint = if (index > 0) TextPrimary else TextMuted, modifier = Modifier.size(16.dp))
                         }
                         IconButton(
                             onClick = { moveBlock(index, 1) },
                             enabled = index < design.blocks.lastIndex,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.ArrowDownward, contentDescription = "W dół", tint = if (index < design.blocks.lastIndex) TextPrimary else TextMuted, modifier = Modifier.size(16.dp))
                         }
                         IconButton(
                             onClick = { updateBlock(block.id) { it.copy(isVisible = !it.isVisible) } },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 if (block.isVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
@@ -447,13 +482,13 @@ fun CustomBarcodeBuilderPanel(
                         }
                         IconButton(
                             onClick = { duplicateBlock(index) },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = "Duplikuj blok", tint = NeonB25, modifier = Modifier.size(15.dp))
                         }
                         IconButton(
                             onClick = { deleteBlock(block.id) },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Delete, contentDescription = "Usuń blok", tint = NeonError, modifier = Modifier.size(16.dp))
                         }
@@ -562,7 +597,7 @@ private fun BlockPropertiesEditor(
                 variableTokens.forEach { (token, shortLabel) ->
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 38.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(SurfaceDark)
                             .border(1.dp, NeonB25.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
@@ -570,10 +605,10 @@ private fun BlockPropertiesEditor(
                                 val nextData = if (block.barcodeData == "{{AWB}}" && token != "{{AWB}}") token else "${block.barcodeData}$token"
                                 onUpdateBlock(block.copy(barcodeData = nextData))
                             }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("+$shortLabel", color = NeonB25, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("+$shortLabel", color = NeonB25, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -588,15 +623,15 @@ private fun BlockPropertiesEditor(
                 barcodeContentPresets.forEach { (title, sample) ->
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 36.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(SurfaceDark)
                             .border(1.dp, BorderDark, RoundedCornerShape(7.dp))
                             .clickable { onUpdateBlock(block.copy(barcodeData = sample)) }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Wzór: $title", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Wzór: $title", color = TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -628,7 +663,7 @@ private fun BlockPropertiesEditor(
                 if (validation.suggestedFixValue != null && validation.suggestedFixValue != resolvedPreviewData) {
                     OutlinedButton(
                         onClick = { onUpdateBlock(block.copy(barcodeData = validation.suggestedFixValue)) },
-                        modifier = Modifier.heightIn(min = 40.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         border = BorderStroke(1.dp, valColor),
                         shape = RoundedCornerShape(8.dp)
                     ) {
@@ -721,7 +756,7 @@ private fun BlockPropertiesEditor(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) NeonB25.copy(alpha = 0.2f) else SurfaceDark)
                             .border(1.dp, if (sel) NeonB25 else BorderDark, RoundedCornerShape(8.dp))
@@ -843,15 +878,15 @@ private fun TokenInsertRow(current: String, onUpdate: (String) -> Unit) {
         variableTokens.forEach { (token, lbl) ->
             Box(
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(SurfaceDark)
                     .border(1.dp, BorderDark, RoundedCornerShape(7.dp))
                     .clickable { onUpdate(if (current.isBlank()) token else "$current $token") }
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("+$lbl", color = NeonB25, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("+$lbl", color = NeonB25, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -865,7 +900,7 @@ private fun AlignSelectorRow(current: LabelTextAlign, onSelect: (LabelTextAlign)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (sel) NeonB25.copy(alpha = 0.2f) else SurfaceDark)
                     .border(1.dp, if (sel) NeonB25 else BorderDark, RoundedCornerShape(8.dp))
@@ -886,7 +921,7 @@ private fun FontSizeSelectorRow(current: LabelFontSize, onSelect: (LabelFontSize
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (sel) NeonZostaje.copy(alpha = 0.2f) else SurfaceDark)
                     .border(1.dp, if (sel) NeonZostaje else BorderDark, RoundedCornerShape(8.dp))

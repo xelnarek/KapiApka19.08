@@ -39,15 +39,17 @@ data class ZebraPrinterConfig(
 @Serializable
 enum class LabelBarcodeType(val label: String) {
     CODE128("CODE 128"),
-    QR("KOD QR"),
-    BOTH("CODE 128 + QR")
+    QR("QR CODE"),
+    DATA_MATRIX("DATA MATRIX"),
+    BOTH("128 + QR"),
+    CODE128_DATA_MATRIX("128 + DM")
 }
 
 @Serializable
 enum class LabelLayoutStyle(val label: String, val subtitle: String) {
     STANDARD("STANDARD", "Zrównoważony układ kurierski"),
     EXPRESS_BOLD("WIELKI SEKTOR", "Maksymalny blok sektora z daleka"),
-    PALLET_FULL("PALETA / REGAŁ", "Dodatkowe pola stanowiska i zlecenia")
+    PALLET_FULL("PALETA / REGAŁ", "Dodatkowe pola daty, godziny i zlecenia")
 }
 
 @Serializable
@@ -299,7 +301,10 @@ object ZebraDefaultTemplates {
                 )
             )
         }
-        if (draft.barcodeType != LabelBarcodeType.QR) {
+        if (draft.barcodeType == LabelBarcodeType.CODE128 ||
+            draft.barcodeType == LabelBarcodeType.BOTH ||
+            draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX
+        ) {
             blocks.add(
                 LabelBlock(
                     id = "conv_bc1",
@@ -344,6 +349,19 @@ object ZebraDefaultTemplates {
                     barcodeSymbology = BarcodeSymbology.QR_CODE,
                     barcodeData = draft.awb.ifBlank { "{{AWB}}" },
                     barcodeModuleWidth = 5,
+                    barcodeShowHumanText = false
+                )
+            )
+        }
+        if (draft.barcodeType == LabelBarcodeType.DATA_MATRIX || draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX) {
+            blocks.add(
+                LabelBlock(
+                    id = "conv_dm",
+                    type = LabelBlockType.BARCODE,
+                    secondaryLabel = "DATA MATRIX PRZESYŁKI",
+                    barcodeSymbology = BarcodeSymbology.DATA_MATRIX,
+                    barcodeData = draft.awb.ifBlank { "{{AWB}}" },
+                    barcodeModuleWidth = 6,
                     barcodeShowHumanText = false
                 )
             )

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -110,6 +111,60 @@ fun LabelPrintEditorDialog(
     val isPrinting = connectionState.status == PrinterStatusKind.PRINTING
     val hasIp = printerConfig.ipAddress.isNotBlank()
 
+    val quickSymbologies = remember(draft.barcodeType) {
+        when (draft.barcodeType) {
+            LabelBarcodeType.CODE128 -> listOf(com.example.service.BarcodeSymbology.CODE_128)
+            LabelBarcodeType.QR -> listOf(com.example.service.BarcodeSymbology.QR_CODE)
+            LabelBarcodeType.DATA_MATRIX -> listOf(com.example.service.BarcodeSymbology.DATA_MATRIX)
+            LabelBarcodeType.BOTH -> listOf(
+                com.example.service.BarcodeSymbology.CODE_128,
+                com.example.service.BarcodeSymbology.QR_CODE
+            )
+            LabelBarcodeType.CODE128_DATA_MATRIX -> listOf(
+                com.example.service.BarcodeSymbology.CODE_128,
+                com.example.service.BarcodeSymbology.DATA_MATRIX
+            )
+        }
+    }
+    val quickBarcodeValidation = remember(draft.awb, quickSymbologies, printerConfig.labelWidthMm, printerConfig.dpi) {
+        val approxModule = when {
+            draft.awb.length >= 18 -> 2
+            draft.awb.length >= 12 -> 3
+            else -> 4
+        }
+        BarcodeEncoder.validateSymbologies(
+            symbologies = quickSymbologies,
+            rawValue = draft.awb,
+            labelWidthMm = printerConfig.labelWidthMm,
+            dpi = printerConfig.dpi,
+            moduleWidth = approxModule
+        )
+    }
+    val customBarcodeInvalidCount = remember(draft, printerConfig, serialPreviewIndex) {
+        if (!draft.isCustomBlockMode || draft.useCustomRawZpl) 0
+        else draft.customDesign.blocks.count { block ->
+            if (!block.isVisible || block.type != com.example.data.LabelBlockType.BARCODE) {
+                false
+            } else {
+                val resolved = ZebraZplService.resolveTokens(
+                    template = block.barcodeData,
+                    draft = draft,
+                    useUtf8Polish = printerConfig.useUtf8Polish,
+                    serialSeqOverride = serialPreviewIndex
+                )
+                !BarcodeEncoder.validateBarcodePayload(
+                    symbology = block.barcodeSymbology,
+                    rawValue = resolved,
+                    labelWidthMm = printerConfig.labelWidthMm,
+                    dpi = printerConfig.dpi,
+                    moduleWidth = block.barcodeModuleWidth
+                ).isValid
+            }
+        }
+    }
+    val hasBlockingQuickValidationError = !draft.isCustomBlockMode && !draft.useCustomRawZpl && !quickBarcodeValidation.isValid
+    val hasBlockingBarcodeError = hasBlockingQuickValidationError || customBarcodeInvalidCount > 0
+
     if (showZoomPreview) {
         Dialog(
             onDismissRequest = { showZoomPreview = false },
@@ -188,7 +243,7 @@ fun LabelPrintEditorDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Szablon zapamięta styl układu, nagłówek, tryb kodów, flagi priorytetu, stanowisko, widoczność pól oraz własny kod ZPL.",
+                        "Szablon zapamięta styl układu, nagłówek, wybrany typ kodu (Code 128 / QR / Data Matrix), datę i godzinę, bloki kreatora oraz własny kod ZPL.",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
@@ -321,7 +376,7 @@ fun LabelPrintEditorDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     when {
@@ -488,9 +543,9 @@ fun LabelPrintEditorDialog(
                                         if (!tpl.isBuiltIn) {
                                             IconButton(
                                                 onClick = { onDeleteTemplate(tpl.id) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
-                                                Icon(Icons.Filled.Delete, contentDescription = "Usuń szablon", tint = NeonError, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Filled.Delete, contentDescription = "Usuń szablon", tint = NeonError, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }
@@ -596,16 +651,22 @@ fun LabelPrintEditorDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = draft.awb,
-                                    onValueChange = { onUpdateDraft(draft.copy(awb = it.uppercase())) },
-                                    label = { Text("Numer AWB", fontSize = 11.sp) },
+                                    onValueChange = { input ->
+                                        val keepCase = draft.barcodeType == LabelBarcodeType.QR ||
+                                            draft.barcodeType == LabelBarcodeType.DATA_MATRIX
+                                        onUpdateDraft(draft.copy(awb = if (keepCase) input else input.uppercase()))
+                                    },
+                                    label = { Text("Numer AWB / dane kodu", fontSize = 11.sp) },
+                                    isError = !quickBarcodeValidation.isValid,
                                     singleLine = true,
                                     textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, color = TextPrimary),
                                     modifier = Modifier.weight(1.4f),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = TextPrimary,
                                         unfocusedTextColor = TextPrimary,
-                                        focusedBorderColor = NeonB25,
-                                        unfocusedBorderColor = BorderDark,
+                                        focusedBorderColor = if (!quickBarcodeValidation.isValid) NeonError else NeonB25,
+                                        unfocusedBorderColor = if (!quickBarcodeValidation.isValid) NeonError.copy(alpha = 0.7f) else BorderDark,
+                                        errorBorderColor = NeonError,
                                         focusedContainerColor = SurfaceInput,
                                         unfocusedContainerColor = SurfaceInput
                                     )
@@ -824,7 +885,7 @@ fun LabelPrintEditorDialog(
                                     Box(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .heightIn(min = 42.dp)
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (active) NeonB25.copy(alpha = 0.2f) else SurfaceDark)
                                             .border(1.dp, if (active) NeonB25 else BorderDark, RoundedCornerShape(8.dp))
@@ -853,25 +914,77 @@ fun LabelPrintEditorDialog(
                                 }
                             }
 
-                            // Tryb kodów kreskowych
-                            Text("TYPY KODÓW NA ETYKIECIE", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            // Selektor typu kodu kreskowego + automatyczna walidacja danych wejściowych
+                            Text("TYP KODU KRESKOWEGO (WALIDACJA NA ŻYWO)", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 LabelBarcodeType.entries.forEach { bType ->
                                     val sel = draft.barcodeType == bType
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
                                             .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (sel) NeonB25.copy(alpha = 0.2f) else SurfaceDark)
                                             .border(1.dp, if (sel) NeonB25 else BorderDark, RoundedCornerShape(8.dp))
-                                            .clickable { onUpdateDraft(draft.copy(barcodeType = bType)) },
+                                            .clickable { onUpdateDraft(draft.copy(barcodeType = bType)) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(bType.label, color = if (sel) NeonB25 else TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            val qValColor = when {
+                                !quickBarcodeValidation.isValid -> NeonError
+                                quickBarcodeValidation.isDensityWarning -> NeonWc
+                                else -> NeonZostaje
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(qValColor.copy(alpha = 0.14f))
+                                    .border(1.dp, qValColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                                    .testTag("quick_barcode_validation_banner"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(
+                                        imageVector = if (quickBarcodeValidation.isValid && !quickBarcodeValidation.isDensityWarning) {
+                                            Icons.Filled.CheckCircle
+                                        } else {
+                                            Icons.Filled.Warning
+                                        },
+                                        contentDescription = null,
+                                        tint = qValColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = quickBarcodeValidation.statusMessage,
+                                        color = qValColor,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                val fixVal = quickBarcodeValidation.suggestedFixValue
+                                if (fixVal != null && fixVal != draft.awb) {
+                                    OutlinedButton(
+                                        onClick = { onUpdateDraft(draft.copy(awb = fixVal)) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        border = BorderStroke(1.dp, qValColor),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = qValColor, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("NAPRAW DANE: $fixVal", color = qValColor, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1048,9 +1161,9 @@ fun LabelPrintEditorDialog(
                                         if (!tpl.isBuiltIn) {
                                             IconButton(
                                                 onClick = { onDeleteTemplate(tpl.id) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
-                                                Icon(Icons.Filled.Delete, contentDescription = "Usuń szablon", tint = NeonError, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Filled.Delete, contentDescription = "Usuń szablon", tint = NeonError, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }
@@ -1207,9 +1320,13 @@ fun LabelPrintEditorDialog(
                         onClick = {
                             if (hasIp) onPrint() else onOpenPrinterConfig()
                         },
-                        enabled = !isPrinting,
+                        enabled = !isPrinting && (!hasIp || !hasBlockingBarcodeError),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (hasIp) NeonZostaje else NeonWc
+                            containerColor = when {
+                                !hasIp -> NeonWc
+                                hasBlockingBarcodeError -> NeonError.copy(alpha = 0.45f)
+                                else -> NeonZostaje
+                            }
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -1225,14 +1342,12 @@ fun LabelPrintEditorDialog(
                             Icon(Icons.Filled.Print, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (hasIp) {
-                                    when {
-                                        draft.serialEnabled && draft.serialCount > 1 -> "DRUKUJ SERIĘ (${draft.serialCount}×${draft.copies})"
-                                        draft.printAllMultiColliSeries && draft.colliTotal > 1 -> "DRUKUJ SERIĘ (${draft.colliTotal}×${draft.copies})"
-                                        else -> "DRUKUJ NA ZEBRA"
-                                    }
-                                } else {
-                                    "USTAW IP DRUKARKI"
+                                text = when {
+                                    !hasIp -> "USTAW IP DRUKARKI"
+                                    hasBlockingBarcodeError -> "POPRAW DANE KODU"
+                                    draft.serialEnabled && draft.serialCount > 1 -> "DRUKUJ SERIĘ (${draft.serialCount}×${draft.copies})"
+                                    draft.printAllMultiColliSeries && draft.colliTotal > 1 -> "DRUKUJ SERIĘ (${draft.colliTotal}×${draft.copies})"
+                                    else -> "DRUKUJ NA ZEBRA"
                                 },
                                 color = Color(0xFF041710),
                                 fontWeight = FontWeight.ExtraBold,

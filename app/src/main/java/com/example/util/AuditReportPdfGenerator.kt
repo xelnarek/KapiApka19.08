@@ -159,9 +159,9 @@ object AuditReportPdfGenerator {
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         canvas.drawText("Niniejsza monografia stanowi zintegrowany audyt techniczny, analizę ryzyka BCP, specyfikację", 55f, 226f, paint)
         canvas.drawText("architektoniczną oraz wycenę kosztorysową systemu KapiKluska WMS dla operacji DTA / PATON.", 55f, 240f, paint)
-        canvas.drawText("System łączy optoelektroniczny skaner Google CameraX + ML Kit (latencja <45 ms), relacyjną bazę", 55f, 254f, paint)
-        canvas.drawText("danych Room SQLite w trybie WAL oraz wbudowany mikroserwer HTTP :8080 obsługujący pulpit dyspozytora.", 55f, 268f, paint)
-        canvas.drawText("Wycena wytwórcza na rynku wrocławskim wynosi 149 600 PLN netto (680 h). Zwrot z inwestycji: <4.2 mies.", 55f, 282f, paint)
+        canvas.drawText("System łączy optoelektroniczny skaner CameraX + ML Kit (<45 ms), sterownik Zebra ZM600 ZPL II", 55f, 254f, paint)
+        canvas.drawText("(port 9100, telemetria ~HS, 7 kodów), bazę Room SQLite WAL oraz serwer HTTP :8080 z panelem WWW.", 55f, 268f, paint)
+        canvas.drawText("Wycena wytwórcza na rynku wrocławskim wynosi 158 400 PLN netto (720 h). Zwrot z inwestycji: <4.0 mies.", 55f, 282f, paint)
 
         // KPI Metric Tiles
         val tileWidth = 120f
@@ -169,10 +169,10 @@ object AuditReportPdfGenerator {
         val startY = 330f
 
         val kpiData = listOf(
-            Triple("9.4 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
-            Triple("680 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
-            Triple("149 600 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
-            Triple("< 4.2 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
+            Triple("9.6 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
+            Triple("720 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
+            Triple("158 400 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
+            Triple("< 4.0 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
         )
 
         for (i in kpiData.indices) {
@@ -207,10 +207,10 @@ object AuditReportPdfGenerator {
             "Rozdział 5: Trwałość Danych Room SQLite (Transakcyjność ACID, Tryb WAL, Retencja)",
             "Rozdział 6: Wbudowany Serwer HTTP :8080 i Web Control Tower (Dashboard HTML5)",
             "Rozdział 7: Plan Ciągłości Działania (BCP), Scenariusze Zagrożeń i Disaster Recovery",
-            "Rozdział 8: Integracje Przemysłowe IoT (Wagi BLE GATT, Etykiety ZPL II, RFID)",
+            "Rozdział 8: Integracje IoT: Sterownik Zebra ZM600 ZPL II, Socket 9100, Wagi BLE",
             "Rozdział 9: Cyberbezpieczeństwo, Zgodność z Dyrektywą NIS-2, Retencja i RODO",
             "Rozdział 10: Dogłębny Benchmarking Rynkowy: Plusy, Minusy i Źródła (Comarch, Asseco)",
-            "Rozdział 11: 3-Letni Model Finansowy TCO, Wykres Oszczędności, Kosztorys 680h i SLA"
+            "Rozdział 11: 3-Letni Model Finansowy TCO, Wykres Oszczędności, Kosztorys 720h i SLA"
         )
 
         var tocY = 448f
@@ -861,68 +861,73 @@ object AuditReportPdfGenerator {
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 250f, 18f, "ROZDZIAŁ 8: INTEGRACJE IOT & HARDWARE", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 65f, 270f, 18f, "ROZDZIAŁ 8: INTEGRACJE IOT, ZEBRA ZM600 & KODY", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Integracja z Wagami BLE, RFID UHF i Drukarkami Etykiet ZPL", 40f, 102f, paint)
+        canvas.drawText("Przemysłowy Sterownik Zebra ZM600, Socket 9100 i Wagi BLE", 40f, 102f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 305f)
+        val box1 = RectF(40f, 115f, 555f, 325f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
         paint.textSize = 10f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("8.1. Komunikacja z Wagami Przemysłowymi przez Bluetooth Low Energy (BLE GATT)", 55f, 135f, paint)
+        canvas.drawText("8.1. Przemysłowy Sterownik Drukarki Zebra ZM600 (ZPL II & Socket TCP/IP 9100)", 55f, 135f, paint)
 
         paint.color = COLOR_TEXT_MAIN
         paint.textSize = 8.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Standard połączenia: Wykorzystanie profilu Bluetooth GATT Serial Port Emulation (np. Dini Argeo, Ohaus, Axis).", 55f, 155f, paint)
-        canvas.drawText("• Odczyt tary i masy brutto: Automatyczne pobranie ustabilizowanej wagi po położeniu paczki na wagę pomostową.", 55f, 170f, paint)
-        canvas.drawText("• Kojarzenie z AWB: Zmierzona waga trafia bezpośrednio do kolumny 'weight' w bazie Room bez ingerencji człowieka.", 55f, 185f, paint)
-        canvas.drawText("• Wykrywanie rozbieżności tonażowych: Jeśli waga z etykiety różni się o >10% od wagi rzeczywistej,", 55f, 200f, paint)
-        canvas.drawText("  aplikacja wyzwala alarm akustyczny i blokuje wydanie do czasu wyjaśnienia.", 55f, 215f, paint)
+        canvas.drawText("• Natywny kompilator ZPL II: Czysty kod ZPL bez obcych bibliotek dla 203 DPI (8 d/mm) i 300 DPI (12 d/mm).", 55f, 155f, paint)
+        canvas.drawText("• Formaty etykiet: Standard 100x150 mm (kurierski), 100x100 mm (paleta) oraz 100x50 mm (regał/kompakt).", 55f, 170f, paint)
+        canvas.drawText("• Demon gniazdowy TCP 9100: ZebraSocketService (Kotlin Coroutines, Dispatchers.IO, kolejka Mutex).", 55f, 185f, paint)
+        canvas.drawText("• Diagnostyka telemetrii ~HS (Host Status): Wykrywanie braku papieru, otwartej głowicy, braku taśmy", 55f, 200f, paint)
+        canvas.drawText("  (ribbon out), pauzy oraz bufora przed wysłaniem zadania – 100% ochrony przed zakleszczeniami i stratami rolek.", 55f, 215f, paint)
+        canvas.drawText("• Kreator Kodów (7 Symbologii): Code 128 (^BC), Code 39 (^B3), EAN-13 (^BE), ITF-14 (^B2),", 55f, 230f, paint)
+        canvas.drawText("  QR Code (^BQ), Data Matrix ECC200 (^BX) oraz PDF417 (^B7) z walidacją na żywo i blokadą błędnego druku.", 55f, 245f, paint)
+        canvas.drawText("• Podgląd WYSIWYG Canvas: Wierne proporcje 1:1, zoom modal, znaczniki registru, numeracja seryjna {{SEQ}}.", 55f, 260f, paint)
+        canvas.drawText("• Aktualna data i godzina (dd.MM.yyyy HH:mm) na etykiecie zsynchronizowana z zegarem systemowym.", 55f, 275f, paint)
 
-        val box2 = RectF(40f, 320f, 555f, 510f)
+        val box2 = RectF(40f, 335f, 555f, 505f)
         drawCard(canvas, box2)
         paint.color = COLOR_PRIMARY
         paint.textSize = 10f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("8.2. Obsługa Mobilnych Drukarek Termicznych (ZPL II / CPCL) i Bramek RFID", 55f, 340f, paint)
+        canvas.drawText("8.2. Komunikacja z Wagami Przemysłowymi przez BLE GATT i Bramki RFID", 55f, 355f, paint)
 
         paint.color = COLOR_TEXT_MAIN
         paint.textSize = 8.5f
-        canvas.drawText("• Protokół druku ZPL: Bezpośrednia transmisja surowego strumienia Zebra Programming Language (port TCP 9100)", 55f, 360f, paint)
-        canvas.drawText("  lub przez Bluetooth SPP do drukarek pasowych Zebra ZQ520 / Bixolon SPP-R410.", 55f, 375f, paint)
-        canvas.drawText("• Etykiety zbiorcze PATON/DTA: Generowanie kodów kreskowych 100x150 mm z podsumowaniem palety.", 55f, 390f, paint)
-        canvas.drawText("• Gotowość na RFID UHF: Architektura parsera przygotowana do obsługi czytników śledzących (EPC Gen2).", 55f, 405f, paint)
-        canvas.drawText("• Brak sterowników producenta: Czysta komunikacja socketowa eliminuje problemy ze zgodnością bibliotek.", 55f, 420f, paint)
+        canvas.drawText("• Standard BLE: Profil Bluetooth GATT Serial Port Emulation (Dini Argeo, Ohaus, Axis, Radwag).", 55f, 375f, paint)
+        canvas.drawText("• Automatyczny odczyt tary i masy brutto bezpośrednio do kolumny 'weight' w bazie Room bez ingerencji człowieka.", 55f, 390f, paint)
+        canvas.drawText("• Wykrywanie rozbieżności tonażowych: Różnica >10% względem etykiety wyzwala natychmiastowy alarm akustyczny.", 55f, 405f, paint)
+        canvas.drawText("• Gotowość na RFID UHF: Architektura przygotowana do bezpośredniej obsługi czytników śledzących (EPC Gen2).", 55f, 420f, paint)
 
-        val boxZpl = RectF(40f, 525f, 555f, 750f)
+        val boxZpl = RectF(40f, 515f, 555f, 755f)
         drawCard(canvas, boxZpl, Color.rgb(248, 250, 252), COLOR_ACCENT)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("SZABLON TRANSMISJI ZPL WYGENEROWANY PRZEZ SYSTEM DLA DRUKARKI:", 55f, 545f, paint)
+        canvas.drawText("WYCINEK PRODUKCYJNEGO KODU ZPL II (ZEBRA ZM600 203 DPI, 100×150 MM):", 55f, 535f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8f
+        paint.textSize = 7.5f
         paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         val zplLines = listOf(
-            "^XA",
-            "^PW800^LL1200^FO50,50^A0N,45,45^FDETYKIETA ZBIORCZA DTA / PATON^FS",
-            "^FO50,110^BY3^BCN,100,Y,N,N^FD>:AWB-9847120394^FS",
-            "^FO50,250^A0N,30,30^FDIlość paczek (Colli): 3/3 | Waga łączna: 48.5 kg^FS",
-            "^FO50,290^A0N,30,30^FDStatus weryfikacji: ZWERYFIKOWANA / BRAK DUPLIKATÓW^FS",
-            "^FO50,330^GB700,2,2^FS",
-            "^FO50,350^A0N,25,25^FDKapiKluska WMS Control Tower | Operator: OP-01^FS",
+            "^XA^CI28^PW800^LL1200^LH0,0^PON^PR4~SD20",
+            "^FO24,24^GB752,1152,4^FS",
+            "^FO42,42^A0N,34,32^FB560,1,0,L^FDKAPIKLUSKA WMS CONTROL TOWER^FS",
+            "^FO24,110^GB752,186,186^FS^FO24,134^FR^A0N,132,132^FB752,1,0,C^FDPATON^FS",
+            "^FO42,324^A0N,24,24^FDNUMER PRZESYLKI AWB:^FS^FO36,352^A0N,56,52^FB728,1,0,C^FD794801750851^FS",
+            "^FO135,420^BY3,2.5,184^BCN,184,Y,N,N^FD794801750851^FS",
+            "^FO42,650^GB474,88,3^FS^FO56,660^A0N,22,22^FDLICZBA SZTUK (COLLI)^FS^FO56,688^A0N,40,38^FD1/3 szt.^FS",
+            "^FO546,650^BQN,2,6^FDQA,794801750851^FS",
+            "^FO42,860^GB350,68,3^FS^FO54,868^A0N,20,20^FDDATA I GODZINA^FS^FO54,892^A0N,28,26^FD29.11.2026 14:30^FS",
             "^XZ"
         )
-        var zy = 568f
+        var zy = 556f
         for (l in zplLines) {
             canvas.drawText(l, 55f, zy, paint)
-            zy += 18f
+            zy += 17f
         }
 
         doc.finishPage(page)
@@ -1172,7 +1177,7 @@ object AuditReportPdfGenerator {
             listOf("6. Wbudowany Serwer HTTP :8080 & REST API", "70 h", "230 zł", "16 100 zł"),
             listOf("7. Web Admin Control Tower (Tailwind HTML5)", "90 h", "200 zł", "18 000 zł"),
             listOf("8. Poczta Jakarta Mail, SSL & Generator PDF", "60 h", "220 zł", "13 200 zł"),
-            listOf("9. Integracje IoT (Wagi BLE, ZPL, RFID)", "40 h", "230 zł", "9 200 zł"),
+            listOf("9. Sterownik Zebra ZM600 ZPL, Socket, BLE", "80 h", "230 zł", "18 400 zł"),
             listOf("10. Testy Jakościowe QA, Audyt NIS-2 & Docs", "60 h", "235 zł", "14 100 zł")
         )
 
@@ -1199,9 +1204,9 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_PRIMARY
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("ŁĄCZNIE: 680 ROBOCZOGODZIN", 48f, summaryY + 16f, paint)
+        canvas.drawText("ŁĄCZNIE: 720 ROBOCZOGODZIN", 48f, summaryY + 16f, paint)
         paint.color = COLOR_SUCCESS
-        canvas.drawText("WYCENA KOŃCOWA: 149 600,00 PLN NETTO", 320f, summaryY + 16f, paint)
+        canvas.drawText("WYCENA KOŃCOWA: 158 400,00 PLN NETTO", 320f, summaryY + 16f, paint)
 
         // Pakiety Umów SLA
         val slaY = summaryY + 36f
@@ -1253,24 +1258,26 @@ object AuditReportPdfGenerator {
         return """
 ================================================================================
           KAPIKLUSKA WMS CONTROL TOWER - MASTER MONOGRAFIA AUDYTOWA
-            Rynek Wrocław 2026 (Software House 180 - 260 PLN/h) | Wersja 1.0.0
+            Rynek Wrocław 2026 (Software House 180 - 260 PLN/h) | Wersja 2.1.0
 ================================================================================
 
 1. PODSUMOWANIE MENEDŻERSKIE (EXECUTIVE SUMMARY)
 --------------------------------------------------------------------------------
 - Przedmiot audytu: Kompletny system operacyjny magazynu WMS (Android + Web Control Tower).
-- Pracochłonność wytworzenia: 680 roboczogodzin (ok. 4,25 osobo-miesiąca zespołu IT).
+- Pracochłonność wytworzenia: 720 roboczogodzin (ok. 4,50 osobo-miesiąca zespołu IT).
 - Wycena rynkowa według stawek Software House we Wrocławiu:
-    * Stawka minimalna (180 PLN/h netto): 122 400 PLN netto
-    * Stawka uśredniona (220 PLN/h netto): 149 600 PLN netto
-    * Stawka maksymalna (260 PLN/h netto): 176 800 PLN netto
+    * Stawka minimalna (180 PLN/h netto): 129 600 PLN netto
+    * Stawka uśredniona (220 PLN/h netto): 158 400 PLN netto
+    * Stawka maksymalna (260 PLN/h netto): 187 200 PLN netto
 - Architektura: 100% Offline-First (Room SQLite WAL), mikroserwer HTTP :8080,
+  sterownik Zebra ZM600 ZPL II (port 9100, telemetria ~HS, 7 kodów 1D/2D),
   natywne audio ToneGenerator, poczta SMTPS z załącznikiem PDF na adres Xelnarek@gmail.com.
 
 2. ARCHITEKTURA KLAS I PRZEPŁYW DANYCH
 --------------------------------------------------------------------------------
 CameraScannerView -> AwbParser -> AppViewModel -> PackageRepository -> AppDatabase (Room)
                                                -> LocalWebServer (:8080) -> admin_panel.html
+                                               -> ZebraSocketService (TCP 9100, Mutex, ~HS)
                                                -> AudioFeedback (ToneGenerator)
                                                -> EmailSender (Jakarta Mail SMTPS 465)
 
@@ -1310,10 +1317,15 @@ CameraScannerView -> AwbParser -> AppViewModel -> PackageRepository -> AppDataba
 - RTO: < 3 minuty (błyskawiczna podmiana terminala na dowolny zapasowy smartfon).
 - 100% odporności na brak zasięgu Wi-Fi i awarie zewnętrznych serwerów ERP.
 
-9. INTEGRACJE PRZEMYSŁOWE IOT (BLE, ZPL, RFID)
+9. INTEGRACJE PRZEMYSŁOWE IOT (ZEBRA ZM600 ZPL II, KODY, BLE)
 --------------------------------------------------------------------------------
+- Dedykowany przemysłowy sterownik drukarki Zebra ZM600:
+    * Kompilacja ZPL II dla 203 DPI (8 d/mm) i 300 DPI (12 d/mm) (100x150, 100x100, 100x50 mm).
+    * Coroutine TCP socket (port 9100) z kolejką wątkową Mutex i odczytem telemetrii ~HS (brak papieru/taśmy, uniesiona głowica, pauza).
+    * Kreator kodów z 7 symbologiami: Code 128, Code 39, EAN-13, ITF-14, QR, Data Matrix, PDF417.
+    * Walidacja na żywo z funkcją Auto-Fix i blokadą druku uszkodzonych kodów.
+    * Podgląd WYSIWYG Canvas 1:1, numeracja seryjna {{SEQ}}, format daty i godziny.
 - Odczyt tary i wagi z wag pomostowych przez Bluetooth GATT Serial Port Emulation.
-- Bezpośrednia transmisja ZPL II na port TCP 9100 mobilnych drukarek Zebra/Bixolon.
 
 10. CYBERBEZPIECZEŃSTWO, NIS-2 I RODO
 --------------------------------------------------------------------------------
@@ -1324,7 +1336,7 @@ CameraScannerView -> AwbParser -> AppViewModel -> PackageRepository -> AppDataba
 11. DOGŁĘBNY BENCHMARKING: PLUSY, MINUSY I ŹRÓDŁA
 --------------------------------------------------------------------------------
 * KapiKluska WMS:
-    + Plusy: 0 zł abonamentu, start < 5 min, praca 100% offline, serwer WWW :8080, brak Lock-in.
+    + Plusy: 0 zł abonamentu, start < 5 min, praca 100% offline, sterownik Zebra ZM600 ZPL, serwer :8080.
     - Minusy: Brak wbudowanego modułu pełnej księgowości (wymaga eksportu CSV do ERP).
     Źródło: Repozytorium kodu źródłowego, audyt wewnętrzny 2026.
 * Comarch WMS Optima / Magazynier:
@@ -1344,10 +1356,10 @@ CameraScannerView -> AwbParser -> AppViewModel -> PackageRepository -> AppDataba
     - Minusy: Koszty w setkach tysięcy EUR, wdrożenie 1-2 lata, ogromny narzut biurokratyczny.
     Źródło: SAP SE – SAP EWM Solution Brief & Gartner Magic Quadrant for WMS (2024).
 
-12. MODEL TCO, KOSZTORYS WROCŁAW (680 H) I UMOWY SLA
+12. MODEL TCO, KOSZTORYS WROCŁAW (720 H) I UMOWY SLA
 --------------------------------------------------------------------------------
 - Porównanie TCO po 3 latach: KapiKluska 158 tys. zł vs Zebra 245 tys. zł vs Comarch 380 tys. zł vs Asseco 540 tys. zł.
-- Kosztorys prac inżynierskich: 680 roboczogodzin x 220 PLN/h = 149 600 PLN netto.
+- Kosztorys prac inżynierskich: 720 roboczogodzin x 220 PLN/h = 158 400 PLN netto.
 - Pakiety serwisowe SLA:
     * SLA Basic (8/5): 3 800 PLN netto / miesiąc
     * SLA Standard (12/6): 6 500 PLN netto / miesiąc

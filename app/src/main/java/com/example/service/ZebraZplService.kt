@@ -263,29 +263,38 @@ object ZebraZplService {
         sb.appendLine("^FO${sx(36)},$cursorY^A0N,$awbFontH,$awbFontW^FB${innerW - sx(24)},1,0,C^FD$safeAwb^FS")
         cursorY += awbFontH + sy(12)
 
-        if (draft.barcodeType == LabelBarcodeType.CODE128 || draft.barcodeType == LabelBarcodeType.BOTH) {
+        val has1D = draft.barcodeType == LabelBarcodeType.CODE128 ||
+            draft.barcodeType == LabelBarcodeType.BOTH ||
+            draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX
+        val hasQr = draft.barcodeType == LabelBarcodeType.QR ||
+            draft.barcodeType == LabelBarcodeType.BOTH
+        val hasDataMatrix = draft.barcodeType == LabelBarcodeType.DATA_MATRIX ||
+            draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX
+        val has2D = hasQr || hasDataMatrix
+
+        val cleanCode128Payload = BarcodeEncoder.sanitizeCode128(safeAwb)
+        if (has1D) {
             val baseModule = when {
-                safeAwb.length >= 18 -> 2
-                safeAwb.length >= 12 -> 3
+                cleanCode128Payload.length >= 18 -> 2
+                cleanCode128Payload.length >= 12 -> 3
                 else -> 4
             }
             val barModule = (baseModule * scaleDpi).roundToInt().coerceIn(2, 6)
-            val barHeight = sy(if (draft.layoutStyle == LabelLayoutStyle.EXPRESS_BOLD) 160 else 184)
-            val approxModules = (safeAwb.length * 11) + 35
+            val barHeight = sy(if (draft.layoutStyle == LabelLayoutStyle.EXPRESS_BOLD) 160 else 184).coerceAtLeast(48)
+            val approxModules = (cleanCode128Payload.length * 11) + 35
             val approxBarcodePx = approxModules * barModule
             val barcodeX = ((pw - approxBarcodePx) / 2).coerceIn(margin + sx(16), pw - margin - sx(180))
-            sb.appendLine("^FO$barcodeX,$cursorY^BY$barModule,2.5,$barHeight^BCN,$barHeight,Y,N,N^FD$safeAwb^FS")
+            sb.appendLine("^FO$barcodeX,$cursorY^BY$barModule,2.5,$barHeight^BCN,$barHeight,Y,N,N^FD$cleanCode128Payload^FS")
             cursorY += barHeight + sy(44)
         } else {
             cursorY += sy(14)
         }
 
-        // Linia separująca sekcję danych paczki & QR
+        // Linia separująca sekcję danych paczki & 2D
         sb.appendLine("^FO$margin,$cursorY^GB$innerW,$strokeThin,$strokeThin^FS")
         cursorY += sy(18)
 
-        val hasQr = (draft.barcodeType == LabelBarcodeType.QR || draft.barcodeType == LabelBarcodeType.BOTH)
-        val infoBoxWidth = if (hasQr) sx(474) else (innerW - sx(36))
+        val infoBoxWidth = if (has2D) sx(474) else (innerW - sx(36))
         val colliWeightStartY = cursorY
 
         if (draft.showColliBox) {
@@ -304,12 +313,22 @@ object ZebraZplService {
             cursorY += boxH + sy(12)
         }
 
+        val compact2DFactor = minOf(1f, scaleY * 1.6f)
         if (hasQr) {
             val qrBaseMag = if (safeAwb.length > 16) 5 else 6
-            val qrMag = (qrBaseMag * scaleDpi).roundToInt().coerceIn(3, 10)
-            sb.appendLine("^FO${sx(546)},$colliWeightStartY^BQN,2,$qrMag^FDQA,$safeAwb^FS")
+            val qrMag = (qrBaseMag * scaleDpi * compact2DFactor).roundToInt().coerceIn(3, 10)
+            val qrX = if (!draft.showColliBox && !draft.showWeightBox) sx(320) else sx(546)
+            sb.appendLine("^FO$qrX,$colliWeightStartY^BQN,2,$qrMag^FDQA,$safeAwb^FS")
             if (!draft.showColliBox && !draft.showWeightBox) {
                 cursorY += sy(180)
+            }
+        } else if (hasDataMatrix) {
+            val dmBaseMag = if (safeAwb.length > 16) 6 else 7
+            val dmMag = (dmBaseMag * scaleDpi * compact2DFactor).roundToInt().coerceIn(4, 12)
+            val dmX = if (!draft.showColliBox && !draft.showWeightBox) sx(330) else sx(556)
+            sb.appendLine("^FO$dmX,$colliWeightStartY^BXN,$dmMag,200^FD$safeAwb^FS")
+            if (!draft.showColliBox && !draft.showWeightBox) {
+                cursorY += sy(160)
             }
         }
 

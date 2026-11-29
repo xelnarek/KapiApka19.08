@@ -206,7 +206,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                     .border(
                         BorderStroke(
                             1.dp,
-                            if (searchQuery.isNotBlank()) NeonPaton else BorderDark
+                            if (searchQuery.isNotBlank()) BorderSpecular else BorderDark
                         ),
                         RoundedCornerShape(24.dp)
                     )
@@ -221,7 +221,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = "Szukaj",
-                        tint = if (searchQuery.isNotBlank()) NeonPaton else TextMuted,
+                        tint = if (searchQuery.isNotBlank()) TextPrimary else TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -243,7 +243,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = JetBrainsMonoFontFamily
                             ),
-                            cursorBrush = SolidColor(NeonPaton),
+                            cursorBrush = SolidColor(TextPrimary),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -357,9 +357,9 @@ fun DatabaseTab(viewModel: AppViewModel) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (selectedTab == 0) NeonPaton.copy(alpha = 0.18f) else Color.Transparent)
+                        .background(if (selectedTab == 0) SurfaceCardHighlight else Color.Transparent)
                         .border(
-                            BorderStroke(1.dp, if (selectedTab == 0) NeonPaton else Color.Transparent),
+                            BorderStroke(1.dp, if (selectedTab == 0) BorderSpecular else Color.Transparent),
                             RoundedCornerShape(9.dp)
                         )
                         .clickable { selectedTab = 0 },
@@ -378,9 +378,9 @@ fun DatabaseTab(viewModel: AppViewModel) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (selectedTab == 1) NeonZostaje.copy(alpha = 0.18f) else Color.Transparent)
+                        .background(if (selectedTab == 1) SurfaceCardHighlight else Color.Transparent)
                         .border(
-                            BorderStroke(1.dp, if (selectedTab == 1) NeonZostaje else Color.Transparent),
+                            BorderStroke(1.dp, if (selectedTab == 1) BorderSpecular else Color.Transparent),
                             RoundedCornerShape(9.dp)
                         )
                         .clickable { selectedTab = 1 },
@@ -471,14 +471,15 @@ fun DatabaseTab(viewModel: AppViewModel) {
             ) {
                 Button(
                     onClick = { viewModel.copyReportToClipboard(context) },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                    border = BorderStroke(1.dp, BorderSpecular),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(Icons.Filled.Description, contentDescription = null, tint = Color(0xFF04101A), modifier = Modifier.size(14.dp))
+                    Icon(Icons.Filled.Description, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("RAPORT", color = Color(0xFF04101A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("RAPORT", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
 
                 if (filteredList.isNotEmpty()) {

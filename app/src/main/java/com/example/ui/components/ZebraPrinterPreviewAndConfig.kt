@@ -91,8 +91,13 @@ fun LabelCanvasPreview(
         "$safeColliIndex/$safeColliTotal szt."
     }
     val weightText = draft.weightKg?.let { String.format(Locale.US, "%.1f kg", it) } ?: "—"
-    val showBarcode = draft.barcodeType == LabelBarcodeType.CODE128 || draft.barcodeType == LabelBarcodeType.BOTH
+    val showBarcode = draft.barcodeType == LabelBarcodeType.CODE128 ||
+        draft.barcodeType == LabelBarcodeType.BOTH ||
+        draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX
     val showQr = draft.barcodeType == LabelBarcodeType.QR || draft.barcodeType == LabelBarcodeType.BOTH
+    val showDataMatrix = draft.barcodeType == LabelBarcodeType.DATA_MATRIX || draft.barcodeType == LabelBarcodeType.CODE128_DATA_MATRIX
+    val show2D = showQr || showDataMatrix
+    val twoDSymbology = if (showDataMatrix) BarcodeSymbology.DATA_MATRIX else BarcodeSymbology.QR_CODE
     val hasPriorityOrFragile = draft.isPriority || draft.isFragile
     val hasDateOrRef = draft.showTimestamp || draft.referenceCode.isNotBlank()
     val displayDateTime = draft.timestamp.ifBlank { "TERAZ" }
@@ -307,50 +312,63 @@ fun LabelCanvasPreview(
                                 showHumanText = false,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        } else if (isUltraCompact && show2D) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                StandardBarcodeCanvas(
+                                    symbology = twoDSymbology,
+                                    value = displayAwb,
+                                    showHumanText = false,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
                         }
                     }
 
-                    // Środkowa siatka Colli / Waga + kod QR + pola Stanowisko / Zlecenie
+                    // Środkowa siatka Colli / Waga + kod 2D (QR / Data Matrix) + Data i godzina / Zlecenie
                     if (!isUltraCompact) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             HorizontalDivider(thickness = 1.dp, color = ThermalInkBlack)
 
+                            val hasLeftBoxes = draft.showColliBox || draft.showWeightBox
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = if (hasLeftBoxes) Arrangement.spacedBy(8.dp) else Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (draft.showColliBox) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .border(1.dp, ThermalInkBlack)
-                                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                                        ) {
-                                            Text("COLLI (SZT.)", color = ThermalInkMuted, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
-                                            Text(colliText, color = ThermalInkBlack, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1)
+                                if (hasLeftBoxes) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (draft.showColliBox) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(1.dp, ThermalInkBlack)
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            ) {
+                                                Text("COLLI (SZT.)", color = ThermalInkMuted, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                                                Text(colliText, color = ThermalInkBlack, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1)
+                                            }
                                         }
-                                    }
-                                    if (draft.showWeightBox) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .border(1.dp, ThermalInkBlack)
-                                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                                        ) {
-                                            Text("WAGA BRUTTO", color = ThermalInkMuted, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
-                                            Text(weightText, color = ThermalInkBlack, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1)
+                                        if (draft.showWeightBox) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(1.dp, ThermalInkBlack)
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            ) {
+                                                Text("WAGA BRUTTO", color = ThermalInkMuted, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                                                Text(weightText, color = ThermalInkBlack, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }
 
-                                if (showQr) {
+                                if (show2D) {
                                     StandardBarcodeCanvas(
-                                        symbology = BarcodeSymbology.QR_CODE,
+                                        symbology = twoDSymbology,
                                         value = displayAwb,
                                         showHumanText = false,
                                         modifier = Modifier.size(if (isCompactHeight) 52.dp else 64.dp)

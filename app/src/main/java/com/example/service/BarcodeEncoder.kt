@@ -119,13 +119,20 @@ object BarcodeEncoder {
         return cleaned.ifBlank { "WMS-01" }
     }
 
+    fun sanitizeCode128(raw: String): String {
+        val cleaned = ZebraZplService.transliteratePolishAscii(
+            raw.replace("^", "").replace("~", "").trim()
+        ).filter { it.code in 32..126 }
+        return cleaned.ifBlank { "000000" }
+    }
+
     fun sanitizeForZpl(symbology: BarcodeSymbology, raw: String): String {
         val trimmed = raw.replace("^", "").replace("~", "").trim()
         return when (symbology) {
             BarcodeSymbology.EAN_13 -> normalizeEan13(trimmed)
             BarcodeSymbology.ITF_14 -> normalizeItfDigits(trimmed)
             BarcodeSymbology.CODE_39 -> sanitizeCode39(trimmed)
-            BarcodeSymbology.CODE_128 -> ZebraZplService.transliteratePolishAscii(trimmed).ifBlank { "000000" }
+            BarcodeSymbology.CODE_128 -> sanitizeCode128(trimmed)
             BarcodeSymbology.QR_CODE,
             BarcodeSymbology.DATA_MATRIX,
             BarcodeSymbology.PDF417 -> trimmed.ifBlank { "KAPIKLUSKA" }
@@ -143,6 +150,45 @@ object BarcodeEncoder {
         return value.toString().padStart(width, '0')
     }
 
+    fun validateSymbologies(
+        symbologies: List<BarcodeSymbology>,
+        rawValue: String,
+        labelWidthMm: Int,
+        dpi: Int,
+        moduleWidth: Int
+    ): BarcodeValidationResult {
+        if (symbologies.isEmpty()) {
+            return BarcodeValidationResult(
+                sanitizedValue = rawValue.trim(),
+                isValid = false,
+                statusMessage = "Wybierz typ kodu kreskowego"
+            )
+        }
+        val results = symbologies.map {
+            validateBarcodePayload(
+                symbology = it,
+                rawValue = rawValue,
+                labelWidthMm = labelWidthMm,
+                dpi = dpi,
+                moduleWidth = moduleWidth
+            )
+        }
+        val firstError = results.firstOrNull { !it.isValid }
+        if (firstError != null) return firstError
+        val firstWarn = results.firstOrNull { it.isDensityWarning }
+        if (firstWarn != null) return firstWarn
+        return if (results.size == 1) {
+            results.first()
+        } else {
+            val names = symbologies.joinToString(" + ") { it.title }
+            BarcodeValidationResult(
+                sanitizedValue = results.first().sanitizedValue,
+                isValid = true,
+                statusMessage = "$names OK • ${rawValue.trim().length} znaków (${dpi} DPI)"
+            )
+        }
+    }
+
     fun validateBarcodePayload(
         symbology: BarcodeSymbology,
         rawValue: String,
@@ -150,6 +196,15 @@ object BarcodeEncoder {
         dpi: Int,
         moduleWidth: Int
     ): BarcodeValidationResult {
+        val rawTrimmed = rawValue.trim()
+        if (rawTrimmed.isEmpty()) {
+            return BarcodeValidationResult(
+                sanitizedValue = "",
+                isValid = false,
+                statusMessage = "Wpisz dane do zakodowania dla ${symbology.title} (pole nie może być puste)"
+            )
+        }
+
         val sanitized = sanitizeForZpl(symbology, rawValue)
         val dotsWidth = labelWidthMm.coerceIn(40, 168) * (if (dpi >= 300) 12 else 8)
         val usableDots = (dotsWidth - 64).coerceAtLeast(100)
@@ -219,7 +274,7 @@ object BarcodeEncoder {
                 }
             }
             BarcodeSymbology.CODE_39 -> {
-                val upper = rawValue.uppercase()
+                val upper = rawTrimmed.uppercase()
                 val unsupported = upper.filter { it != '*' && !code39Patterns.containsKey(it) }
                 val estWidth = ((sanitized.length + 2) * 13) * moduleWidth
                 val dense = estWidth > usableDots
@@ -241,38 +296,95 @@ object BarcodeEncoder {
                 }
             }
             BarcodeSymbology.CODE_128 -> {
-                val estWidth = (sanitized.length * 11 + 35) * moduleWidth
+                val hasZplDelimiters = rawTrimmed.contains('^') || rawTrimmed.contains('~')
+                val hasNonAscii = rawTrimmed.any { it.code !in 32..126 }
+                val clean128 = ZebraZplService.transliteratePolishAscii(
+                    rawTrimmed.replace("^", "").replace("~", "")
+                ).filter { it.code in 32..126 }
+                val estWidth = (clean128.length * 11 + 35) * moduleWidth
                 val dense = estWidth > usableDots
-                BarcodeValidationResult(
-                    sanitizedValue = sanitized,
-                    isValid = sanitized.isNotBlank(),
-                    isDensityWarning = dense,
-                    statusMessage = when {
-                        sanitized.isBlank() -> "Wpisz treść kodu kreskowego"
-                        dense -> "Uwaga: gęsty kod (${estWidth}px > ${usableDots}px) — rozważ mniejszy moduł"
-                        else -> "Code 128 OK • ${sanitized.length} znaków (${dpi} DPI)"
-                    }
-                )
+
+                when {
+                    clean128.isEmpty() -> BarcodeValidationResult(
+                        sanitizedValue = "",
+                        isValid = false,
+                        statusMessage = "Brak obsługiwanych znaków ASCII dla Code 128"
+                    )
+                    hasZplDelimiters || hasNonAscii -> BarcodeValidationResult(
+                        sanitizedValue = clean128,
+                        isValid = false,
+                        isDensityWarning = dense,
+                        statusMessage = if (hasZplDelimiters) {
+                            "Code 128 nie może zawierać znaków sterujących ZPL (^ lub ~)"
+                        } else {
+                            "Code 128 wymaga znaków ASCII — wykryto znaki spoza standardu"
+                        },
+                        suggestedFixValue = clean128
+                    )
+                    clean128.length > 48 -> BarcodeValidationResult(
+                        sanitizedValue = clean128,
+                        isValid = false,
+                        isDensityWarning = true,
+                        statusMessage = "Za długi tekst dla Code 128 (${clean128.length} zn.) — użyj QR lub Data Matrix"
+                    )
+                    dense -> BarcodeValidationResult(
+                        sanitizedValue = clean128,
+                        isValid = true,
+                        isDensityWarning = true,
+                        statusMessage = "Uwaga: gęsty kod (${estWidth}px > ${usableDots}px) — zmniejsz moduł lub użyj QR/DM"
+                    )
+                    else -> BarcodeValidationResult(
+                        sanitizedValue = clean128,
+                        isValid = true,
+                        statusMessage = "Code 128 OK • ${clean128.length} znaków (${dpi} DPI)"
+                    )
+                }
             }
             BarcodeSymbology.QR_CODE,
             BarcodeSymbology.DATA_MATRIX,
             BarcodeSymbology.PDF417 -> {
+                val hasZplDelimiters = rawTrimmed.contains('^') || rawTrimmed.contains('~')
+                val clean2D = rawTrimmed.replace("^", "").replace("~", "")
                 val maxRec = when (symbology) {
                     BarcodeSymbology.DATA_MATRIX -> 120
                     BarcodeSymbology.PDF417 -> 260
                     else -> 320
                 }
-                val tooLong = sanitized.length > maxRec
-                BarcodeValidationResult(
-                    sanitizedValue = sanitized,
-                    isValid = sanitized.isNotBlank(),
-                    isDensityWarning = tooLong,
-                    statusMessage = when {
-                        sanitized.isBlank() -> "Wpisz treść kodu 2D"
-                        tooLong -> "Dużo znaków (${sanitized.length}) — zwiększ rozmiar kodu 2D"
-                        else -> "${symbology.title} OK • ${sanitized.length} znaków"
-                    }
-                )
+                val hardMax = when (symbology) {
+                    BarcodeSymbology.DATA_MATRIX -> 500
+                    BarcodeSymbology.PDF417 -> 800
+                    else -> 1200
+                }
+                when {
+                    clean2D.isEmpty() -> BarcodeValidationResult(
+                        sanitizedValue = "",
+                        isValid = false,
+                        statusMessage = "Brak poprawnych danych dla ${symbology.title}"
+                    )
+                    hasZplDelimiters -> BarcodeValidationResult(
+                        sanitizedValue = clean2D,
+                        isValid = false,
+                        statusMessage = "${symbology.title}: wykryto znaki sterujące ZPL (^ lub ~)",
+                        suggestedFixValue = clean2D
+                    )
+                    clean2D.length > hardMax -> BarcodeValidationResult(
+                        sanitizedValue = clean2D,
+                        isValid = false,
+                        isDensityWarning = true,
+                        statusMessage = "${symbology.title}: przekroczono limit czytelności (${clean2D.length}/$hardMax znaków)"
+                    )
+                    clean2D.length > maxRec -> BarcodeValidationResult(
+                        sanitizedValue = clean2D,
+                        isValid = true,
+                        isDensityWarning = true,
+                        statusMessage = "${symbology.title}: dużo znaków (${clean2D.length}) — upewnij się co do rozmiaru modułu"
+                    )
+                    else -> BarcodeValidationResult(
+                        sanitizedValue = clean2D,
+                        isValid = true,
+                        statusMessage = "${symbology.title} OK • ${clean2D.length} znaków (${dpi} DPI)"
+                    )
+                }
             }
         }
     }

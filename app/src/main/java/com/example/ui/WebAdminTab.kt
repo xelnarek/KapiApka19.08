@@ -351,74 +351,44 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     null
                                 )
                             },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Print,
-                                contentDescription = "Drukuj protokół",
-                                tint = NeonB10,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Print, "Drukuj protokół", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { showExportDialog = true },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Download,
-                                contentDescription = "Eksport danych",
-                                tint = NeonZostaje,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Download, "Eksport danych", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { showLanDialog = true },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Wifi,
-                                contentDescription = "Sieć LAN i dostęp",
-                                tint = NeonPaton,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Wifi, "Sieć LAN", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { viewModel.generateAndOpenAuditPdf(context) },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = "Audyt i Wycena PDF",
-                                tint = NeonB25,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Info, "Audyt PDF", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { isFullscreen = true },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Fullscreen,
-                                contentDescription = "Pełny ekran",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Fullscreen, "Pełny ekran", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { webViewInstance?.reload() },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Odśwież",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Filled.Refresh, "Odśwież", tint = TextSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -560,7 +530,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
         Dialog(onDismissRequest = { showLanDialog = false }) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonPaton.copy(alpha = 0.7f)),
+                border = BorderStroke(1.dp, BorderSpecular),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -579,7 +549,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(20.dp))
                             Text(
                                 "CENTRUM ŁĄCZNOŚCI WMS",
                                 color = TextPrimary,
@@ -624,7 +594,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     fontSize = 14.sp,
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = NeonPaton
+                                    color = TextPrimary
                                 )
                                 TextButton(
                                     onClick = {
@@ -645,7 +615,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(SurfaceInput, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonPaton.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .border(1.dp, BorderSpecular, RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -654,7 +624,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("SERWER HTTP (LAN)", fontSize = 9.sp, color = NeonPaton, fontWeight = FontWeight.Bold)
+                                Text("SERWER HTTP (LAN)", fontSize = 9.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                                 Box(
                                     modifier = Modifier
                                         .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
@@ -684,14 +654,15 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         clipboardManager.setText(AnnotatedString(lanHttpUrl))
                                         Toast.makeText(context, "Skopiowano adres LAN: $lanHttpUrl", Toast.LENGTH_SHORT).show()
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                                    border = BorderStroke(1.dp, BorderSpecular),
                                     modifier = Modifier.weight(1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF0D061F), modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("KOPIUJ ADRES", color = Color(0xFF0D061F), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("KOPIUJ ADRES", color = TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
 
                                 Button(
@@ -710,9 +681,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.OpenInBrowser, null, tint = Color(0xFF04101A), modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.OpenInBrowser, null, tint = Color(0xFF0A0C10), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("OTWÓRZ", color = Color(0xFF04101A), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("OTWÓRZ", color = Color(0xFF0A0C10), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -820,27 +791,28 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         clipboardManager.setText(AnnotatedString(pdfLanUrl))
                                         Toast.makeText(context, "Skopiowano link do PDF: $pdfLanUrl", Toast.LENGTH_SHORT).show()
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPaton),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                                    border = BorderStroke(1.dp, BorderSpecular),
                                     modifier = Modifier.weight(1.1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF0D061F), modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("LINK LAN", color = Color(0xFF0D061F), fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                                    Text("LINK LAN", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
 
                                 Button(
                                     onClick = { viewModel.sendAuditPdfViaEmail(context) },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                                    border = BorderStroke(1.dp, NeonZostaje),
+                                    border = BorderStroke(1.dp, BorderSpecular),
                                     modifier = Modifier.weight(1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.Email, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                                    Text("E-MAIL", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
                             }
                         }
@@ -936,15 +908,16 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 null
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                        border = BorderStroke(1.dp, BorderSpecular),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color(0xFF04101A), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("EKSPORTUJ KOPIĘ JSON (BACKUP)", color = Color(0xFF04101A), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("EKSPORTUJ KOPIĘ JSON (BACKUP)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
 
                     Button(
