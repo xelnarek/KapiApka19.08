@@ -257,28 +257,64 @@ fun WebAdminTab(viewModel: AppViewModel) {
     var showExportDialog by remember { mutableStateOf(false) }
     val currentUrl = "file:///android_asset/admin_panel.html"
 
-    LaunchedEffect(webViewInstance) {
-        combine(
-            viewModel.inboundPackages,
-            viewModel.historyPackages,
-            viewModel.auditLogs,
-            viewModel.activeUser
-        ) { inbounds, history, logs, user ->
-            listOf(inbounds.hashCode(), history.hashCode(), logs.size, user.hashCode())
-        }.collect {
-            webViewInstance?.post {
-                webViewInstance?.evaluateJavascript(
-                    "if (window.onNativeDataUpdate) { window.onNativeDataUpdate(); }",
-                    null
-                )
+    val webView = remember(context) {
+        WebView(context).apply {
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = true
+                allowContentAccess = true
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = true
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                cacheMode = WebSettings.LOAD_DEFAULT
             }
+            setBackgroundColor(android.graphics.Color.parseColor("#070B12"))
+            addJavascriptInterface(WebAppBridge(viewModel, context) { webViewInstance }, "AndroidBridge")
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    isLoading = newProgress < 100
+                }
+
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    android.util.Log.d("WebAdminJS", "${consoleMessage?.message()} [line: ${consoleMessage?.lineNumber()}]")
+                    return true
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean {
+                    val targetUrl = request?.url?.toString() ?: return false
+                    if (targetUrl.endsWith("/audyt.pdf") || targetUrl.endsWith("/audit.pdf")) {
+                        viewModel.generateAndOpenAuditPdf(context)
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    isLoading = false
+                    view?.evaluateJavascript(
+                        "if (window.onNativeDataUpdate) { window.onNativeDataUpdate(); }",
+                        null
+                    )
+                }
+            }
+            loadUrl(currentUrl)
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(webView) {
+        webViewInstance = webView
         onDispose {
-            webViewInstance?.stopLoading()
-            webViewInstance?.destroy()
             webViewInstance = null
         }
     }
@@ -438,64 +474,11 @@ fun WebAdminTab(viewModel: AppViewModel) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            allowFileAccess = true
-                            allowContentAccess = true
-                            @Suppress("DEPRECATION")
-                            allowFileAccessFromFileURLs = true
-                            @Suppress("DEPRECATION")
-                            allowUniversalAccessFromFileURLs = true
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            loadWithOverviewMode = true
-                            useWideViewPort = true
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                        }
-                        setBackgroundColor(android.graphics.Color.parseColor("#070B12"))
-
-                        addJavascriptInterface(WebAppBridge(viewModel, ctx) { webViewInstance }, "AndroidBridge")
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                isLoading = newProgress < 100
-                            }
-
-                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                android.util.Log.d("WebAdminJS", "${consoleMessage?.message()} [line: ${consoleMessage?.lineNumber()}]")
-                                return true
-                            }
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: android.webkit.WebResourceRequest?
-                            ): Boolean {
-                                val targetUrl = request?.url?.toString() ?: return false
-                                if (targetUrl.endsWith("/audyt.pdf") || targetUrl.endsWith("/audit.pdf")) {
-                                    viewModel.generateAndOpenAuditPdf(context)
-                                    return true
-                                }
-                                return false
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                isLoading = false
-                                view?.evaluateJavascript(
-                                    "if (window.onNativeDataUpdate) { window.onNativeDataUpdate(); }",
-                                    null
-                                )
-                            }
-                        }
-                        loadUrl(currentUrl)
-                        webViewInstance = this
-                    }
+                    (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                    webView
                 },
-                update = { webView ->
-                    webViewInstance = webView
+                update = { view ->
+                    webViewInstance = view
                 }
             )
 
