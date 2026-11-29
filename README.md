@@ -49,5 +49,6 @@ Kod źródłowy jest rozwijany w tym repozytorium. Sam dostęp do repozytorium n
 - [Proces wdrożenia](docs/PROCES_WDROZENIA.md)
 - [Szablon instrukcji użytkownika](docs/INSTRUKCJA_UZYTKOWNIKA_SZABLON.md)
 - [Data room i metryki dla nabywcy](docs/DATA_ROOM_I_METRYKI.md)
+- [Załącznik technologiczny — audyt APK](docs/ZAŁĄCZNIK_TECHNOLOGICZNY_AUDYT_APK.md)
 - [Miesięczna karta metryk CSV](docs/KARTA_METRYK_MIESIECZNYCH.csv)
 
