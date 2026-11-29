@@ -41,3 +41,13 @@ Dane kontaktowe i warunki handlowe należy uzupełnić przed publikacją oferty.
 ## Repozytorium
 
 Kod źródłowy jest rozwijany w tym repozytorium. Sam dostęp do repozytorium nie oznacza udzielenia licencji komercyjnej ani przeniesienia praw autorskich. Warunki wykorzystania kodu muszą zostać określone odrębną umową.
+
+## Materiały komercjalizacji
+
+- [Pakiet sprzedażowy](docs/PAKIET_SPRZEDAZOWY.md)
+- [Strategia abonamentu i wykupu](docs/STRATEGIA_ABONAMENT_I_WYKUP.md)
+- [Proces wdrożenia](docs/PROCES_WDROZENIA.md)
+- [Szablon instrukcji użytkownika](docs/INSTRUKCJA_UZYTKOWNIKA_SZABLON.md)
+- [Data room i metryki dla nabywcy](docs/DATA_ROOM_I_METRYKI.md)
+- [Miesięczna karta metryk CSV](docs/KARTA_METRYK_MIESIECZNYCH.csv)
+
