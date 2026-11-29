@@ -26,6 +26,7 @@ Nie podawać ARR jako przychodu osiągniętego, jeśli jest to jedynie prognoza.
 ## 2. Dokumenty do bezpiecznego data room
 
 ### Produkt i technologia
+- [Załącznik technologiczny na podstawie audytu APK z 20.08.2026](ZAŁĄCZNIK_TECHNOLOGICZNY_AUDYT_APK.md) — stack, architektura, komponenty własne, ograniczenia i lista działań przed wdrożeniem.
 - diagram architektury aplikacji, panelu WWW i usług backendowych,
 - instrukcja instalacji i konfiguracji,
 - instrukcja administratora i użytkownika,
