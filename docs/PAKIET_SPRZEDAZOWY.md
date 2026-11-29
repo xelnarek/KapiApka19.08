@@ -2,6 +2,10 @@
 
 Dokument roboczy. Ceny i warunki poniżej są propozycją do walidacji z klientami, a nie zatwierdzonym cennikiem.
 
+## 0. Podstawa techniczna
+
+Szczegółowy wykaz stosu technologicznego i architektury znajduje się w [załączniku technologicznym opartym na audycie APK z 20.08.2026](ZAŁĄCZNIK_TECHNOLOGICZNY_AUDYT_APK.md). Raport dotyczy konkretnego artefaktu APK i analizy statycznej; w ofercie należy rozdzielać ustalenia historyczne od funkcji potwierdzonych w aktualnej wersji operacyjnej.
+
 ## 1. Pozycjonowanie
 
 **KapiKluska — mobilny system obsługi operacji magazynowych i przesyłek.**
