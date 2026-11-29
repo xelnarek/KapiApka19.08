@@ -249,7 +249,8 @@ suspend fun analyzePackageImageWithDebug(bitmap: Bitmap, customApiKey: String = 
     var debugReport: com.example.data.OcrParsingDebugReport? = null
 
     try {
-        val inputImage = InputImage.fromBitmap(bitmap, 0)
+        val enhancedBitmap = com.example.util.OcrImageEnhancer.enhanceBitmapForOcr(bitmap)
+        val inputImage = InputImage.fromBitmap(enhancedBitmap, 0)
         val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val barcodeScanner = BarcodeScanning.getClient()
 

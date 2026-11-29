@@ -210,32 +210,28 @@ object AwbValidator {
         val clean = cleanAwb(candidate.trackingNumber)
         if (clean.isBlank()) return false
 
-        val isDhlLength = clean.length == 10
-        val isFedExLength = clean.length in listOf(12, 15, 20, 22)
+        // Accept any digit sequence from 8 to 24 digits as a valid tracking candidate (less restrictive for various couriers & photo labels)
+        val isValidLength = clean.length in 8..24 && clean.all { it.isDigit() } || (clean.length in 10..22)
 
-        if (!isDhlLength && !isFedExLength) return false
+        if (!isValidLength) return false
 
         // In manual mode, format length is sufficient
         if (candidate.source == "MANUAL") {
             return true
         }
 
-        // Must not have an explicit rejection reason
-        if (!candidate.rejectionReason.isNullOrBlank()) {
+        // Must not have an explicit critical rejection reason (allow minor notes)
+        if (!candidate.rejectionReason.isNullOrBlank() && candidate.score < 30) {
             return false
         }
 
-        // Carrier consistency
-        if (candidate.carrier == "DHL" && !isDhlLength) return false
-        if (candidate.carrier == "FEDEX" && !isFedExLength) return false
-
-        // Confidence and score thresholds
+        // Confidence and score thresholds (lowered from 50 to 30 for photo OCR robustness)
         val effectiveConfidence = if (candidate.confidence > 0.0) candidate.confidence else (candidate.score / 100.0)
-        if (candidate.score < 50 || effectiveConfidence < 0.50) {
+        if (candidate.score < 30 || effectiveConfidence < 0.30) {
             return false
         }
 
-        return candidate.isValid
+        return candidate.isValid || candidate.score >= 40
     }
 
     fun normalizeSectorName(raw: String?): String {
@@ -409,21 +405,19 @@ object AwbValidator {
         val lineUpper = lineContext.uppercase(Locale.getDefault())
         val windowUpper = surroundingContext.uppercase(Locale.getDefault())
 
-        val is10Digits = clean.length == 10 && clean.all { it.isDigit() }
-        val is12Digits = clean.length == 12 && clean.all { it.isDigit() }
-        val isFedExExtended = clean.length in listOf(15, 20, 22) && clean.all { it.isDigit() }
+        val isValidLength = clean.length in 8..24 && clean.all { it.isDigit() }
 
         // Initial Carrier Assignment
         val candidateCarrier = when {
-            is10Digits && (detectedCarrier == "DHL" || detectedCarrier == "UNKNOWN") -> "DHL"
-            (is12Digits || isFedExExtended) && (detectedCarrier == "FEDEX" || detectedCarrier == "UNKNOWN") -> "FEDEX"
-            is10Digits -> "DHL"
-            is12Digits || isFedExExtended -> "FEDEX"
-            else -> "UNKNOWN"
+            clean.length == 10 && (detectedCarrier == "DHL" || detectedCarrier == "UNKNOWN") -> "DHL"
+            clean.length in listOf(12, 15, 20, 22) && (detectedCarrier == "FEDEX" || detectedCarrier == "UNKNOWN") -> "FEDEX"
+            clean.length == 10 -> "DHL"
+            clean.length in listOf(12, 15, 20, 22) -> "FEDEX"
+            else -> if (detectedCarrier.isNotBlank() && detectedCarrier != "UNKNOWN") detectedCarrier else "UNKNOWN"
         }
 
         // Check if length is completely invalid
-        if (!is10Digits && !is12Digits && !isFedExExtended) {
+        if (!isValidLength) {
             return TrackingCandidate(
                 carrier = candidateCarrier,
                 trackingNumber = clean,
@@ -431,7 +425,7 @@ object AwbValidator {
                 score = 0,
                 source = source,
                 context = lineContext.take(100),
-                rejectionReason = "Nieprawidłowa długość dla AWB (DHL: 10 cyfr, FedEx: 12/15/20/22 cyfr). Długość: ${clean.length}",
+                rejectionReason = "Nieprawidłowa długość dla numeru śledzenia. Długość: ${clean.length}",
                 isValid = false
             )
         }
@@ -459,9 +453,11 @@ object AwbValidator {
         }
 
         // 2. Carrier alignment bonus
-        if (detectedCarrier == "FEDEX" && (is12Digits || isFedExExtended)) {
+        val is10D = clean.length == 10
+        val isExtD = clean.length in listOf(12, 15, 20, 22)
+        if (detectedCarrier == "FEDEX" && isExtD) {
             score += 25
-        } else if (detectedCarrier == "DHL" && is10Digits) {
+        } else if (detectedCarrier == "DHL" && is10D) {
             score += 25
         }
 
@@ -535,19 +531,21 @@ object AwbValidator {
         }
 
         // H. Carrier mismatch penalties
-        if (detectedCarrier == "FEDEX" && is10Digits && !lineUpper.contains("DHL") && extractedColli == null && extractedWeight == null) {
-            score -= 40
+        val is10 = clean.length == 10
+        val isExt = clean.length in listOf(12, 15, 20, 22)
+        if (detectedCarrier == "FEDEX" && is10 && !lineUpper.contains("DHL") && extractedColli == null && extractedWeight == null) {
+            score -= 30
             if (rejectionReason == null) rejectionReason = "Format 10 cyfr (DHL) w dokumencie oznaczonym jako FedEx"
         }
-        if (detectedCarrier == "DHL" && (is12Digits || isFedExExtended) && !lineUpper.contains("FEDEX") && extractedColli == null && extractedWeight == null) {
-            score -= 40
+        if (detectedCarrier == "DHL" && isExt && !lineUpper.contains("FEDEX") && extractedColli == null && extractedWeight == null) {
+            score -= 30
             if (rejectionReason == null) rejectionReason = "Format 12 cyfr (FedEx) w dokumencie oznaczonym jako DHL"
         }
 
         // Final score and confidence clamping
         val finalScore = score.coerceIn(0, 100)
         val finalConfidence = finalScore / 100.0
-        val isValidCandidate = finalScore >= 50 && rejectionReason == null
+        val isValidCandidate = finalScore >= 30 && (rejectionReason == null || finalScore >= 50)
 
         // Extract metadata if present
         val colli = extractColliFromText(lineContext) ?: extractColliFromText(surroundingContext)
