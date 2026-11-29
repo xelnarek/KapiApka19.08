@@ -1,29 +1,40 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
-private val UltraHdDarkColorScheme = darkColorScheme(
+private val PrecisionDarkColorScheme = darkColorScheme(
     primary = NeonB25,
-    onPrimary = Color.Black,
+    onPrimary = Color(0xFF04101A),
     primaryContainer = SurfaceVariantDark,
-    onPrimaryContainer = Color.White,
+    onPrimaryContainer = TextPrimary,
     secondary = NeonZostaje,
-    onSecondary = Color.Black,
+    onSecondary = Color(0xFF041710),
+    secondaryContainer = SurfaceVariantDark,
+    onSecondaryContainer = TextPrimary,
     tertiary = NeonPaton,
-    onTertiary = Color.White,
-    background = DarkBackground,          // Pure Pitch Obsidian (#030712)
-    onBackground = TextPrimary,           // Pure Crisp White (#FFFFFF)
-    surface = SurfaceDark,                // High-End Titanium Slate (#0F172A)
-    onSurface = TextPrimary,              // Pure Crisp White (#FFFFFF)
-    surfaceVariant = SurfaceVariantDark,   // (#162036)
-    onSurfaceVariant = TextSecondary,     // Crisp Light Slate Silver (#CBD5E1)
-    error = NeonError,                    // Laser Crimson (#FF1744)
+    onTertiary = Color(0xFF0D061F),
+    background = DarkBackground,
+    onBackground = TextPrimary,
+    surface = SurfaceDark,
+    onSurface = TextPrimary,
+    surfaceVariant = SurfaceVariantDark,
+    onSurfaceVariant = TextSecondary,
+    error = NeonError,
     onError = Color.White,
-    outline = BorderDark,                 // Precision Steel Border (#1E293B)
-    outlineVariant = BorderLight          // Laser Hairline (#4D38BDF8)
+    outline = BorderDark,
+    outlineVariant = BorderLight
+)
+
+val KapiShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp)
 )
 
 @Composable
@@ -32,10 +43,10 @@ fun KapiTheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    // Zero artificial font-scaling or density distortion for 100% native subpixel sharpness
     MaterialTheme(
-        colorScheme = UltraHdDarkColorScheme,
+        colorScheme = PrecisionDarkColorScheme,
         typography = Typography,
+        shapes = KapiShapes,
         content = content
     )
 }

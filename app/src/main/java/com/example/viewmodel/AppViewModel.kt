@@ -18,6 +18,7 @@ import com.example.data.WarehouseLogEntry
 import com.example.service.SpeechRecognizerHelper
 import com.example.service.TextToSpeechHelper
 import com.example.util.FileImportHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -203,6 +206,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _recentScanHistory = MutableStateFlow<List<ScanHistoryEntry>>(emptyList())
     val recentScanHistory: StateFlow<List<ScanHistoryEntry>> = _recentScanHistory.asStateFlow()
 
+    // Processing animations state flows for visual feedback
+    val isScanProcessing = MutableStateFlow(false)
+    val isReportProcessing = MutableStateFlow(false)
+    val isGeneratingAuditPdf = MutableStateFlow(false)
+    val isSendingReportEmail = MutableStateFlow(false)
+
     // Audit Logs Stream for Warehouse Verification & Background Buffer
     private val _auditLogs = MutableStateFlow<List<WarehouseLogEntry>>(emptyList())
     val auditLogs: StateFlow<List<WarehouseLogEntry>> = _auditLogs.asStateFlow()
@@ -247,6 +256,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // OCR Multi-Stage Parser Debug Report
     val lastOcrDebugReport = MutableStateFlow<com.example.data.OcrParsingDebugReport?>(null)
     val isOcrDebugDialogOpen = MutableStateFlow(false)
+
+    // Zebra ZM600 Printer & Label Studio State
+    private val zebraJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    val zebraConfig = MutableStateFlow(com.example.data.ZebraPrinterConfig())
+    val labelTemplates = MutableStateFlow(com.example.data.ZebraDefaultTemplates.builtInTemplates)
+    val printerStatus = MutableStateFlow(com.example.data.PrinterConnectionState())
+    val activePrintDraft = MutableStateFlow<com.example.data.PrintLabelDraft?>(null)
+    val showPrinterConfigDialog = MutableStateFlow(false)
 
     fun testGeminiKey() {
         viewModelScope.launch {
@@ -386,6 +406,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         // Restore any missing credentials from internal filesystem vault backup
         restoreCredentialsFromFileIfEmpty()
+
+        // Load persisted Zebra ZM600 config & custom label templates
+        loadZebraPrinterSettings()
 
         // Start embedded HTTP web server for local network PCs and laptops in background
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -737,6 +760,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // Core Scan Logic (Single AWB or multi-AWB list)
     fun processScan(rawCode: String, mode: String = "scan") {
+        viewModelScope.launch {
+            isScanProcessing.value = true
+            try {
+                // Micro-yield to present clear visual feedback (shimmer & pulse)
+                kotlinx.coroutines.delay(120L)
+                executeCoreScan(rawCode, mode)
+            } finally {
+                kotlinx.coroutines.delay(200L)
+                isScanProcessing.value = false
+            }
+        }
+    }
+
+    private fun executeCoreScan(rawCode: String, mode: String) {
         if (carrierScanFilter.value == "DHL") {
             val dhlClean = AwbValidator.cleanDhlOnly(rawCode)
             if (dhlClean == null) {
@@ -1501,8 +1538,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val existing = pkgList.find { it.awb == clean || it.id == clean }
                 if (existing != null) {
                     existing.copy(
-                        colli = colli ?: entry.colli,
-                        weight = weight ?: entry.weight,
+                        colli = colli,
+                        weight = weight,
                         status = status,
                         dest = if (finalDest != "BRAK") finalDest else existing.dest,
                         source = "MANUAL"
@@ -1511,8 +1548,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     PackageModel(
                         id = clean,
                         awb = clean,
-                        colli = colli ?: entry.colli,
-                        weight = weight ?: entry.weight,
+                        colli = colli,
+                        weight = weight,
                         scanned = 0,
                         status = status,
                         dest = finalDest,
@@ -1531,6 +1568,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _localInbound.value = updated
             }
+            addAuditLog("MANUAL_ADD", "Dodano ręcznie / Web (${toSave.size} szt.)", "AWB: ${toSave.firstOrNull()?.awb ?: ""} • Status: $status")
 
             if (status == "OCZEKIWANIE") {
                 speak("Dodano ${toSave.size} przesyłek na oczekiwanie")
@@ -1659,6 +1697,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         _localInbound.value = inList
                     }
                 }
+                addAuditLog("UPDATE", "Zmieniono ${pkg.awb} -> $effectiveStatus ($effectiveDest)", "Wykonane przez ${activeUser.value}")
                 val target = if (newDest.isNotBlank() && newDest != "BRAK") newDest else effectiveStatus
                 speak("Zaktualizowano $target")
             }
@@ -1711,6 +1750,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // System Diagnostics Engine
     fun runSystemTests() {
+        if (_testResults.value.any { it.status == "RUNNING" }) return
         viewModelScope.launch {
             val tests = mutableListOf(
                 SystemTestResult("Baza Danych Room / Firestore", "RUNNING", "Sprawdzanie połączenia..."),
@@ -1924,77 +1964,97 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendWarehouseReportViaEmail(context: Context, customRecipient: String? = null) {
-        val targetEmail = customRecipient?.trim()?.ifBlank { null }
-            ?: userEmail.value?.trim()?.ifBlank { null }
-            ?: imapUser.value.trim().ifBlank { null }
-            ?: "Xelnarek@gmail.com"
+        viewModelScope.launch {
+            isSendingReportEmail.value = true
+            isReportProcessing.value = true
+            val targetEmail = customRecipient?.trim()?.ifBlank { null }
+                ?: userEmail.value?.trim()?.ifBlank { null }
+                ?: imapUser.value.trim().ifBlank { null }
+                ?: "Xelnarek@gmail.com"
 
-        val reportText = generateReportText()
-        val date = currentDateString()
-        val subject = "DTA KapiKluska - Raport Magazynowy ($date)"
-
-        try {
-            val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
-            val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, reportText)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val reportText = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                generateReportText()
             }
-            context.startActivity(Intent.createChooser(intent, "Wyślij raport e-mail ($targetEmail)"))
-            addAuditLog("EMAIL_REPORT", "Otwarto wysyłkę raportu do $targetEmail")
-            speak("Otwieram klienta poczty z gotowym raportem")
-        } catch (e: Exception) {
+            val date = currentDateString()
+            val subject = "DTA KapiKluska - Raport Magazynowy ($date)"
+
             try {
-                val fallback = Intent(Intent.ACTION_SEND).apply {
-                    type = "message/rfc822"
+                val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
+                val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
                     putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
                     putExtra(Intent.EXTRA_SUBJECT, subject)
                     putExtra(Intent.EXTRA_TEXT, reportText)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(Intent.createChooser(fallback, "Wyślij raport e-mail"))
-                speak("Otwieram klienta poczty z raportem")
-            } catch (err: Exception) {
-                Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
-                speak("Brak aplikacji pocztowej w systemie")
+                context.startActivity(Intent.createChooser(intent, "Wyślij raport e-mail ($targetEmail)"))
+                addAuditLog("EMAIL_REPORT", "Otwarto wysyłkę raportu do $targetEmail")
+                speak("Otwieram klienta poczty z gotowym raportem")
+            } catch (e: Exception) {
+                try {
+                    val fallback = Intent(Intent.ACTION_SEND).apply {
+                        type = "message/rfc822"
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, reportText)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(Intent.createChooser(fallback, "Wyślij raport e-mail"))
+                    speak("Otwieram klienta poczty z raportem")
+                } catch (err: Exception) {
+                    Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
+                    speak("Brak aplikacji pocztowej w systemie")
+                }
+            } finally {
+                kotlinx.coroutines.delay(200L)
+                isSendingReportEmail.value = false
+                isReportProcessing.value = false
             }
         }
     }
 
     fun sendCsvExportViaEmail(context: Context, customRecipient: String? = null) {
-        val targetEmail = customRecipient?.trim()?.ifBlank { null }
-            ?: userEmail.value?.trim()?.ifBlank { null }
-            ?: imapUser.value.trim().ifBlank { null }
-            ?: "Xelnarek@gmail.com"
+        viewModelScope.launch {
+            isSendingReportEmail.value = true
+            isReportProcessing.value = true
+            val targetEmail = customRecipient?.trim()?.ifBlank { null }
+                ?: userEmail.value?.trim()?.ifBlank { null }
+                ?: imapUser.value.trim().ifBlank { null }
+                ?: "Xelnarek@gmail.com"
 
-        val csvText = generateCsvContent()
-        val date = currentDateString()
-        val subject = "DTA KapiKluska - Wykaz Paczek CSV ($date)"
-
-        try {
-            val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
-            val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, "W załączeniu przesyłam zestawienie paczek z systemu magazynowego KapiKluska WMS ($date).\n\nDane CSV:\n\n$csvText")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val csvText = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                generateCsvContent()
             }
-            context.startActivity(Intent.createChooser(intent, "Wyślij CSV na e-mail ($targetEmail)"))
-            addAuditLog("EMAIL_CSV", "Otwarto wysyłkę CSV do $targetEmail")
-            speak("Otwieram klienta poczty z wykazem CSV")
-        } catch (e: Exception) {
+            val date = currentDateString()
+            val subject = "DTA KapiKluska - Wykaz Paczek CSV ($date)"
+
             try {
-                val fallback = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/csv"
+                val mailtoUri = Uri.parse("mailto:" + Uri.encode(targetEmail))
+                val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
                     putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
                     putExtra(Intent.EXTRA_SUBJECT, subject)
-                    putExtra(Intent.EXTRA_TEXT, csvText)
+                    putExtra(Intent.EXTRA_TEXT, "W załączeniu przesyłam zestawienie paczek z systemu magazynowego KapiKluska WMS ($date).\n\nDane CSV:\n\n$csvText")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(Intent.createChooser(fallback, "Wyślij CSV na e-mail"))
-            } catch (err: Exception) {
-                Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
+                context.startActivity(Intent.createChooser(intent, "Wyślij CSV na e-mail ($targetEmail)"))
+                addAuditLog("EMAIL_CSV", "Otwarto wysyłkę CSV do $targetEmail")
+                speak("Otwieram klienta poczty z wykazem CSV")
+            } catch (e: Exception) {
+                try {
+                    val fallback = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, csvText)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(Intent.createChooser(fallback, "Wyślij CSV na e-mail"))
+                } catch (err: Exception) {
+                    Toast.makeText(context, "Brak aplikacji pocztowej w systemie", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                kotlinx.coroutines.delay(200L)
+                isSendingReportEmail.value = false
+                isReportProcessing.value = false
             }
         }
     }
@@ -2228,76 +2288,617 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateAndOpenAuditPdf(context: Context) {
-        try {
-            val pdfFile = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                pdfFile
-            )
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val chooser = Intent.createChooser(viewIntent, "Otwórz lub pobierz Audyt Techniczny PDF").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-            addAuditLog("AUDIT_PDF", "Wygenerowano raport audytu technicznego PDF")
-            speak("Wygenerowano raport audytu technicznego PDF")
-        } catch (e: Exception) {
+        viewModelScope.launch {
+            isGeneratingAuditPdf.value = true
+            isReportProcessing.value = true
             try {
-                val pdfFile = File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
+                val pdfFile = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
+                }
                 val uri = androidx.core.content.FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
                     pdfFile
                 )
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/pdf"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Audyt Techniczny & Wycena - KapiKluska WMS")
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/pdf")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(Intent.createChooser(shareIntent, "Pobierz lub zapisz Audyt PDF"))
-            } catch (ex: Exception) {
-                Toast.makeText(context, "Błąd generowania PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                val chooser = Intent.createChooser(viewIntent, "Otwórz lub pobierz Audyt Techniczny PDF").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+                addAuditLog("AUDIT_PDF", "Wygenerowano raport audytu technicznego PDF")
+                speak("Wygenerowano raport audytu technicznego PDF")
+            } catch (e: Exception) {
+                try {
+                    val pdfFile = File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        pdfFile
+                    )
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "Audyt Techniczny & Wycena - KapiKluska WMS")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Pobierz lub zapisz Audyt PDF"))
+                } catch (ex: Exception) {
+                    Toast.makeText(context, "Błąd generowania PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                kotlinx.coroutines.delay(200L)
+                isGeneratingAuditPdf.value = false
+                isReportProcessing.value = false
             }
         }
     }
 
     fun sendAuditPdfViaEmail(context: Context, customRecipient: String? = null) {
-        val targetEmail = customRecipient?.trim()?.ifBlank { null }
-            ?: userEmail.value?.trim()?.ifBlank { null }
-            ?: imapUser.value.trim().ifBlank { null }
-            ?: "Xelnarek@gmail.com"
+        viewModelScope.launch {
+            isGeneratingAuditPdf.value = true
+            isSendingReportEmail.value = true
+            isReportProcessing.value = true
+            val targetEmail = customRecipient?.trim()?.ifBlank { null }
+                ?: userEmail.value?.trim()?.ifBlank { null }
+                ?: imapUser.value.trim().ifBlank { null }
+                ?: "Xelnarek@gmail.com"
 
-        try {
-            val pdfFile = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                pdfFile
-            )
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "KapiKluska WMS - Pełen Audyt Techniczny & Wycena Rynkowa (Wrocław 2026)")
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    "Szanowni Państwo,\n\nW załączeniu przesyłam oficjalny, szczegółowy audyt techniczny i architektoniczny systemu KapiKluska WMS (Audyt_Techniczny_KapiKluska_WMS.pdf).\n\nDokument zawiera:\n1. Pełną analizę 7 segmentów operacyjnych aplikacji (Skaner live, AwbValidator, Audio TTS, Automatyzacja IMAP/SMTP, Baza hybrydowa Offline-First, Serwer HTTP port 8080, Web Control Tower).\n2. Benchmark rynkowy i zestawienie porównawcze z Comarch WMS Optima, Asseco WMS oraz DataSync / Zebra.\n3. Szczegółowy kosztorys pracochłonności (680 roboczogodzin) w oparciu o stawki Software House we Wrocławiu (180 - 260 PLN/h netto, średnia wycena: 149 600 PLN netto).\n\nPozdrawiamy,\nKapiKluska WMS Engineering Team"
+            try {
+                val pdfFile = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    pdfFile
                 )
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(targetEmail))
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "KapiKluska WMS - Pełen Audyt Techniczny & Wycena Rynkowa (Wrocław 2026)")
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "Szanowni Państwo,\n\nW załączeniu przesyłam oficjalny, szczegółowy audyt techniczny i architektoniczny systemu KapiKluska WMS (Audyt_Techniczny_KapiKluska_WMS.pdf).\n\nDokument zawiera:\n1. Pełną analizę 7 segmentów operacyjnych aplikacji (Skaner live, AwbValidator, Audio TTS, Automatyzacja IMAP/SMTP, Baza hybrydowa Offline-First, Serwer HTTP port 8080, Web Control Tower).\n2. Benchmark rynkowy i zestawienie porównawcze z Comarch WMS Optima, Asseco WMS oraz DataSync / Zebra.\n3. Szczegółowy kosztorys pracochłonności (680 roboczogodzin) w oparciu o stawki Software House we Wrocławiu (180 - 260 PLN/h netto, średnia wycena: 149 600 PLN netto).\n\nPozdrawiamy,\nKapiKluska WMS Engineering Team"
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(intent, "Wyślij audyt PDF na e-mail ($targetEmail)"))
+                addAuditLog("EMAIL_AUDIT_PDF", "Wysłano audyt techniczny PDF do $targetEmail")
+                speak("Otwieram klienta poczty z załącznikiem audytu PDF")
+            } catch (e: Exception) {
+                Toast.makeText(context, "Błąd wysyłki audytu PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                kotlinx.coroutines.delay(200L)
+                isGeneratingAuditPdf.value = false
+                isSendingReportEmail.value = false
+                isReportProcessing.value = false
             }
-            context.startActivity(Intent.createChooser(intent, "Wyślij audyt PDF na e-mail ($targetEmail)"))
-            addAuditLog("EMAIL_AUDIT_PDF", "Wysłano audyt techniczny PDF do $targetEmail")
-            speak("Otwieram klienta poczty z załącznikiem audytu PDF")
-        } catch (e: Exception) {
-            Toast.makeText(context, "Błąd wysyłki audytu PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // =========================================================================
+    // Zebra ZM600 Label Printer (TCP/IP 9100, ZPL II 100x150 mm 203 DPI)
+    // =========================================================================
+
+    private fun loadZebraPrinterSettings() {
+        runCatching {
+            val rawConfig = prefs.getString("zebra_printer_config", null)
+            if (!rawConfig.isNullOrBlank()) {
+                val decoded = zebraJson.decodeFromString<com.example.data.ZebraPrinterConfig>(rawConfig)
+                zebraConfig.value = decoded
+                printerStatus.value = if (decoded.ipAddress.isNotBlank()) {
+                    com.example.data.PrinterConnectionState(
+                        status = com.example.data.PrinterStatusKind.IDLE,
+                        message = "Gotowa: ${decoded.ipAddress}:${decoded.port}",
+                        details = "Kliknij TEST ~HS aby sprawdzić status głowicy i papieru"
+                    )
+                } else {
+                    com.example.data.PrinterConnectionState()
+                }
+            }
+            val rawTemplates = prefs.getString("zebra_custom_templates", null)
+            if (!rawTemplates.isNullOrBlank()) {
+                val customList = zebraJson.decodeFromString<List<com.example.data.LabelTemplateConfig>>(rawTemplates)
+                    .filter { !it.isBuiltIn }
+                labelTemplates.value = com.example.data.ZebraDefaultTemplates.builtInTemplates + customList
+            }
+        }
+    }
+
+    private fun persistZebraConfig(config: com.example.data.ZebraPrinterConfig) {
+        runCatching {
+            prefs.edit().putString("zebra_printer_config", zebraJson.encodeToString(config)).apply()
+        }
+    }
+
+    private fun persistCustomTemplates(allTemplates: List<com.example.data.LabelTemplateConfig>) {
+        runCatching {
+            val customOnly = allTemplates.filter { !it.isBuiltIn }
+            prefs.edit().putString("zebra_custom_templates", zebraJson.encodeToString(customOnly)).apply()
+        }
+    }
+
+    fun openPrinterConfigDialog() {
+        showPrinterConfigDialog.value = true
+    }
+
+    fun closePrinterConfigDialog() {
+        showPrinterConfigDialog.value = false
+    }
+
+    fun saveZebraConfig(newConfig: com.example.data.ZebraPrinterConfig) {
+        val updatedProfiles = newConfig.profiles.map { profile ->
+            if (profile.id == newConfig.activeProfileId) {
+                profile.copy(
+                    name = newConfig.printerName,
+                    ipAddress = newConfig.ipAddress,
+                    port = newConfig.port
+                )
+            } else {
+                profile
+            }
+        }
+        val finalConfig = newConfig.copy(profiles = updatedProfiles)
+        zebraConfig.value = finalConfig
+        persistZebraConfig(finalConfig)
+
+        printerStatus.value = if (finalConfig.ipAddress.isNotBlank()) {
+            com.example.data.PrinterConnectionState(
+                status = com.example.data.PrinterStatusKind.IDLE,
+                message = "Zapisano: ${finalConfig.ipAddress}:${finalConfig.port}",
+                details = "${finalConfig.printerName} • ${finalConfig.labelWidthMm}×${finalConfig.labelHeightMm} mm (${finalConfig.dpi} DPI)"
+            )
+        } else {
+            com.example.data.PrinterConnectionState()
+        }
+    }
+
+    fun addZebraProfile(name: String, ip: String, port: Int) {
+        val cleanName = name.trim().ifBlank { "Zebra ZM600 (${zebraConfig.value.profiles.size + 1})" }
+        val newProfile = com.example.data.ZebraPrinterProfile(
+            id = "zm_${System.currentTimeMillis()}",
+            name = cleanName,
+            ipAddress = ip.trim(),
+            port = port.coerceIn(1, 65535)
+        )
+        val updated = zebraConfig.value.copy(
+            activeProfileId = newProfile.id,
+            printerName = newProfile.name,
+            ipAddress = newProfile.ipAddress,
+            port = newProfile.port,
+            profiles = zebraConfig.value.profiles + newProfile
+        )
+        zebraConfig.value = updated
+        persistZebraConfig(updated)
+        Toast.makeText(getApplication(), "Dodano profil drukarki: $cleanName", Toast.LENGTH_SHORT).show()
+    }
+
+    fun selectZebraProfile(profile: com.example.data.ZebraPrinterProfile) {
+        val updated = zebraConfig.value.copy(
+            activeProfileId = profile.id,
+            printerName = profile.name,
+            ipAddress = profile.ipAddress,
+            port = profile.port
+        )
+        zebraConfig.value = updated
+        persistZebraConfig(updated)
+    }
+
+    fun deleteZebraProfile(profileId: String) {
+        val current = zebraConfig.value
+        val remaining = current.profiles.filter { it.id != profileId }
+        if (remaining.isEmpty()) return
+        val nextActive = if (current.activeProfileId == profileId) remaining.first() else remaining.find { it.id == current.activeProfileId } ?: remaining.first()
+        val updated = current.copy(
+            activeProfileId = nextActive.id,
+            printerName = nextActive.name,
+            ipAddress = nextActive.ipAddress,
+            port = nextActive.port,
+            profiles = remaining
+        )
+        zebraConfig.value = updated
+        persistZebraConfig(updated)
+    }
+
+    fun testZebraConnection(ip: String = zebraConfig.value.ipAddress, port: Int = zebraConfig.value.port) {
+        viewModelScope.launch {
+            printerStatus.value = com.example.data.PrinterConnectionState(
+                status = com.example.data.PrinterStatusKind.CHECKING,
+                message = "Łączenie z $ip:$port...",
+                details = "Wysyłam zapytanie diagnostyczne ~HS do Zebra ZM600"
+            )
+            val result = com.example.service.ZebraSocketService.queryHostStatus(ip, port)
+            val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            result.onSuccess { hostStatus ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = if (hostStatus.hasBlockingAlert) {
+                        com.example.data.PrinterStatusKind.ERROR
+                    } else {
+                        com.example.data.PrinterStatusKind.ONLINE
+                    },
+                    message = if (hostStatus.hasBlockingAlert) {
+                        "UWAGA DRUKARKI ($ip:$port)"
+                    } else {
+                        "POŁĄCZONO ($ip:$port)"
+                    },
+                    details = hostStatus.summaryMessage,
+                    lastCheckedAt = nowTime
+                )
+                addAuditLog("ZEBRA_TEST", "Test połączenia Zebra ($ip:$port): ${hostStatus.summaryMessage}")
+                speak(if (hostStatus.hasBlockingAlert) "Uwaga stan drukarki Zebra" else "Drukarka Zebra połączona")
+            }.onFailure { err ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ERROR,
+                    message = "BŁĄD POŁĄCZENIA ($ip:$port)",
+                    details = err.message ?: "Brak odpowiedzi z portu 9100",
+                    lastCheckedAt = nowTime
+                )
+                addAuditLog("ZEBRA_ERROR", "Błąd testu Zebra ($ip:$port): ${err.message}")
+                speak("Błąd połączenia z drukarką")
+            }
+        }
+    }
+
+    fun printTestZebraLabel(configOverride: com.example.data.ZebraPrinterConfig = zebraConfig.value) {
+        viewModelScope.launch {
+            val zpl = com.example.service.ZebraZplService.buildTestLabelZpl(configOverride)
+            printerStatus.value = com.example.data.PrinterConnectionState(
+                status = com.example.data.PrinterStatusKind.PRINTING,
+                message = "Wysyłanie etykiety testowej...",
+                details = "${configOverride.ipAddress}:${configOverride.port}"
+            )
+            val res = com.example.service.ZebraSocketService.sendZpl(
+                ip = configOverride.ipAddress,
+                port = configOverride.port,
+                zpl = zpl,
+                useUtf8Polish = configOverride.useUtf8Polish
+            )
+            val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            res.onSuccess { job ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ONLINE,
+                    message = "WYDRUK TESTOWY WYSŁANY",
+                    details = "Przesłano ${job.bytesSent} B ZPL w ${job.durationMs} ms do ${job.ip}:${job.port}",
+                    lastCheckedAt = nowTime
+                )
+                Toast.makeText(getApplication(), "✅ Wysłano etykietę testową (${job.bytesSent} B • ${job.durationMs} ms)", Toast.LENGTH_SHORT).show()
+                addAuditLog("ZEBRA_PRINT", "Wydruk testowy Zebra ZM600 (${job.ip}:${job.port}, ${job.bytesSent} B, ${job.durationMs} ms)")
+            }.onFailure { err ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ERROR,
+                    message = "BŁĄD DRUKU TESTOWEGO",
+                    details = err.message ?: "Błąd gniazda TCP 9100",
+                    lastCheckedAt = nowTime
+                )
+                Toast.makeText(getApplication(), "❌ ${err.message}", Toast.LENGTH_LONG).show()
+                addAuditLog("ZEBRA_ERROR", "Błąd wydruku testowego Zebra: ${err.message}")
+            }
+        }
+    }
+
+    private fun detectCarrierLabel(awb: String): String {
+        return when {
+            AwbValidator.isDhl(awb) -> "DHL"
+            AwbValidator.isFedEx(awb) -> "FEDEX"
+            else -> "KURIER"
+        }
+    }
+
+    fun openPrintEditorFromScan() {
+        val status = scanStatus.value
+        val awb = status.awb.trim()
+        val matchedPkg = inboundPackages.value.find { it.awb == awb } ?: historyPackages.value.find { it.awb == awb }
+        val defaultTpl = if (status.dest == "ZOSTAJE") {
+            labelTemplates.value.find { it.id == "zostaje_buffer_100x150" } ?: labelTemplates.value.first()
+        } else if (status.colliTotal > 1) {
+            labelTemplates.value.find { it.id == "multi_colli_100x150" } ?: labelTemplates.value.first()
+        } else {
+            labelTemplates.value.first()
+        }
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        activePrintDraft.value = com.example.data.PrintLabelDraft(
+            awb = awb,
+            carrier = detectCarrierLabel(awb),
+            sector = status.dest.ifBlank { matchedPkg?.dest ?: "BRAK" },
+            colliIndex = maxOf(1, status.colliScanned),
+            colliTotal = maxOf(1, status.colliTotal.takeIf { it > 0 } ?: (matchedPkg?.colli ?: 1)),
+            weightKg = matchedPkg?.weight,
+            operatorName = activeUser.value,
+            timestamp = nowTime,
+            note = defaultTpl.defaultNote,
+            locationSlot = defaultTpl.defaultLocationSlot,
+            isPriority = defaultTpl.defaultPriority,
+            isFragile = defaultTpl.defaultFragile,
+            headerText = defaultTpl.headerText,
+            copies = 1,
+            printAllMultiColliSeries = false,
+            templateId = defaultTpl.id,
+            layoutStyle = defaultTpl.layoutStyle,
+            barcodeType = defaultTpl.barcodeType,
+            showCarrierBadge = defaultTpl.showCarrierBadge,
+            showSectorBanner = defaultTpl.showSectorBanner,
+            showColliBox = defaultTpl.showColliBox,
+            showWeightBox = defaultTpl.showWeightBox,
+            showTimestamp = defaultTpl.showTimestamp,
+            useCustomRawZpl = defaultTpl.customRawZplOverride.isNotBlank(),
+            rawZplOverride = defaultTpl.customRawZplOverride,
+            isCustomBlockMode = defaultTpl.isCustomBlockMode,
+            customDesign = defaultTpl.customDesign ?: com.example.data.ZebraDefaultTemplates.defaultCustomDesign()
+        )
+    }
+
+    fun openPrintEditorForPackage(pkg: PackageModel) {
+        val defaultTpl = when {
+            pkg.status == "ZOSTAJE" && (pkg.dest == "BRAK" || pkg.dest == "ZOSTAJE") ->
+                labelTemplates.value.find { it.id == "zostaje_buffer_100x150" } ?: labelTemplates.value.first()
+            (pkg.colli ?: 1) > 1 ->
+                labelTemplates.value.find { it.id == "multi_colli_100x150" } ?: labelTemplates.value.first()
+            else -> labelTemplates.value.first()
+        }
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        activePrintDraft.value = com.example.data.PrintLabelDraft(
+            awb = pkg.awb,
+            carrier = detectCarrierLabel(pkg.awb),
+            sector = pkg.dest.ifBlank { pkg.status },
+            colliIndex = maxOf(1, pkg.scanned.takeIf { it > 0 } ?: 1),
+            colliTotal = maxOf(1, pkg.colli ?: 1),
+            weightKg = pkg.weight,
+            operatorName = activeUser.value,
+            timestamp = nowTime,
+            note = defaultTpl.defaultNote,
+            locationSlot = defaultTpl.defaultLocationSlot,
+            isPriority = defaultTpl.defaultPriority,
+            isFragile = defaultTpl.defaultFragile,
+            headerText = defaultTpl.headerText,
+            copies = 1,
+            printAllMultiColliSeries = false,
+            templateId = defaultTpl.id,
+            layoutStyle = defaultTpl.layoutStyle,
+            barcodeType = defaultTpl.barcodeType,
+            showCarrierBadge = defaultTpl.showCarrierBadge,
+            showSectorBanner = defaultTpl.showSectorBanner,
+            showColliBox = defaultTpl.showColliBox,
+            showWeightBox = defaultTpl.showWeightBox,
+            showTimestamp = defaultTpl.showTimestamp,
+            useCustomRawZpl = defaultTpl.customRawZplOverride.isNotBlank(),
+            rawZplOverride = defaultTpl.customRawZplOverride,
+            isCustomBlockMode = defaultTpl.isCustomBlockMode,
+            customDesign = defaultTpl.customDesign ?: com.example.data.ZebraDefaultTemplates.defaultCustomDesign()
+        )
+    }
+
+    fun openManualPrintEditor() {
+        val defaultTpl = labelTemplates.value.first()
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        activePrintDraft.value = com.example.data.PrintLabelDraft(
+            awb = scanStatus.value.awb,
+            carrier = if (scanStatus.value.awb.isNotBlank()) detectCarrierLabel(scanStatus.value.awb) else "DHL",
+            sector = scanStatus.value.dest.takeIf { it.isNotBlank() && it != "ERROR" } ?: "PATON",
+            colliIndex = 1,
+            colliTotal = 1,
+            weightKg = null,
+            operatorName = activeUser.value,
+            timestamp = nowTime,
+            note = defaultTpl.defaultNote,
+            locationSlot = defaultTpl.defaultLocationSlot,
+            isPriority = defaultTpl.defaultPriority,
+            isFragile = defaultTpl.defaultFragile,
+            headerText = defaultTpl.headerText,
+            copies = 1,
+            templateId = defaultTpl.id,
+            layoutStyle = defaultTpl.layoutStyle,
+            barcodeType = defaultTpl.barcodeType,
+            showCarrierBadge = defaultTpl.showCarrierBadge,
+            showSectorBanner = defaultTpl.showSectorBanner,
+            showColliBox = defaultTpl.showColliBox,
+            showWeightBox = defaultTpl.showWeightBox,
+            showTimestamp = defaultTpl.showTimestamp,
+            useCustomRawZpl = defaultTpl.customRawZplOverride.isNotBlank(),
+            rawZplOverride = defaultTpl.customRawZplOverride,
+            isCustomBlockMode = defaultTpl.isCustomBlockMode,
+            customDesign = defaultTpl.customDesign ?: com.example.data.ZebraDefaultTemplates.defaultCustomDesign()
+        )
+    }
+
+    fun closePrintEditor() {
+        activePrintDraft.value = null
+    }
+
+    fun updatePrintDraft(updated: com.example.data.PrintLabelDraft) {
+        activePrintDraft.value = updated
+    }
+
+    fun applyTemplateToDraft(template: com.example.data.LabelTemplateConfig) {
+        val current = activePrintDraft.value ?: return
+        activePrintDraft.value = current.copy(
+            templateId = template.id,
+            layoutStyle = template.layoutStyle,
+            headerText = template.headerText,
+            showCarrierBadge = template.showCarrierBadge,
+            showSectorBanner = template.showSectorBanner,
+            barcodeType = template.barcodeType,
+            showColliBox = template.showColliBox,
+            showWeightBox = template.showWeightBox,
+            showTimestamp = template.showTimestamp,
+            note = template.defaultNote.ifBlank { current.note },
+            locationSlot = template.defaultLocationSlot.ifBlank { current.locationSlot },
+            isPriority = template.defaultPriority,
+            isFragile = template.defaultFragile,
+            useCustomRawZpl = template.customRawZplOverride.isNotBlank(),
+            rawZplOverride = template.customRawZplOverride,
+            isCustomBlockMode = template.isCustomBlockMode,
+            customDesign = template.customDesign
+                ?: if (template.isCustomBlockMode) com.example.data.ZebraDefaultTemplates.defaultCustomDesign() else current.customDesign
+        )
+    }
+
+    fun saveCurrentDraftAsTemplate(templateName: String) {
+        val draft = activePrintDraft.value ?: return
+        val newId = "custom_${System.currentTimeMillis()}"
+        val newTpl = com.example.data.LabelTemplateConfig(
+            id = newId,
+            name = templateName.trim(),
+            isBuiltIn = false,
+            layoutStyle = draft.layoutStyle,
+            headerText = draft.headerText,
+            showCarrierBadge = draft.showCarrierBadge,
+            showSectorBanner = draft.showSectorBanner,
+            barcodeType = draft.barcodeType,
+            showColliBox = draft.showColliBox,
+            showWeightBox = draft.showWeightBox,
+            showTimestamp = draft.showTimestamp,
+            defaultNote = draft.note,
+            defaultLocationSlot = draft.locationSlot,
+            defaultPriority = draft.isPriority,
+            defaultFragile = draft.isFragile,
+            customRawZplOverride = if (draft.useCustomRawZpl) draft.rawZplOverride else "",
+            isCustomBlockMode = draft.isCustomBlockMode,
+            customDesign = if (draft.isCustomBlockMode) draft.customDesign else null
+        )
+        val updatedList = labelTemplates.value + newTpl
+        labelTemplates.value = updatedList
+        persistCustomTemplates(updatedList)
+        activePrintDraft.value = draft.copy(templateId = newId)
+        Toast.makeText(getApplication(), "💾 Zapisano szablon etykiety: ${newTpl.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    fun deleteLabelTemplate(templateId: String) {
+        val updatedList = labelTemplates.value.filter { it.isBuiltIn || it.id != templateId }
+        labelTemplates.value = updatedList
+        persistCustomTemplates(updatedList)
+        val draft = activePrintDraft.value
+        if (draft != null && draft.templateId == templateId) {
+            activePrintDraft.value = draft.copy(templateId = updatedList.first().id)
+        }
+    }
+
+    fun printCurrentLabelDraft() {
+        val draft = activePrintDraft.value ?: return
+        val cfg = zebraConfig.value
+        viewModelScope.launch {
+            val zpl = com.example.service.ZebraZplService.buildBatchZpl(draft, cfg)
+            printerStatus.value = com.example.data.PrinterConnectionState(
+                status = com.example.data.PrinterStatusKind.PRINTING,
+                message = "Drukowanie ${draft.awb.ifBlank { "etykiety" }}...",
+                details = "${cfg.ipAddress}:${cfg.port}"
+            )
+            val result = com.example.service.ZebraSocketService.sendZpl(
+                ip = cfg.ipAddress,
+                port = cfg.port,
+                zpl = zpl,
+                useUtf8Polish = cfg.useUtf8Polish
+            )
+            val nowTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            result.onSuccess { job ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ONLINE,
+                    message = "WYDRUKOWANO NA ZEBRA",
+                    details = "AWB ${draft.awb.ifBlank { "RĘCZNA" }} • ${draft.sector} (${job.bytesSent} B • ${job.durationMs} ms)",
+                    lastCheckedAt = nowTime
+                )
+                addAuditLog(
+                    "ZEBRA_PRINT",
+                    "Wydrukowano etykietę ${cfg.labelWidthMm}×${cfg.labelHeightMm} mm (${draft.sector})",
+                    "AWB: ${draft.awb} • Kopie: ${draft.copies} • Seria: ${draft.printAllMultiColliSeries} • ${job.bytesSent} B w ${job.durationMs} ms"
+                )
+                Toast.makeText(getApplication(), "🖨️ Wysłano etykietę na Zebra ZM600 (${job.durationMs} ms)", Toast.LENGTH_SHORT).show()
+                speak("Wydrukowano etykietę")
+            }.onFailure { err ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ERROR,
+                    message = "BŁĄD DRUKARKI ZEBRA",
+                    details = err.message ?: "Sprawdź IP oraz czy drukarka jest w sieci Wi-Fi/LAN",
+                    lastCheckedAt = nowTime
+                )
+                addAuditLog("ZEBRA_ERROR", "Błąd wydruku etykiety ${draft.awb}: ${err.message}")
+                Toast.makeText(getApplication(), "❌ ${err.message}", Toast.LENGTH_LONG).show()
+                speak("Błąd wydruku na drukarce Zebra")
+            }
+        }
+    }
+
+    fun printFilteredPackagesBatch(packages: List<PackageModel>, expandMultiColli: Boolean) {
+        if (packages.isEmpty()) return
+        val cfg = zebraConfig.value
+        if (cfg.ipAddress.isBlank()) {
+            openPrinterConfigDialog()
+            Toast.makeText(getApplication(), "Skonfiguruj adres IP drukarki Zebra ZM600", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        val baseTpl = labelTemplates.value.first()
+        val drafts = packages.map { pkg ->
+            val totalColli = maxOf(1, pkg.colli ?: 1)
+            com.example.data.PrintLabelDraft(
+                awb = pkg.awb,
+                carrier = detectCarrierLabel(pkg.awb),
+                sector = pkg.dest.ifBlank { pkg.status },
+                colliIndex = maxOf(1, pkg.scanned.takeIf { it > 0 } ?: 1),
+                colliTotal = totalColli,
+                weightKg = pkg.weight,
+                operatorName = activeUser.value,
+                timestamp = nowTime,
+                note = baseTpl.defaultNote,
+                locationSlot = baseTpl.defaultLocationSlot,
+                headerText = baseTpl.headerText,
+                copies = 1,
+                printAllMultiColliSeries = expandMultiColli && totalColli > 1,
+                templateId = baseTpl.id,
+                layoutStyle = baseTpl.layoutStyle,
+                barcodeType = baseTpl.barcodeType,
+                showCarrierBadge = baseTpl.showCarrierBadge,
+                showSectorBanner = baseTpl.showSectorBanner,
+                showColliBox = baseTpl.showColliBox,
+                showWeightBox = baseTpl.showWeightBox,
+                showTimestamp = baseTpl.showTimestamp
+            )
+        }
+
+        viewModelScope.launch {
+            val zplBatch = com.example.service.ZebraZplService.buildMultiPackageBatchZpl(drafts, cfg)
+            printerStatus.value = com.example.data.PrinterConnectionState(
+                status = com.example.data.PrinterStatusKind.PRINTING,
+                message = "Drukowanie serii (${packages.size} paczek)...",
+                details = "${cfg.ipAddress}:${cfg.port}"
+            )
+            val result = com.example.service.ZebraSocketService.sendZpl(
+                ip = cfg.ipAddress,
+                port = cfg.port,
+                zpl = zplBatch,
+                useUtf8Polish = cfg.useUtf8Polish
+            )
+            val checkedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            result.onSuccess { job ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ONLINE,
+                    message = "WYDRUKOWANO SERIĘ (${packages.size} PACZEK)",
+                    details = "Przesłano ${job.bytesSent} B ZPL w ${job.durationMs} ms do ${job.ip}:${job.port}",
+                    lastCheckedAt = checkedAt
+                )
+                addAuditLog(
+                    "ZEBRA_PRINT",
+                    "Wydruk seryjny ${packages.size} etykiet (${cfg.labelWidthMm}×${cfg.labelHeightMm} mm)",
+                    "Rozwinięcie Colli: $expandMultiColli • Rozmiar: ${job.bytesSent} B • Czas: ${job.durationMs} ms"
+                )
+                Toast.makeText(getApplication(), "🖨️ Wysłano serię ${packages.size} etykiet na Zebra", Toast.LENGTH_SHORT).show()
+                speak("Wysłano serię etykiet")
+            }.onFailure { err ->
+                printerStatus.value = com.example.data.PrinterConnectionState(
+                    status = com.example.data.PrinterStatusKind.ERROR,
+                    message = "BŁĄD DRUKU SERYJNEGO",
+                    details = err.message ?: "Sprawdź połączenie z Zebra ZM600",
+                    lastCheckedAt = checkedAt
+                )
+                addAuditLog("ZEBRA_ERROR", "Błąd druku seryjnego (${packages.size}): ${err.message}")
+                Toast.makeText(getApplication(), "❌ ${err.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 

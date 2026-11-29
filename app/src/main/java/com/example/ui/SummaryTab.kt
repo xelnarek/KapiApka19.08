@@ -1,48 +1,72 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.Visibility
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.ui.components.ProcessingHUDIndicator
+import com.example.ui.components.ShiftSectorDonutChart
+import com.example.ui.components.pulseGlowBorder
+import com.example.ui.components.pulseLoading
+import com.example.ui.components.shimmerLoading
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import java.util.Locale
@@ -52,6 +76,9 @@ fun SummaryTab(viewModel: AppViewModel) {
     val inboundPackages by viewModel.inboundPackages.collectAsState()
     val historyPackages by viewModel.historyPackages.collectAsState()
     val testResults by viewModel.testResults.collectAsState()
+    val isGeneratingAuditPdf by viewModel.isGeneratingAuditPdf.collectAsState()
+    val isSendingReportEmail by viewModel.isSendingReportEmail.collectAsState()
+    val isReportProcessing by viewModel.isReportProcessing.collectAsState()
 
     val activeUser by viewModel.activeUser.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
@@ -96,37 +123,37 @@ fun SummaryTab(viewModel: AppViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .padding(16.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            // Futuristic Hero Banner
+            // Command Center Hero Banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(130.dp)
+                    .height(136.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    .shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = NeonB25, spotColor = NeonB10)
+                    .border(1.dp, NeonB25.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             ) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.img_wms_hero_banner_1790634552699),
+                Image(
+                    painter = painterResource(id = R.drawable.img_wms_hero_banner_1790634552699),
                     contentDescription = "WMS Command Center",
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Transparent,
-                                    DarkBackground.copy(alpha = 0.85f)
+                                    DarkBackground.copy(alpha = 0.15f),
+                                    DarkBackground.copy(alpha = 0.65f),
+                                    DarkBackground.copy(alpha = 0.94f)
                                 )
                             )
                         )
-                        .padding(12.dp),
+                        .padding(14.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {
                     Row(
@@ -137,48 +164,56 @@ fun SummaryTab(viewModel: AppViewModel) {
                         Column {
                             Text(
                                 "KAPITAN KLUSKA WMS",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
                             )
                             Text(
                                 "Centrala Danych & Analityka Magazynowa",
-                                color = NeonB10,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                color = NeonB25,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                                .border(1.dp, NeonZostaje, RoundedCornerShape(6.dp))
+                                .background(NeonZostaje.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                                .border(1.dp, NeonZostaje.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Text("ENGINE V10", color = NeonZostaje, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            Text(
+                                "ENGINE V10",
+                                color = NeonZostaje,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 "Analityka i Diagnostyka Engine",
                 color = TextPrimary,
+                fontFamily = SpaceGroteskFontFamily,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Black,
-                modifier = Modifier.fillMaxWidth(),
-                letterSpacing = 1.sp
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // PANEL OPCJI I USTAWIŃ (OSTATNIA ZAKŁADKA - MOŻLIWOŚĆ POKAZANIA/SCHOWANIA)
+            // PANEL OPCJI I USTAWIEŃ
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(16.dp))
-                    .border(1.5.dp, if (showOptionsPanel) NeonB10 else BorderDark, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, if (showOptionsPanel) NeonB25.copy(alpha = 0.7f) else BorderDark, RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
                 Column {
@@ -193,28 +228,31 @@ fun SummaryTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Settings, "Opcje", tint = NeonB10, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Settings, "Opcje", tint = NeonB25, modifier = Modifier.size(20.dp))
                             Text(
-                                "PANEL OPCJI I USTAWIŃ",
+                                "PANEL OPCJI I USTAWIEŃ",
                                 color = TextPrimary,
-                                fontWeight = FontWeight.Black,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                letterSpacing = 1.sp
+                                letterSpacing = 0.4.sp
                             )
                         }
 
                         Button(
                             onClick = { showOptionsPanel = !showOptionsPanel },
-                            colors = ButtonDefaults.buttonColors(containerColor = if (showOptionsPanel) NeonB10 else DarkBackground),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (showOptionsPanel) NeonB25 else SurfaceInput
+                            ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.height(40.dp)
                         ) {
                             Text(
-                                if (showOptionsPanel) "▲ UKRYJ OPCJE" else "▼ POKAŻ OPCJE",
-                                color = if (showOptionsPanel) DarkBackground else NeonB10,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black
+                                if (showOptionsPanel) "UKRYJ OPCJE" else "POKAŻ OPCJE",
+                                color = if (showOptionsPanel) Color(0xFF04101A) else NeonB25,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -228,17 +266,16 @@ fun SummaryTab(viewModel: AppViewModel) {
                         ) {
                             HorizontalDivider(color = BorderDark, thickness = 1.dp)
 
-                            // Security Role Status Banner
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        if (isAdmin) NeonZostaje.copy(alpha = 0.15f) else NeonError.copy(alpha = 0.15f),
+                                        if (isAdmin) NeonZostaje.copy(alpha = 0.14f) else NeonError.copy(alpha = 0.14f),
                                         RoundedCornerShape(10.dp)
                                     )
                                     .border(
                                         1.dp,
-                                        if (isAdmin) NeonZostaje else NeonError,
+                                        if (isAdmin) NeonZostaje.copy(alpha = 0.6f) else NeonError.copy(alpha = 0.6f),
                                         RoundedCornerShape(10.dp)
                                     )
                                     .padding(10.dp),
@@ -247,7 +284,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
                                         if (isAdmin) Icons.Filled.Security else Icons.Filled.Lock,
@@ -257,15 +295,15 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     )
                                     Column {
                                         Text(
-                                            if (isAdmin) "UPRAWNIENIA ADMINISTRATORA (PIOTR)" else "TRYB OPERATORA (OPCJE ZABLOKOWANE)",
+                                            if (isAdmin) "UPRAWNIENIA ADMINA (PIOTR)" else "TRYB OPERATORA (ZABLOKOWANE)",
                                             color = if (isAdmin) NeonZostaje else NeonError,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Black
+                                            fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            if (isAdmin) "Pełny dostęp do kluczy API, bazy i kodu" else "Zapis i edycja kluczy API wymagają PIN-u Admina",
+                                            if (isAdmin) "Pełny dostęp do kluczy API, bazy i kodu" else "Edycja kluczy API wymaga PIN-u Admina",
                                             color = TextSecondary,
-                                            fontSize = 9.sp
+                                            fontSize = 9.5.sp
                                         )
                                     }
                                 }
@@ -275,15 +313,14 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         onClick = { showAdminPinDialog = true },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(44.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        modifier = Modifier.height(40.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
-                                        Text("PIN ADMINA", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
+                                        Text("PIN ADMINA", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                     }
                                 }
                             }
 
-                            // 1. Profil Operatora & Tryb Chmury & Konto Google
                             val imapPassVal by viewModel.imapPassword.collectAsState()
                             val imapHostVal by viewModel.imapHost.collectAsState()
                             val imapPortVal by viewModel.imapPort.collectAsState()
@@ -309,13 +346,13 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 }
                             }
 
-                            Text("PROFIL OPERATORA I KONTO GOOGLE", color = NeonB25, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Text("PROFIL OPERATORA I KONTO GOOGLE", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(DarkBackground, RoundedCornerShape(10.dp))
-                                    .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                                    .padding(10.dp),
+                                    .background(SurfaceInput, RoundedCornerShape(12.dp))
+                                    .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
@@ -326,15 +363,15 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     OutlinedTextField(
                                         value = activeUser,
                                         onValueChange = { viewModel.setActiveUser(it) },
-                                        label = { Text("ID Operatora / Magazyniera", color = NeonB25, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                        label = { Text("ID Operatora / Magazyniera", color = NeonB25, fontSize = 11.sp) },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f).height(58.dp),
-                                        textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black),
+                                        textStyle = LocalTextStyle.current.copy(color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
                                             focusedBorderColor = NeonB25,
-                                            unfocusedBorderColor = NeonB25.copy(alpha = 0.5f),
+                                            unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
                                             unfocusedContainerColor = SurfaceDark
                                         )
@@ -343,21 +380,21 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     Button(
                                         onClick = { viewModel.toggleCloudOnlineMode() },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (isCloudOnline) NeonZostaje.copy(alpha = 0.2f) else NeonError.copy(alpha = 0.2f)
+                                            containerColor = if (isCloudOnline) NeonZostaje.copy(alpha = 0.16f) else NeonError.copy(alpha = 0.16f)
                                         ),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .height(48.dp)
-                                            .border(1.dp, if (isCloudOnline) NeonZostaje else NeonError, RoundedCornerShape(8.dp))
+                                            .border(1.dp, if (isCloudOnline) NeonZostaje.copy(alpha = 0.65f) else NeonError.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
                                                 if (isCloudOnline) "CHMURA: ONLINE" else "CHMURA: OFFLINE",
                                                 fontSize = 9.sp,
-                                                fontWeight = FontWeight.Black,
+                                                fontWeight = FontWeight.Bold,
                                                 color = if (isCloudOnline) NeonZostaje else NeonError
                                             )
-                                            Text("Aktywnych: $activeUsersCount", fontSize = 8.sp, color = TextSecondary)
+                                            Text("Aktywnych: $activeUsersCount", fontSize = 8.5.sp, color = TextSecondary)
                                         }
                                     }
                                 }
@@ -374,8 +411,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
                                             focusedBorderColor = NeonB10,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
@@ -398,32 +435,33 @@ fun SummaryTab(viewModel: AppViewModel) {
                                             }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("ZAPISZ", fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                        Text("ZAPISZ", color = Color(0xFF04101A), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
                                 Button(
                                     onClick = { viewModel.logout() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
-                                    border = BorderStroke(1.dp, NeonError),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth().height(38.dp)
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(40.dp)
                                 ) {
-                                    Text("🔄 ZMIEŃ KONTO GOOGLE / PRZEŁĄCZ UŻYTKOWNIKA", color = Color.White, fontWeight = FontWeight.Black, fontSize = 10.sp)
+                                    Icon(Icons.Filled.Sync, contentDescription = null, tint = NeonError, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("ZMIEŃ KONTO GOOGLE / PRZEŁĄCZ UŻYTKOWNIKA", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                 }
                             }
 
-                            // 2. Konfiguracja Skrzynki E-mail (IMAP & Gmail)
-                            Text("KONFIGURACJA POCZTY E-MAIL (IMAP / GMAIL / RAPORTY)", color = NeonWc, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Text("KONFIGURACJA POCZTY E-MAIL (IMAP / GMAIL / RAPORTY)", color = NeonWc, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(DarkBackground, RoundedCornerShape(10.dp))
-                                    .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                                    .padding(10.dp),
+                                    .background(SurfaceInput, RoundedCornerShape(12.dp))
+                                    .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedTextField(
@@ -434,13 +472,18 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     visualTransformation = if (showImapPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
                                         IconButton(onClick = { showImapPassword = !showImapPassword }) {
-                                            Text(if (showImapPassword) "👁️" else "🔒", fontSize = 14.sp)
+                                            Icon(
+                                                imageVector = if (showImapPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                contentDescription = "Pokaż hasło",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary,
                                         focusedBorderColor = NeonWc,
                                         unfocusedBorderColor = BorderDark,
                                         focusedContainerColor = SurfaceDark,
@@ -455,12 +498,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     OutlinedTextField(
                                         value = imapHostState,
                                         onValueChange = { imapHostState = it },
-                                        label = { Text("Serwer IMAP", color = TextSecondary, fontSize = 10.sp) },
+                                        label = { Text("Serwer IMAP", color = TextSecondary, fontSize = 10.5.sp) },
                                         singleLine = true,
                                         modifier = Modifier.weight(2f),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
                                             focusedBorderColor = NeonB10,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
@@ -471,12 +514,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     OutlinedTextField(
                                         value = imapPortState,
                                         onValueChange = { imapPortState = it },
-                                        label = { Text("Port", color = TextSecondary, fontSize = 10.sp) },
+                                        label = { Text("Port", color = TextSecondary, fontSize = 10.5.sp) },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
                                             focusedBorderColor = NeonB10,
                                             unfocusedBorderColor = BorderDark,
                                             focusedContainerColor = SurfaceDark,
@@ -502,15 +545,17 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         },
                                         enabled = !isTestingImap,
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonWc),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f).height(48.dp)
                                     ) {
                                         if (isTestingImap) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF070B12), strokeWidth = 2.dp)
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("ŁĄCZENIE...", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                            Text("ŁĄCZENIE...", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF070B12))
                                         } else {
-                                            Text("⚡ TESTUJ POCZTĘ", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color(0xFF070B12), modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("TESTUJ POCZTĘ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF070B12))
                                         }
                                     }
 
@@ -525,10 +570,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                                             )
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f).height(48.dp)
                                     ) {
-                                        Text("💾 ZAPISZ POCZTĘ", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                        Icon(Icons.Filled.Save, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("ZAPISZ POCZTĘ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF041710))
                                     }
                                 }
 
@@ -537,20 +584,22 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         text = imapTestResult!!,
                                         color = if (imapTestResult!!.contains("🟢")) NeonZostaje else NeonError,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
 
-                            // 3. Klucze API (Gemini & OpenAI) - Dostępne tylko dla Admina (Piotr)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("KONFIGURACJA AI & SENSORÓW OCR/TTS", color = NeonB10, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                Text("KONFIGURACJA AI & SENSORÓW OCR/TTS", color = NeonB10, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                 if (!isAdmin) {
-                                    Text("🔒 ZABLOKOWANE DLA OPERATORA", color = NeonError, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Icon(Icons.Filled.Lock, contentDescription = null, tint = NeonError, modifier = Modifier.size(11.dp))
+                                        Text("ZABLOKOWANE", color = NeonError, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
 
@@ -562,8 +611,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 enabled = isAdmin,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
                                     disabledTextColor = TextSecondary,
                                     focusedBorderColor = NeonB25,
                                     unfocusedBorderColor = BorderDark,
@@ -576,15 +625,17 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     onClick = { viewModel.testGeminiKey() },
                                     enabled = !isTestingGeminiKey,
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     if (isTestingGeminiKey) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF04101A), strokeWidth = 2.dp)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("TESTOWANIE POŁĄCZENIA...", fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                        Text("TESTOWANIE POŁĄCZENIA...", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04101A))
                                     } else {
-                                        Text("⚡ TESTUJ KLUCZ GEMINI API", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.White)
+                                        Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color(0xFF04101A), modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("TESTUJ KLUCZ GEMINI API", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04101A))
                                     }
                                 }
 
@@ -593,7 +644,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         text = geminiTestResult!!,
                                         color = if (geminiTestResult!!.contains("🟢")) NeonZostaje else NeonError,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
                                     )
                                 }
@@ -612,8 +663,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     enabled = isAdmin,
                                     modifier = Modifier.weight(1f),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary,
                                         disabledTextColor = TextSecondary,
                                         focusedBorderColor = NeonB10,
                                         unfocusedBorderColor = BorderDark,
@@ -624,9 +675,9 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.speak("Test mowy silnika KapiKluska") },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("TEST", fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                    Text("TEST", color = Color(0xFF04101A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -634,15 +685,16 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.saveSettings() },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("💾 ZAPISZ KLUCZE API I USTAWIENIA W APCE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                    Icon(Icons.Filled.Save, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("ZAPISZ KLUCZE API I USTAWIENIA W APCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF041710))
                                 }
                             }
 
-                            // 4. Tryby Głosu, Dźwięki i Sygnały Akustyczne (Beep)
-                            Text("DŹWIĘKI, SYGNAŁY BEEP I POWIADOMIENIA GŁOSOWE", color = NeonPaton, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Text("DŹWIĘKI, SYGNAŁY BEEP I POWIADOMIENIA GŁOSOWE", color = NeonPaton, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -651,140 +703,159 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.toggleAudio() },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (audioEnabled) NeonZostaje.copy(alpha = 0.2f) else DarkBackground
+                                        containerColor = if (audioEnabled) NeonZostaje.copy(alpha = 0.16f) else SurfaceInput
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(46.dp)
-                                        .border(1.dp, if (audioEnabled) NeonZostaje else BorderDark, RoundedCornerShape(8.dp)),
-                                    shape = RoundedCornerShape(8.dp)
+                                        .border(1.dp, if (audioEnabled) NeonZostaje else BorderDark, RoundedCornerShape(10.dp)),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text(if (audioEnabled) "🔊 DŹWIĘK: WŁ" else "🔇 DŹWIĘK: WYŁ", fontSize = 11.sp, color = if (audioEnabled) NeonZostaje else TextSecondary, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                        contentDescription = null,
+                                        tint = if (audioEnabled) NeonZostaje else TextSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        if (audioEnabled) "WŁ" else "WYŁ",
+                                        fontSize = 11.sp,
+                                        color = if (audioEnabled) NeonZostaje else TextSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
 
                                 Button(
                                     onClick = { viewModel.toggleVoiceMode() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(1.1f)
                                         .height(46.dp)
-                                        .border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
-                                    shape = RoundedCornerShape(8.dp)
+                                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("Głos: ${if (voiceMode == "long") "PEŁNY" else "KRÓTKI"}", fontSize = 11.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("Głos: ${if (voiceMode == "long") "PEŁNY" else "KRÓTKI"}", fontSize = 10.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                                 }
 
                                 Button(
                                     onClick = {
                                         viewModel.ttsMode.value = when (ttsMode) {
-                                             "AUTO" -> "ONLINE"
-                                             "ONLINE" -> "OFFLINE"
-                                             else -> "AUTO"
+                                            "AUTO" -> "ONLINE"
+                                            "ONLINE" -> "OFFLINE"
+                                            else -> "AUTO"
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(46.dp)
-                                        .border(1.dp, BorderDark, RoundedCornerShape(8.dp)),
-                                    shape = RoundedCornerShape(8.dp)
+                                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("TTS: $ttsMode", fontSize = 11.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("TTS: $ttsMode", fontSize = 10.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
 
-                            // Sound Testing Quick Buttons
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Button(
                                     onClick = { viewModel.testBeepSuccess() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje.copy(alpha = 0.15f)),
-                                    border = BorderStroke(1.dp, NeonZostaje),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("🔔 BEEP: OK", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonZostaje)
+                                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("OK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonZostaje)
                                 }
 
                                 Button(
                                     onClick = { viewModel.testBeepDuplicate() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = StatusWarning.copy(alpha = 0.15f)),
-                                    border = BorderStroke(1.dp, StatusWarning),
+                                    colors = ButtonDefaults.buttonColors(containerColor = StatusWarning.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("⚠️ DUPLIKAT", fontSize = 10.sp, fontWeight = FontWeight.Black, color = StatusWarning)
+                                    Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("DUPLIKAT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StatusWarning)
                                 }
 
                                 Button(
                                     onClick = { viewModel.testBeepError() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
-                                    border = BorderStroke(1.dp, NeonError),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(42.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
-                                    Text("❌ BŁĄD", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonError)
+                                    Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = NeonError, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("BŁĄD", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonError)
                                 }
                             }
 
-                            // Tryb skanowania przesyłek wielopaczkowych (Multi-Colli)
                             Button(
                                 onClick = { viewModel.toggleMultiColliMode() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (multiColliStepByStep) NeonB25.copy(alpha = 0.2f) else DarkBackground
+                                    containerColor = if (multiColliStepByStep) NeonB25.copy(alpha = 0.18f) else SurfaceInput
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(40.dp)
-                                    .border(1.dp, if (multiColliStepByStep) NeonB25 else BorderDark, RoundedCornerShape(8.dp)),
-                                shape = RoundedCornerShape(8.dp)
+                                    .height(42.dp)
+                                    .border(1.dp, if (multiColliStepByStep) NeonB25 else BorderDark, RoundedCornerShape(10.dp)),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = if (multiColliStepByStep) Icons.Filled.Inventory2 else Icons.Filled.Bolt,
+                                        contentDescription = null,
+                                        tint = if (multiColliStepByStep) NeonB25 else TextSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Text(
                                         text = if (multiColliStepByStep)
-                                            "📦 WIELOPACZKI: KROK PO KROKU (1/N + CAŁOŚĆ OK)"
+                                            "WIELOPACZKI: KROK PO KROKU (1/N + CAŁOŚĆ OK)"
                                         else
-                                            "⚡ WIELOPACZKI: 1 SKAN = OD RAZU CAŁOŚĆ",
-                                        fontSize = 11.sp,
+                                            "WIELOPACZKI: 1 SKAN = OD RAZU CAŁOŚĆ",
+                                        fontSize = 10.5.sp,
                                         color = if (multiColliStepByStep) NeonB25 else TextSecondary,
-                                        fontWeight = FontWeight.Black
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            // 4. Konserwacja Bazy & Czyszczenie Pamięci Podręcznej (Wipe Cache)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("KONSERWACJA DANYCH I PAMIĘCI PODRĘCZNEJ", color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Text("KONSERWACJA DANYCH I PAMIĘCI PODRĘCZNEJ", color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
 
                             Button(
-                                onClick = {
-                                    viewModel.wipeAllSessionAndCache()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
+                                onClick = { viewModel.wipeAllSessionAndCache() },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(42.dp)
-                                    .border(1.dp, NeonError, RoundedCornerShape(8.dp)),
-                                shape = RoundedCornerShape(8.dp)
+                                    .height(44.dp)
+                                    .border(1.dp, NeonError.copy(alpha = 0.65f), RoundedCornerShape(10.dp)),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(Icons.Filled.Delete, null, tint = NeonError, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("🗑️ WYCZYŚĆ BAZĘ I BUFOR PRZESYŁEK", fontSize = 11.sp, fontWeight = FontWeight.Black, color = NeonError)
+                                Text("WYCZYŚĆ BAZĘ I BUFOR PRZESYŁEK", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NeonError)
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // KPI Grid
             Row(
@@ -831,17 +902,43 @@ fun SummaryTab(viewModel: AppViewModel) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Diagnostics Panel (Netlify Diagnostic Engine)
+            // Diagnostics Panel
+            val isDiagRunning = remember(testResults) { testResults.any { it.status == "RUNNING" } }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(16.dp))
-                    .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
-                    .padding(18.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark)
+                    .then(
+                        if (isDiagRunning) {
+                            Modifier.pulseGlowBorder(
+                                isPulsing = true,
+                                glowColor = NeonB25,
+                                minWidth = 1.dp,
+                                maxWidth = 2.4.dp,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        } else {
+                            Modifier.border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                        }
+                    )
+                    .shimmerLoading(isLoading = isDiagRunning)
+                    .padding(16.dp)
             ) {
                 Column {
+                    AnimatedVisibility(visible = isDiagRunning) {
+                        Column {
+                            ProcessingHUDIndicator(
+                                text = "DIAGNOSTYKA MODUŁÓW W TOKU...",
+                                detail = "Weryfikacja Room, Firestore, TTS, OCR i parsera",
+                                accentColor = NeonB25
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -849,9 +946,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         Text(
                             "DIAGNOSTYKA KAPIKLUSKA ENGINE",
                             color = NeonB25,
-                            fontWeight = FontWeight.Black,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            letterSpacing = 1.sp
+                            letterSpacing = 0.5.sp
                         )
 
                         Row(
@@ -860,26 +958,38 @@ fun SummaryTab(viewModel: AppViewModel) {
                         ) {
                             Button(
                                 onClick = { showAuditLogModal = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
+                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.border(1.dp, NeonZostaje, RoundedCornerShape(8.dp)).weight(1f)
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .border(1.dp, NeonZostaje.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    .weight(1f)
+                                    .height(42.dp)
                             ) {
-                                Icon(Icons.Filled.History, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("REJESTR AUDYTU", fontSize = 11.sp, fontWeight = FontWeight.Black, color = NeonZostaje)
+                                Icon(Icons.Filled.History, null, tint = NeonZostaje, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("REJESTR AUDYTU", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NeonZostaje)
                             }
 
                             Button(
                                 onClick = { viewModel.runSystemTests() },
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
+                                enabled = !isDiagRunning,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonB10,
+                                    disabledContainerColor = NeonB10.copy(alpha = 0.6f)
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(42.dp)
                             ) {
-                                Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("TESTY", fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF04101A), modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    if (isDiagRunning) "TESTOWANIE..." else "TESTY",
+                                    color = Color(0xFF04101A),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -895,31 +1005,44 @@ fun SummaryTab(viewModel: AppViewModel) {
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             testResults.forEach { test ->
+                                val isRunning = test.status == "RUNNING"
+                                val badgeColor = when (test.status) {
+                                    "PASS" -> NeonZostaje
+                                    "RUNNING" -> NeonB25
+                                    else -> NeonError
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(DarkBackground.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfaceInput)
+                                        .border(
+                                            1.dp,
+                                            if (isRunning) NeonB25.copy(alpha = 0.55f) else BorderDark,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .shimmerLoading(isLoading = isRunning)
                                         .padding(10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(test.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Text(test.detail, color = TextSecondary, fontSize = 10.sp)
                                     }
 
                                     Box(
                                         modifier = Modifier
-                                            .background(
-                                                if (test.status == "PASS") NeonZostaje.copy(alpha = 0.2f) else NeonError.copy(alpha = 0.2f),
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(badgeColor.copy(alpha = 0.16f))
+                                            .pulseLoading(isPulsing = isRunning, minScale = 0.94f, maxScale = 1.06f, durationMillis = 650)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             test.status,
-                                            color = if (test.status == "PASS") NeonZostaje else NeonError,
-                                            fontWeight = FontWeight.Black,
+                                            color = badgeColor,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp
                                         )
                                     }
@@ -930,29 +1053,43 @@ fun SummaryTab(viewModel: AppViewModel) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Sector Progress Breakdown Box
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark)
                     .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
-                    .padding(18.dp)
+                    .padding(16.dp)
             ) {
                 Column {
                     Text(
                         "PODZIAŁ WYDAŃ NA SEKTORY",
                         color = TextPrimary,
-                        fontWeight = FontWeight.Black,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.5.sp
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ShiftSectorDonutChart(
+                        sectorCounts = sectorGroups.mapValues { it.value.size },
+                        totalIssued = historyPackages.size
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     listOf("PATON", "B25", "B10", "WC").forEach { s ->
                         val count = sectorGroups[s]?.size ?: 0
-                        val percent = if (historyPackages.isNotEmpty()) (count.toFloat() / historyPackages.size.toFloat()) else 0f
+                        val targetPercent = if (historyPackages.isNotEmpty()) (count.toFloat() / historyPackages.size.toFloat()) else 0f
+                        val percent by animateFloatAsState(
+                            targetValue = targetPercent,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "sectorProgress_$s"
+                        )
                         val sColor = when (s) {
                             "PATON" -> NeonPaton
                             "B25" -> NeonB25
@@ -961,38 +1098,45 @@ fun SummaryTab(viewModel: AppViewModel) {
                             else -> NeonZostaje
                         }
 
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Column(modifier = Modifier.padding(vertical = 5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(s, color = sColor, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                                Text("$count paczek", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(s, color = sColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(
+                                    "$count paczek",
+                                    color = TextPrimary,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(5.dp))
                             LinearProgressIndicator(
                                 progress = { percent },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(8.dp)
+                                    .height(7.dp)
                                     .clip(CircleShape),
                                 color = sColor,
-                                trackColor = DarkBackground,
+                                trackColor = SurfaceInput,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // User Management Panel (Admin Piotr)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(14.dp))
-                    .border(1.5.dp, if (isAdmin) NeonB25 else BorderDark, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, if (isAdmin) NeonB25.copy(alpha = 0.6f) else BorderDark, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1002,7 +1146,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Person,
@@ -1013,9 +1158,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         Column {
                             Text(
                                 "KONTROLA DOSTĘPU OPERATORÓW",
-                                color = if (isAdmin) NeonB25 else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black
+                                color = if (isAdmin) NeonB25 else TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 if (isAdmin) "Lista pracowników z prawem do logowania" else "Tylko Admin Piotr decyduje kto się loguje",
@@ -1030,41 +1176,44 @@ fun SummaryTab(viewModel: AppViewModel) {
                             onClick = { showAdminPinDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(36.dp)
                         ) {
-                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White)
+                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
 
                 Text(
                     "UPRAWNIENI OPERATORZY SYSTEMU:",
-                    color = TextSecondary,
+                    color = TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                // List of allowed users
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     allowedUsers.forEach { user ->
                         Box(
                             modifier = Modifier
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
+                                .background(SurfaceInput, RoundedCornerShape(8.dp))
                                 .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text("👤 $user", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Person, contentDescription = null, tint = NeonB25, modifier = Modifier.size(12.dp))
+                                Text(user, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 if (isAdmin && user != "Użytkownik" && user != "Użytkownik2") {
                                     IconButton(
                                         onClick = { viewModel.removeAllowedUser(user) },
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Delete,
@@ -1088,15 +1237,15 @@ fun SummaryTab(viewModel: AppViewModel) {
                         OutlinedTextField(
                             value = newAllowedUserName,
                             onValueChange = { newAllowedUserName = it },
-                            placeholder = { Text("Dodaj nazwisko/ID (np. Marek)", color = TextSecondary, fontSize = 11.sp) },
+                            placeholder = { Text("Dodaj nazwisko/ID (np. Marek)", color = TextMuted, fontSize = 11.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = NeonB25,
                                 unfocusedBorderColor = BorderDark,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
                             )
                         )
                         Button(
@@ -1107,24 +1256,25 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(44.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(46.dp)
                         ) {
-                            Text("+ DODAJ", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Text("+ DODAJ", color = Color(0xFF04101A), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Administrator Piotr - Odszyfrowanie Kodu i Bazy Danych Panel
+            // Administrator Piotr - Code Decryption Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(14.dp))
-                    .border(1.5.dp, if (isAdmin) NeonZostaje else BorderDark, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, if (isAdmin) NeonZostaje.copy(alpha = 0.6f) else BorderDark, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1134,7 +1284,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Code,
@@ -1144,10 +1295,11 @@ fun SummaryTab(viewModel: AppViewModel) {
                         )
                         Column {
                             Text(
-                                "ODSZYFROWANIE KODU APKI I BAZY DANYCH",
-                                color = if (isAdmin) NeonZostaje else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black
+                                "ODSZYFROWANIE KODU APKI I BAZY",
+                                color = if (isAdmin) NeonZostaje else TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 if (isAdmin) "Piotr: Pełny dostęp do zdekodowanego manifestu i bazy" else "Wymagane uprawnienia Admina Piotr",
@@ -1162,9 +1314,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                             onClick = { showAdminPinDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(36.dp)
                         ) {
-                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White)
+                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
@@ -1182,12 +1335,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                        modifier = Modifier.weight(1.3f).height(42.dp),
+                        modifier = Modifier.weight(1.3f).height(44.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("📋 KOPIUJ KOD I BAZĘ", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                        Text("KOPIUJ KOD I BAZĘ", fontSize = 10.5.sp, color = Color(0xFF041710), fontWeight = FontWeight.Bold)
                     }
 
                     Button(
@@ -1199,211 +1352,67 @@ fun SummaryTab(viewModel: AppViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                        modifier = Modifier.weight(1f).height(42.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.Visibility, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("👁️ PODGLĄD", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                        Icon(Icons.Filled.Visibility, null, tint = Color(0xFF04101A), modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("PODGLĄD", fontSize = 10.5.sp, color = Color(0xFF04101A), fontWeight = FontWeight.Bold)
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Centrum Raportów, Zestawień CSV i Wysyłki E-mail
-            Text(
-                "CENTRUM RAPORTÓW, EKSPORTU I WYSYŁKI E-MAIL",
-                color = TextSecondary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)
-            )
-
-            // Rząd 1: Wysyłka e-mailowa (Raport text + Wykaz CSV)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
-                        viewModel.sendWarehouseReportViaEmail(context, recipient)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.Email, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("✉️ WYŚLIJ RAPORT E-MAIL", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Black)
-                }
-
-                Button(
-                    onClick = {
-                        val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
-                        viewModel.sendCsvExportViaEmail(context, recipient)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("📊 WYŚLIJ CSV E-MAIL", fontSize = 10.sp, color = Color.Black, fontWeight = FontWeight.Black)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Rząd 2: Schowek i Kopia JSON
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        viewModel.copyReportToClipboard(context)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                    modifier = Modifier.weight(1f).height(40.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.ContentCopy, null, tint = NeonB25, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("KOPIUJ TEKST", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = {
-                        val json = viewModel.exportBackupJSON()
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Kopia JSON KapiKluska", json)
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, "Kopia JSON bazy skopiowana do schowka!", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                    modifier = Modifier.weight(1.1f).height(40.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.Download, null, tint = NeonPaton, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("KOPIA JSON", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = { showImportModal = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                    modifier = Modifier.weight(1f).height(40.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.Upload, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("PRZYWRÓĆ", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Card: MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF - 12 STRON)
+            // Centrum Raportów (Unified Dark Slate Card with Shimmer/Pulse Processing)
+            val isReportBusy = isReportProcessing || isSendingReportEmail
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(16.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(SurfaceVariantDark.copy(alpha = 0.45f), SurfaceDark)
+                        )
+                    )
+                    .then(
+                        if (isReportBusy) {
+                            Modifier.pulseGlowBorder(
+                                isPulsing = true,
+                                glowColor = NeonZostaje,
+                                minWidth = 1.dp,
+                                maxWidth = 2.4.dp,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        } else {
+                            Modifier.border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                        }
+                    )
+                    .shimmerLoading(isLoading = isReportBusy)
                     .padding(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AnimatedVisibility(visible = isReportBusy) {
+                        ProcessingHUDIndicator(
+                            text = if (isGeneratingAuditPdf) "GENEROWANIE DOKUMENTU PDF..." else "PRZYGOTOWANIE RAPORTU / E-MAIL...",
+                            detail = "Kompilacja stanów magazynowych i załączników CSV",
+                            accentColor = NeonZostaje
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
-                            Text(
-                                "MASTER AUDYT & WYCENA (12 STRON)",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.5.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                                .border(1.dp, NeonZostaje.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text("PROD-READY MASTER", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
-                        }
-                    }
-
-                    Text(
-                        "Zintegrowana monografia inżynierska łącząca kod, diagramy klas, silnik separatorów, analizę ciągłości BCP, protokoły IoT (BLE/ZPL), zgodność z NIS-2/RODO, analizę zalet/wad (Comarch, Asseco, Zebra, SAP) oraz 3-letni model TCO i pakiety umów SLA we Wrocławiu.",
-                        fontSize = 10.sp,
-                        color = TextSecondary,
-                        lineHeight = 14.sp
-                    )
-
-                    // 4 Kafelki Metryk
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
-                                .padding(6.dp)
-                        ) {
-                            Column {
-                                Text("CZAS IT", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
-                                Text("680 h", fontSize = 11.sp, color = NeonPaton, fontWeight = FontWeight.Black)
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
-                                .padding(6.dp)
-                        ) {
-                            Column {
-                                Text("WYCENA NETTO", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
-                                Text("149 600 zł", fontSize = 11.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
-                                .padding(6.dp)
-                        ) {
-                            Column {
-                                Text("TCO 3 LATA", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
-                                Text("158 tys. zł", fontSize = 11.sp, color = NeonB25, fontWeight = FontWeight.Black)
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1.1f)
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
-                                .padding(6.dp)
-                        ) {
-                            Column {
-                                Text("ZWROT ROI", fontSize = 7.sp, color = TextMuted, fontWeight = FontWeight.Bold)
-                                Text("< 4.2 mies", fontSize = 11.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
-                            }
-                        }
+                        Text(
+                            "CENTRUM RAPORTÓW, EKSPORTU I WYSYŁKI E-MAIL",
+                            color = NeonZostaje,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
                     }
 
                     Row(
@@ -1412,45 +1421,231 @@ fun SummaryTab(viewModel: AppViewModel) {
                     ) {
                         Button(
                             onClick = {
-                                viewModel.generateAndOpenAuditPdf(context)
+                                val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
+                                viewModel.sendWarehouseReportViaEmail(context, recipient)
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                            modifier = Modifier.weight(1.1f).height(44.dp),
+                            enabled = !isReportBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonZostaje,
+                                disabledContainerColor = NeonZostaje.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("📄 POBIERZ MASTER PDF", fontSize = 9.5.sp, color = Color.Black, fontWeight = FontWeight.Black)
+                            Icon(Icons.Filled.Email, null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (isSendingReportEmail) "PRZYGOTOWANIE..." else "WYŚLIJ RAPORT E-MAIL",
+                                fontSize = 10.sp,
+                                color = Color(0xFF041710),
+                                fontWeight = FontWeight.Bold
+                            )
                         }
 
                         Button(
                             onClick = {
-                                viewModel.sendAuditPdfViaEmail(context)
+                                val recipient = (userEmail ?: imapUserVal).trim().ifBlank { null }
+                                viewModel.sendCsvExportViaEmail(context, recipient)
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
-                            border = BorderStroke(1.dp, NeonZostaje),
-                            modifier = Modifier.weight(1.2f).height(44.dp),
+                            enabled = !isReportBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonB10,
+                                disabledContainerColor = NeonB10.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("✉️ WYŚLIJ NA E-MAIL", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                            Icon(Icons.Filled.Download, null, tint = Color(0xFF04101A), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (isSendingReportEmail) "GENEROWANIE..." else "WYŚLIJ CSV E-MAIL",
+                                fontSize = 10.sp,
+                                color = Color(0xFF04101A),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.copyReportToClipboard(context) },
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
+                            modifier = Modifier.weight(1f).height(42.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, null, tint = NeonB25, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("KOPIUJ TEKST", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                val json = viewModel.exportBackupJSON()
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = ClipData.newPlainText("Kopia JSON KapiKluska", json)
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(context, "Kopia JSON bazy skopiowana do schowka!", Toast.LENGTH_SHORT).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
+                            modifier = Modifier.weight(1.1f).height(42.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Download, null, tint = NeonPaton, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("KOPIA JSON", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { showImportModal = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
+                            modifier = Modifier.weight(1f).height(42.dp).border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Upload, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("PRZYWRÓĆ", fontSize = 9.5.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Card: MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF - 12 STRON)
+            val isMasterAuditBusy = isGeneratingAuditPdf || isSendingReportEmail
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(SurfaceVariantDark.copy(alpha = 0.65f), SurfaceDark)
+                        )
+                    )
+                    .then(
+                        if (isMasterAuditBusy) {
+                            Modifier.pulseGlowBorder(
+                                isPulsing = true,
+                                glowColor = NeonB25,
+                                minWidth = 1.dp,
+                                maxWidth = 2.4.dp,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        } else {
+                            Modifier.border(1.dp, NeonB25.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                        }
+                    )
+                    .shimmerLoading(isLoading = isMasterAuditBusy)
+                    .padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isGeneratingAuditPdf || isSendingReportEmail) {
+                        ProcessingHUDIndicator(
+                            text = if (isGeneratingAuditPdf) "GENEROWANIE MASTER PDF (12 STRON)..." else "WYSYŁANIE RAPORTU E-MAIL...",
+                            detail = "Kompresja graficzna Canvas i szyfrowanie SMTPS",
+                            accentColor = NeonB25
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
+                            Text(
+                                "MASTER AUDYT & WYCENA (12 STRON)",
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                                .border(1.dp, NeonZostaje.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Text(
+                        "Zintegrowana monografia inżynierska łącząca kod, diagramy klas, silnik separatorów, analizę ciągłości BCP, protokoły IoT (BLE/ZPL), zgodność z NIS-2/RODO, analizę zalet/wad (Comarch, Asseco, Zebra, SAP) oraz 3-letni model TCO i pakiety umów SLA we Wrocławiu.",
+                        fontSize = 10.5.sp,
+                        color = TextSecondary,
+                        lineHeight = 15.sp
+                    )
+
+                    // 4 Kafelki Metryk
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AuditMetricPill("CZAS IT", "680 h", NeonPaton, Modifier.weight(1f))
+                        AuditMetricPill("WYCENA NETTO", "149 600 zł", NeonZostaje, Modifier.weight(1.3f))
+                        AuditMetricPill("TCO 3 LATA", "158 tys. zł", NeonB25, Modifier.weight(1.2f))
+                        AuditMetricPill("ZWROT ROI", "< 4.2 mies", NeonZostaje, Modifier.weight(1.1f))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.generateAndOpenAuditPdf(context) },
+                            enabled = !isGeneratingAuditPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                            modifier = Modifier.weight(1.1f).height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Download, null, tint = Color(0xFF04101A), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (isGeneratingAuditPdf) "TWORZENIE..." else "POBIERZ MASTER PDF", fontSize = 10.sp, color = Color(0xFF04101A), fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { viewModel.sendAuditPdfViaEmail(context) },
+                            enabled = !isSendingReportEmail,
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
+                            border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.7f)),
+                            modifier = Modifier.weight(1.2f).height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (isSendingReportEmail) "WYSYŁANIE..." else "WYŚLIJ NA E-MAIL", fontSize = 10.sp, color = NeonZostaje, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 "OSTATNIE ZREALIZOWANE WYDANIA",
                 color = TextPrimary,
+                fontFamily = SpaceGroteskFontFamily,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
-                letterSpacing = 1.sp
+                letterSpacing = 0.5.sp
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -1460,14 +1655,14 @@ fun SummaryTab(viewModel: AppViewModel) {
                 Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
                         "Brak wydanych przesyłek dzisiaj",
-                        color = TextSecondary.copy(alpha = 0.6f),
+                        color = TextMuted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
         } else {
-            items(historyPackages.take(15), key = { h -> h.id }) { h ->
+            itemsIndexed(historyPackages.take(15), key = { idx, h -> "${idx}_${h.id}_${h.awb}" }) { _, h ->
                 val sColor = when (h.dest) {
                     "PATON" -> NeonPaton
                     "B25" -> NeonB25
@@ -1479,22 +1674,22 @@ fun SummaryTab(viewModel: AppViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.dp)
-                        .background(SurfaceDark, RoundedCornerShape(10.dp))
-                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                        .clip(RoundedCornerShape(10.dp)),
+                        .padding(vertical = 3.5.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, BorderDark, RoundedCornerShape(12.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .width(5.dp)
-                            .height(50.dp)
+                            .height(52.dp)
                             .background(sColor)
                     )
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1510,11 +1705,11 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                         Box(
                             modifier = Modifier
-                                .background(sColor.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                                .border(1.dp, sColor.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .background(sColor.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                                .border(1.dp, sColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text(h.dest, color = sColor, fontWeight = FontWeight.Black, fontSize = 10.5.sp, letterSpacing = 0.5.sp)
+                            Text(h.dest, color = sColor, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, letterSpacing = 0.4.sp)
                         }
                     }
                 }
@@ -1525,7 +1720,7 @@ fun SummaryTab(viewModel: AppViewModel) {
     if (showImportModal) {
         AlertDialog(
             onDismissRequest = { showImportModal = false },
-            title = { Text("Wczytaj Kopię Zapasową (JSON)", fontWeight = FontWeight.Black) },
+            title = { Text("Wczytaj Kopię Zapasową (JSON)", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = jsonImportText,
@@ -1551,7 +1746,9 @@ fun SummaryTab(viewModel: AppViewModel) {
                 TextButton(onClick = { showImportModal = false }) {
                     Text("ANULUJ")
                 }
-            }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
         )
     }
 
@@ -1565,7 +1762,7 @@ fun SummaryTab(viewModel: AppViewModel) {
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.Lock, "Lock", tint = NeonError)
-                    Text("AUTORYZACJA ADMINISTRATORA", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NeonError)
+                    Text("AUTORYZACJA ADMINISTRATORA", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NeonError)
                 }
             },
             text = {
@@ -1576,16 +1773,16 @@ fun SummaryTab(viewModel: AppViewModel) {
                         onValueChange = { adminPinInput = it },
                         label = { Text("PIN lub Hasło Admina", color = TextSecondary) },
                         singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        visualTransformation = PasswordVisualTransformation(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = NeonB10,
                             unfocusedBorderColor = BorderDark
                         )
                     )
                     if (adminPinError.isNotEmpty()) {
-                        Text(adminPinError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(adminPinError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -1612,9 +1809,11 @@ fun SummaryTab(viewModel: AppViewModel) {
                     adminPinInput = ""
                     adminPinError = ""
                 }) {
-                    Text("ANULUJ")
+                    Text("ANULUJ", color = TextSecondary)
                 }
-            }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
         )
     }
 
@@ -1632,7 +1831,7 @@ fun SummaryTab(viewModel: AppViewModel) {
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.Code, null, tint = NeonZostaje)
-                    Text("ODSZYFROWANY KOD I MANIFEST APKI", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    Text("ODSZYFROWANY KOD I MANIFEST APKI", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             },
             text = {
@@ -1646,10 +1845,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(280.dp),
-                        textStyle = LocalTextStyle.current.copy(fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 10.sp, fontFamily = JetBrainsMonoFontFamily),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = NeonZostaje,
                             unfocusedBorderColor = BorderDark
                         )
@@ -1664,15 +1863,38 @@ fun SummaryTab(viewModel: AppViewModel) {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje)
                 ) {
-                    Text("📋 KOPIUJ DO SCHOWKA", fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text("KOPIUJ DO SCHOWKA", fontWeight = FontWeight.Bold, color = Color(0xFF041710))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDecryptedCodeModal = false }) {
-                    Text("ZAMKNIJ")
+                    Text("ZAMKNIJ", color = TextSecondary)
                 }
-            }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
         )
+    }
+}
+
+@Composable
+private fun AuditMetricPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(SurfaceInput, RoundedCornerShape(8.dp))
+            .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Column {
+            Text(label, fontSize = 7.5.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(value, fontSize = 11.sp, color = accent, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -1686,20 +1908,14 @@ fun KpiCard(
 ) {
     Box(
         modifier = modifier
-            .shadow(14.dp, RoundedCornerShape(16.dp), spotColor = color, ambientColor = color.copy(alpha = 0.35f))
             .clip(RoundedCornerShape(16.dp))
             .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(SurfaceDark, DarkBackgroundElevated)
+                Brush.verticalGradient(
+                    listOf(SurfaceVariantDark.copy(alpha = 0.6f), SurfaceDark)
                 )
             )
             .border(
-                BorderStroke(
-                    1.5.dp,
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(color, color.copy(alpha = 0.25f))
-                    )
-                ),
+                BorderStroke(1.dp, color.copy(alpha = 0.45f)),
                 RoundedCornerShape(16.dp)
             )
             .padding(16.dp)
@@ -1710,29 +1926,28 @@ fun KpiCard(
                     modifier = Modifier
                         .size(7.dp)
                         .background(color, CircleShape)
-                        .shadow(4.dp, CircleShape, ambientColor = color, spotColor = color)
                 )
                 Text(
                     text = title,
                     color = color,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = value,
-                color = Color.White,
-                fontSize = 24.sp,
+                color = TextPrimary,
+                fontSize = 22.sp,
                 style = MetricMonoStyle
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtext,
                 color = TextSecondary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }

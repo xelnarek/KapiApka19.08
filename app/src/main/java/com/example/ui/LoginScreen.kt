@@ -1,24 +1,27 @@
 package com.example.ui
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +69,7 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                 Brush.verticalGradient(
                     colors = listOf(
                         DarkBackground,
-                        SurfaceDark,
+                        DarkBackgroundElevated,
                         DarkBackground
                     )
                 )
@@ -78,75 +81,70 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .widthIn(max = 400.dp)
-                .shadow(32.dp, RoundedCornerShape(24.dp), ambientColor = NeonB10, spotColor = NeonB25)
+                .widthIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(24.dp))
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            SurfaceDark.copy(alpha = 0.98f),
-                            DarkBackgroundElevated.copy(alpha = 0.98f)
+                            SurfaceDark,
+                            DarkBackgroundElevated
                         )
-                    ),
-                    shape = RoundedCornerShape(24.dp)
+                    )
                 )
                 .border(
-                    BorderStroke(
-                        1.5.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                NeonB25.copy(alpha = 0.6f),
-                                BorderDark,
-                                NeonPaton.copy(alpha = 0.4f)
-                            )
-                        )
-                    ),
+                    BorderStroke(1.dp, SpecularBorderBrush),
                     RoundedCornerShape(24.dp)
                 )
-                .padding(horizontal = 28.dp, vertical = 28.dp)
+                .padding(horizontal = 24.dp, vertical = 28.dp)
         ) {
-            // App Logo with Outer Glow
+            // App Emblem (High-Contrast Crisp Ring, Zero Muddy Drop-Shadow)
             Box(
                 modifier = Modifier
-                    .size(96.dp)
-                    .shadow(20.dp, CircleShape, ambientColor = NeonError, spotColor = NeonError),
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(DarkBackground)
+                    .border(2.dp, NeonB25.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.kapi_logo_1786182765079),
-                    contentDescription = "Logo",
+                    contentDescription = "Logo KapiKluska",
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(3.dp)
                         .clip(CircleShape)
-                        .border(3.dp, NeonError.copy(alpha = 0.85f), CircleShape)
                 )
             }
+
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 "KapiKluska",
-                color = Color.White,
+                color = TextPrimary,
+                fontFamily = SpaceGroteskFontFamily,
                 fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.sp
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
             )
-            
-            // Subtitle Tag Pill
+
             Box(
                 modifier = Modifier
-                    .padding(top = 4.dp)
-                    .background(NeonB25.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                    .padding(top = 6.dp)
+                    .background(NeonB25.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                    .border(1.dp, NeonB25.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
                     "SYSTEM OPERACYJNY MAGAZYNU V10",
                     color = NeonB25,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             // Quick Operator Profiles Section
             Row(
@@ -156,18 +154,18 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
             ) {
                 Text(
                     "SZYBKI WYBÓR OPERATORA",
-                    color = TextSecondary,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
                 )
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(7.dp)
                         .background(NeonZostaje, CircleShape)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -181,29 +179,34 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                         showAdminPassDialog = true
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonError.copy(alpha = 0.15f)
+                        containerColor = NeonError.copy(alpha = 0.14f)
                     ),
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    border = BorderStroke(1.2.dp, NeonError.copy(alpha = 0.8f)),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(48.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("👑", fontSize = 14.sp)
-                            Text("Admin Piotr", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                imageVector = Icons.Filled.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = NeonError,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text("Admin Piotr", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                         Box(
                             modifier = Modifier
-                                .background(NeonError.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(NeonError.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Text("HASŁO", color = NeonError, fontWeight = FontWeight.Black, fontSize = 8.5.sp)
+                            Text("HASŁO", color = NeonError, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                         }
                     }
                 }
@@ -215,7 +218,8 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         pair.forEachIndexed { index, opName ->
-                            val opBorderColor = if (index % 2 == 0) NeonB25.copy(alpha = 0.7f) else NeonPaton.copy(alpha = 0.7f)
+                            val opBorderColor = if (index % 2 == 0) NeonB25.copy(alpha = 0.5f) else NeonPaton.copy(alpha = 0.5f)
+                            val opIconTint = if (index % 2 == 0) NeonB25 else NeonPaton
                             Button(
                                 onClick = {
                                     coroutineScope.launch {
@@ -226,22 +230,29 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = DarkBackground.copy(alpha = 0.85f)
+                                    containerColor = SurfaceVariantDark.copy(alpha = 0.7f)
                                 ),
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                border = BorderStroke(1.2.dp, opBorderColor),
-                                modifier = Modifier.weight(1f).height(46.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, opBorderColor),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text("👤", fontSize = 12.sp)
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = null,
+                                        tint = opIconTint,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Text(
                                         opName,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
                                         maxLines = 1
                                     )
                                 }
@@ -254,7 +265,7 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -264,66 +275,69 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                 Text(
                     "  LUB WŁASNY LOGIN  ",
                     color = TextMuted,
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
                 )
                 HorizontalDivider(modifier = Modifier.weight(1f), color = BorderDark)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("Login Operatora (np. Użytkownik, Imię)", color = TextSecondary, fontSize = 11.sp) },
+                label = { Text("Login Operatora (np. Użytkownik, Imię)", color = TextSecondary, fontSize = 11.5.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NeonB10,
+                    focusedBorderColor = NeonB25,
                     unfocusedBorderColor = BorderDark,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = DarkBackground.copy(alpha = 0.6f),
-                    unfocusedContainerColor = DarkBackground.copy(alpha = 0.4f)
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedContainerColor = SurfaceInput,
+                    unfocusedContainerColor = SurfaceInput.copy(alpha = 0.7f)
                 )
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Hasło (wymagane tylko dla Admina)", color = TextSecondary, fontSize = 11.sp) },
+                label = { Text("Hasło (wymagane tylko dla Admina)", color = TextSecondary, fontSize = 11.5.sp) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NeonB10,
+                    focusedBorderColor = NeonB25,
                     unfocusedBorderColor = BorderDark,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = DarkBackground.copy(alpha = 0.6f),
-                    unfocusedContainerColor = DarkBackground.copy(alpha = 0.4f)
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedContainerColor = SurfaceInput,
+                    unfocusedContainerColor = SurfaceInput.copy(alpha = 0.7f)
                 )
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
             if (errorMsg.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(NeonError.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                        .border(1.dp, NeonError, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(NeonError.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                        .border(1.dp, NeonError.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(errorMsg, color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Text(errorMsg, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
+
             if (isLoading) {
-                CircularProgressIndicator(color = NeonB10, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.height(8.dp))
+                CircularProgressIndicator(color = NeonB25, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                Spacer(modifier = Modifier.height(10.dp))
             }
+
             Button(
                 onClick = {
                     keyboardController?.hide()
@@ -336,19 +350,23 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                     }
                 },
                 enabled = !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
-                    .shadow(10.dp, spotColor = NeonB10, ambientColor = NeonB10)
+                    .height(48.dp)
             ) {
-                Text("ZALOGUJ DO SYSTEMU", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.sp)
+                Text(
+                    "ZALOGUJ DO SYSTEMU",
+                    color = Color(0xFF04101A),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.5.sp,
+                    letterSpacing = 0.8.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Google Sign-In Button with enhanced styling
             OutlinedButton(
                 onClick = {
                     isLoading = true
@@ -372,12 +390,12 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                     }
                 },
                 enabled = !isLoading,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.2.dp, NeonB25.copy(alpha = 0.5f)),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = DarkBackground.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, BorderDark),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceInput.copy(alpha = 0.7f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
+                    .height(46.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -385,16 +403,16 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                 ) {
                     Icon(
                         imageVector = Icons.Default.AccountCircle,
-                        contentDescription = "Google Logo",
+                        contentDescription = "Konto Google",
                         tint = NeonB25,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         "ZALOGUJ PRZEZ KONTO GOOGLE",
-                        color = Color.White,
+                        color = TextPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -410,12 +428,13 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
             },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("👑 LOGOWANIE ADMINISTRATORA", fontWeight = FontWeight.Black, fontSize = 14.sp, color = NeonError)
+                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = NeonError, modifier = Modifier.size(20.dp))
+                    Text("LOGOWANIE ADMINISTRATORA", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Podaj hasło administratora dla konta Piotr:", fontSize = 12.sp, color = TextPrimary)
+                    Text("Podaj hasło administratora dla konta Piotr:", fontSize = 12.sp, color = TextSecondary)
                     OutlinedTextField(
                         value = adminPassInput,
                         onValueChange = { adminPassInput = it },
@@ -423,15 +442,15 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = NeonError,
                             unfocusedBorderColor = BorderDark
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (adminPassError.isNotEmpty()) {
-                        Text(adminPassError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(adminPassError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -458,9 +477,11 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                     adminPassInput = ""
                     adminPassError = ""
                 }) {
-                    Text("ANULUJ")
+                    Text("ANULUJ", color = TextSecondary)
                 }
-            }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
         )
     }
 }
@@ -491,7 +512,7 @@ suspend fun performGoogleSignIn(
         val result = credentialManager.getCredential(context = context, request = request)
         val credential = result.credential
 
-        if (credential is androidx.credentials.CustomCredential && 
+        if (credential is androidx.credentials.CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {
             val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
@@ -508,8 +529,6 @@ suspend fun performGoogleSignIn(
             onSuccess("Operator Google (Lokalny)", "google.user@dta.pl")
         }
     } catch (e: Throwable) {
-        // Fallback for sandboxed emulator or offline environment without GMS broker
         onSuccess("Operator Google (Lokalny)", "operator.google@dta.pl")
     }
 }
-

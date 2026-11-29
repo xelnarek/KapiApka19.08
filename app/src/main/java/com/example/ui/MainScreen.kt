@@ -1,9 +1,12 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,37 +14,49 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.*
-
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ui.components.AuditLogDialog
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.PrinterStatusKind
+import com.example.ui.components.AuditLogDialog
+import com.example.ui.components.LabelPrintEditorDialog
+import com.example.ui.components.SectorRingGauge
+import com.example.ui.components.ZebraPrinterConfigDialog
+import com.example.ui.components.pulseLoading
+import com.example.ui.components.shimmerLoading
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 
@@ -75,49 +90,51 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceDark)
-            .border(1.dp, BorderDark)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .background(DarkBackgroundElevated)
+            .border(BorderStroke(1.dp, BorderDark))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .background(NeonB25, CircleShape)
-                        .shadow(4.dp, CircleShape, ambientColor = NeonB25, spotColor = NeonB25)
+                        .pulseLoading(isPulsing = true, minScale = 0.8f, maxScale = 1.25f, durationMillis = 1000)
                 )
                 Text(
                     text = "STATUS SEKTORÓW DZIŚ",
                     color = NeonB25,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
                 )
             }
-            
+
             if (onClose != null) {
-                IconButton(onClick = onClose, modifier = Modifier.size(26.dp)) {
-                    Text("✕", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "Zamknij panel", tint = TextSecondary, modifier = Modifier.size(18.dp))
                 }
             }
         }
-        
+
         Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("PATON", "B25", "B10", "WC").forEach { sector ->
                 val t = totals[sector] ?: 0
                 val d = done[sector] ?: 0
-                val isComplete = t > 0 && d >= t
-                val progress = if (t > 0) (d.toFloat() / t.toFloat()).coerceIn(0f, 1f) else 0f
+                val totalAll = t + d
+                val isComplete = totalAll > 0 && d >= totalAll
+                val progress = if (totalAll > 0) (d.toFloat() / totalAll.toFloat()).coerceIn(0f, 1f) else 0f
 
                 val sectorColor = when (sector) {
                     "PATON" -> NeonPaton
@@ -130,20 +147,17 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(SurfaceVariantDark, DarkBackgroundElevated)
-                            )
-                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceDark)
                         .border(
                             BorderStroke(
                                 1.dp,
-                                if (isComplete) NeonZostaje.copy(alpha = 0.8f) else sectorColor.copy(alpha = 0.5f)
+                                if (isComplete) NeonZostaje.copy(alpha = 0.7f) else sectorColor.copy(alpha = 0.42f)
                             ),
-                            RoundedCornerShape(10.dp)
+                            RoundedCornerShape(12.dp)
                         )
-                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -153,26 +167,29 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
                         Text(
                             text = sector,
                             color = sectorColor,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.5.sp
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.4.sp
                         )
-                        Text(
-                            text = if (isComplete && t > 0) "✓ $d/$t" else "$d/$t",
-                            color = if (isComplete && t > 0) NeonZostaje else TextPrimary,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        )
+                        if (isComplete) {
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(11.dp))
+                        }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SectorRingGauge(
+                        progress = progress,
+                        accentColor = sectorColor,
+                        centerLabel = "${(progress * 100).toInt()}%",
+                        size = 40.dp,
+                        strokeWidth = 3.5.dp,
+                        isComplete = isComplete
+                    )
                     Spacer(modifier = Modifier.height(5.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(CircleShape),
-                        color = if (isComplete && t > 0) NeonZostaje else sectorColor,
-                        trackColor = SurfaceInput
+                    Text(
+                        text = "$d/$totalAll",
+                        color = if (isComplete) NeonZostaje else TextPrimary,
+                        style = MetricMonoStyle,
+                        fontSize = 10.5.sp
                     )
                 }
             }
@@ -203,15 +220,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     }
 
     val audioEnabled by viewModel.audioEnabled.collectAsState()
-    val voiceMode by viewModel.voiceMode.collectAsState()
-    val ttsMode by viewModel.ttsMode.collectAsState()
-    val openAiKey by viewModel.openAiKey.collectAsState()
-    val openAiVoice by viewModel.openAiVoice.collectAsState()
-    val geminiKey by viewModel.geminiApiKey.collectAsState()
     val easterEggActive by viewModel.easterEggActive.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
-    val activeUsersCount by viewModel.activeUsersCount.collectAsState()
 
     val items = listOf(
         Screen.Scan,
@@ -222,86 +233,97 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     )
 
     val inboundPackages by viewModel.inboundPackages.collectAsState()
+    val historyPackages by viewModel.historyPackages.collectAsState()
     val stagingList by viewModel.stagingList.collectAsState()
-
-    val totalDbColli = inboundPackages.sumOf { it.colli ?: 1 }
-    val totalStagingColli = stagingList.sumOf { it.colli ?: 1 }
+    val zebraConfig by viewModel.zebraConfig.collectAsState()
+    val zebraTemplates by viewModel.labelTemplates.collectAsState()
+    val printerStatus by viewModel.printerStatus.collectAsState()
+    val activePrintDraft by viewModel.activePrintDraft.collectAsState()
+    val showPrinterConfigDialog by viewModel.showPrinterConfigDialog.collectAsState()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val screenWidth = maxWidth
-        val isWideScreen = screenWidth > 600.dp
-        val tileHeight = if (isWideScreen) 48.dp else 42.dp
+        val isWideScreen = maxWidth >= 600.dp
 
         Scaffold(
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .background(DarkBackground)
-            ) {
-                val activeUser by viewModel.activeUser.collectAsState()
+            containerColor = DarkBackground,
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .background(Brush.verticalGradient(listOf(DarkBackgroundElevated, DarkBackground)))
+                ) {
+                    val activeUser by viewModel.activeUser.collectAsState()
 
-                TopAppBar(
-                    title = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Left: Brand, Version Easter Egg & Cloud Status
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
                         ) {
-                            // Brand Logo & Version
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = "KapiKluska",
-                                    color = NeonError,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 15.sp,
-                                    letterSpacing = 0.5.sp
+                                    color = TextPrimary,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    letterSpacing = (-0.3).sp,
+                                    maxLines = 1
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .background(
-                                            if (easterEggActive) NeonPaton.copy(alpha = 0.2f) else SurfaceDark,
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                        .border(1.dp, if (easterEggActive) NeonPaton else BorderDark, RoundedCornerShape(4.dp))
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (easterEggActive) NeonPaton.copy(alpha = 0.2f) else SurfaceVariantDark)
+                                        .border(1.dp, if (easterEggActive) NeonPaton else BorderDark, RoundedCornerShape(6.dp))
                                         .clickable { viewModel.registerEasterEggClick() }
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                 ) {
                                     Text(
                                         text = if (easterEggActive) "DTA!" else "v10",
                                         color = if (easterEggActive) NeonPaton else NeonB25,
-                                        fontSize = 8.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            // Clean Compact Cloud Sync Pill
+                            // Cloud Sync Pill
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         when {
-                                            isSyncing -> NeonWc.copy(alpha = 0.2f)
-                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.15f)
-                                            else -> NeonError.copy(alpha = 0.2f)
+                                            isSyncing -> NeonWc.copy(alpha = 0.16f)
+                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.14f)
+                                            else -> NeonError.copy(alpha = 0.16f)
                                         }
                                     )
                                     .border(
                                         1.dp,
                                         when {
-                                            isSyncing -> NeonWc.copy(alpha = 0.5f)
-                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.4f)
-                                            else -> NeonError.copy(alpha = 0.5f)
+                                            isSyncing -> NeonWc.copy(alpha = 0.45f)
+                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.45f)
+                                            else -> NeonError.copy(alpha = 0.45f)
                                         },
-                                        RoundedCornerShape(6.dp)
+                                        RoundedCornerShape(8.dp)
                                     )
+                                    .shimmerLoading(isLoading = isSyncing)
                                     .clickable { viewModel.toggleCloudOnlineMode() }
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -313,287 +335,360 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                             color = NeonWc,
                                             strokeWidth = 1.5.dp
                                         )
-                                        Text("SYNC", color = NeonWc, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                                        Text("SYNC", color = NeonWc, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                     } else {
                                         Box(
                                             modifier = Modifier
                                                 .size(6.dp)
                                                 .background(if (isCloudOnline) NeonZostaje else NeonError, CircleShape)
+                                                .pulseLoading(
+                                                    isPulsing = isCloudOnline,
+                                                    minScale = 0.8f,
+                                                    maxScale = 1.25f,
+                                                    durationMillis = 900
+                                                )
                                         )
                                         Text(
-                                            text = if (isCloudOnline) "CHMURA OK" else "LOKALNIE",
+                                            text = if (isCloudOnline) "ONLINE" else "LOKALNIE",
                                             color = if (isCloudOnline) NeonZostaje else NeonError,
                                             fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Black
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
-
-                            // Operator Badge
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(SurfaceDark)
-                                    .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
-                                    .clickable { showProfileDialog = true }
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "👤 $activeUser",
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1
-                                )
-                            }
                         }
-                    },
-                    actions = {
-                        // Audit Logs Dialog Button
-                        IconButton(
-                            onClick = { showAuditLogDialog = true },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(if (showAuditLogDialog) NeonZostaje.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
-                                .border(1.dp, if (showAuditLogDialog) NeonZostaje.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
+
+                        // Right: Quick Action Buttons (Accessible 48dp touch targets)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.History,
+                            HeaderActionButton(
+                                icon = Icons.Filled.History,
                                 contentDescription = "Dziennik zdarzeń",
-                                tint = if (showAuditLogDialog) NeonZostaje else TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                                active = showAuditLogDialog,
+                                activeColor = NeonZostaje,
+                                onClick = { showAuditLogDialog = true }
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        // Full Screen Mode Toggle Button
-                        IconButton(
-                            onClick = { toggleFullScreen() },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(if (isFullScreen) NeonPaton.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
-                                .border(1.dp, if (isFullScreen) NeonPaton.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
-                        ) {
-                            Icon(
-                                imageVector = if (isFullScreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            HeaderActionButton(
+                                icon = if (isFullScreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                                 contentDescription = "Pełny ekran",
-                                tint = if (isFullScreen) NeonPaton else TextSecondary,
-                                modifier = Modifier.size(17.dp)
+                                active = isFullScreen,
+                                activeColor = NeonPaton,
+                                onClick = { toggleFullScreen() }
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        // Sector Widget Toggle Button
-                        IconButton(
-                            onClick = { showSectorWidget = !showSectorWidget },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(if (showSectorWidget) NeonB25.copy(alpha = 0.22f) else SurfaceDark, RoundedCornerShape(8.dp))
-                                .border(1.dp, if (showSectorWidget) NeonB25.copy(alpha = 0.8f) else BorderDark, RoundedCornerShape(8.dp))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.BarChart,
+                            HeaderActionButton(
+                                icon = Icons.Filled.BarChart,
                                 contentDescription = "Statystyki sektorów",
-                                tint = if (showSectorWidget) NeonB25 else TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                                active = showSectorWidget,
+                                activeColor = NeonB25,
+                                onClick = { showSectorWidget = !showSectorWidget }
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        // Audio Toggle Button
-                        IconButton(
-                            onClick = { viewModel.toggleAudio() },
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .size(32.dp)
-                                .background(if (audioEnabled) NeonZostaje.copy(alpha = 0.15f) else SurfaceDark, RoundedCornerShape(8.dp))
-                                .border(1.dp, if (audioEnabled) NeonZostaje.copy(alpha = 0.7f) else BorderDark, RoundedCornerShape(8.dp))
-                        ) {
-                            Icon(
-                                imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            HeaderActionButton(
+                                icon = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                                 contentDescription = "Dźwięk",
-                                tint = if (audioEnabled) NeonZostaje else TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                                active = audioEnabled,
+                                activeColor = NeonZostaje,
+                                onClick = { viewModel.toggleAudio() }
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = DarkBackground
-                    )
-                )
+                    }
 
-                // Slim Glow Status Accent Line
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(
-                            when {
-                                isSyncing -> NeonWc
-                                isCloudOnline -> NeonZostaje.copy(alpha = 0.8f)
-                                else -> NeonError.copy(alpha = 0.8f)
-                            }
-                        )
-                )
-
-                // TOP NAVIGATION TABS (Super Premium Pill Style)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(DarkBackground)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val navBackStackEntry by navController.currentBackStackEntryAsState()
-                    val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Scan.route
-
-                    // Pill Container
+                    // Cockpit Operator, Zebra Printer & Live Telemetry Strip
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(SurfaceDark)
-                            .border(BorderStroke(1.2.dp, BorderLight), RoundedCornerShape(14.dp))
-                            .padding(4.dp),
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items.forEach { screen ->
-                            val isSelected = currentRoute == screen.route
-                            
-                            val tileAccent = when (screen) {
-                                Screen.Scan -> NeonB10
-                                Screen.Import -> NeonB25
-                                Screen.Database -> NeonPaton
-                                Screen.Summary -> NeonZostaje
-                                Screen.WebAdmin -> NeonB25
-                            }
-    
-                            val count = when (screen) {
-                                Screen.Import -> stagingList.size
-                                Screen.Database -> inboundPackages.size
-                                else -> 0
-                            }
-    
-                            // Animated Selection Background
-                            val animatedBgColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (isSelected) tileAccent.copy(alpha = 0.32f) else Color.Transparent,
-                                label = "TabBackground"
-                            )
-                            val animatedBorderColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (isSelected) tileAccent else Color.Transparent,
-                                label = "TabBorder"
-                            )
-                            val animatedTextColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (isSelected) Color.White else TextSecondary,
-                                label = "TabText"
-                            )
-                            
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(animatedBgColor)
-                                    .border(BorderStroke(1.2.dp, animatedBorderColor), RoundedCornerShape(10.dp))
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = tileAccent, spotColor = tileAccent)
-                                        } else Modifier
-                                    )
-                                    .clickable {
-                                        navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SurfaceDark)
+                                    .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+                                    .clickable { showProfileDialog = true }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = screen.icon,
-                                        contentDescription = screen.title,
-                                        tint = if (isSelected) Color.White else TextSecondary,
-                                        modifier = Modifier.size(15.dp)
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = "Operator",
+                                        tint = NeonB25,
+                                        modifier = Modifier.size(12.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = screen.title.uppercase(),
-                                        color = animatedTextColor,
+                                        text = activeUser,
+                                        color = TextPrimary,
                                         fontSize = 9.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                                        letterSpacing = 0.4.sp,
-                                        maxLines = 1
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (count > 0) {
+                                }
+                            }
+
+                            val zebraChipColor = when {
+                                printerStatus.status == PrinterStatusKind.ONLINE -> NeonZostaje
+                                printerStatus.status == PrinterStatusKind.ERROR -> NeonError
+                                printerStatus.status == PrinterStatusKind.CHECKING || printerStatus.status == PrinterStatusKind.PRINTING -> NeonWc
+                                zebraConfig.ipAddress.isNotBlank() -> NeonB25
+                                else -> NeonWc
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(zebraChipColor.copy(alpha = 0.14f))
+                                    .border(1.dp, zebraChipColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.openPrinterConfigDialog() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .testTag("header_zebra_config_chip")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(zebraChipColor, CircleShape)
+                                    )
+                                    Text(
+                                        text = if (zebraConfig.ipAddress.isNotBlank()) "ZEBRA ${zebraConfig.ipAddress}" else "ZEBRA IP",
+                                        color = zebraChipColor,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SurfaceVariantDark)
+                                    .border(1.dp, NeonB25.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.openManualPrintEditor() }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                    .testTag("header_manual_label_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Filled.Print, contentDescription = "Edytor etykiety", tint = NeonB25, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = "KODY / ETYK",
+                                        color = NeonB25,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "BAZA:${inboundPackages.size}",
+                                color = NeonB25,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "WYD:${historyPackages.size}",
+                                color = NeonZostaje,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Crisp 1.5dp Operational Accent Line
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.5.dp)
+                            .background(
+                                when {
+                                    isSyncing -> NeonWc.copy(alpha = 0.85f)
+                                    isCloudOnline -> NeonZostaje.copy(alpha = 0.7f)
+                                    else -> NeonError.copy(alpha = 0.75f)
+                                }
+                            )
+                    )
+
+                    // TOP NAVIGATION TABS (Crisp Architectural Segmented Pill Bar, 52dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val navBackStackEntry by navController.currentBackStackEntryAsState()
+                        val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Scan.route
+
+                        Row(
+                            modifier = Modifier
+                                .then(if (isWideScreen) Modifier.widthIn(max = 720.dp) else Modifier.fillMaxWidth())
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(DarkBackgroundElevated)
+                                .border(BorderStroke(1.dp, BorderDark), RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items.forEach { screen ->
+                                val isSelected = currentRoute == screen.route
+
+                                val tileAccent = when (screen) {
+                                    Screen.Scan -> NeonB10
+                                    Screen.Import -> NeonB25
+                                    Screen.Database -> NeonPaton
+                                    Screen.Summary -> NeonZostaje
+                                    Screen.WebAdmin -> NeonB25
+                                }
+
+                                val count = when (screen) {
+                                    Screen.Import -> stagingList.size
+                                    Screen.Database -> inboundPackages.size
+                                    else -> 0
+                                }
+
+                                val animatedBgColor by androidx.compose.animation.animateColorAsState(
+                                    targetValue = if (isSelected) tileAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                    label = "TabBackground"
+                                )
+                                val animatedBorderColor by androidx.compose.animation.animateColorAsState(
+                                    targetValue = if (isSelected) tileAccent.copy(alpha = 0.75f) else Color.Transparent,
+                                    label = "TabBorder"
+                                )
+                                val animatedTextColor by androidx.compose.animation.animateColorAsState(
+                                    targetValue = if (isSelected) TextPrimary else TextMuted,
+                                    label = "TabText"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(animatedBgColor)
+                                        .border(BorderStroke(1.dp, animatedBorderColor), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            navController.navigate(screen.route) {
+                                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = screen.icon,
+                                            contentDescription = screen.title,
+                                            tint = if (isSelected) tileAccent else TextMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(3.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .background(
-                                                    if (isSelected) tileAccent else DarkBackgroundElevated,
-                                                    RoundedCornerShape(6.dp)
+                                        Text(
+                                            text = screen.title,
+                                            color = animatedTextColor,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            letterSpacing = 0.3.sp,
+                                            maxLines = 1
+                                        )
+                                        if (count > 0) {
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(
+                                                        if (isSelected) tileAccent else SurfaceVariantDark,
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (count > 999) "999+" else "$count",
+                                                    color = if (isSelected) Color(0xFF04101A) else TextSecondary,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold
                                                 )
-                                                .border(
-                                                    0.8.dp,
-                                                    if (isSelected) Color.White else BorderDark,
-                                                    RoundedCornerShape(6.dp)
-                                                )
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = if (count > 999) "999+" else "$count",
-                                                color = if (isSelected) Color.Black else TextSecondary,
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Black
-                                            )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Expandable Top Sector Status Panel
-                AnimatedVisibility(visible = showSectorWidget) {
-                    SectorWidgetPanel(viewModel = viewModel, onClose = { showSectorWidget = false })
+                    // Expandable Top Sector Status Panel
+                    AnimatedVisibility(visible = showSectorWidget) {
+                        SectorWidgetPanel(viewModel = viewModel, onClose = { showSectorWidget = false })
+                    }
                 }
-            } // Close Column
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .padding(innerPadding)
-                .fillMaxSize()
-                .background(DarkBackground)
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = Screen.Scan.route,
-                modifier = Modifier.fillMaxSize(),
-                enterTransition = { fadeIn(animationSpec = androidx.compose.animation.core.tween(200)) },
-                exitTransition = { fadeOut(animationSpec = androidx.compose.animation.core.tween(200)) }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .navigationBarsPadding()
+                    .fillMaxSize()
+                    .background(DarkBackground),
+                contentAlignment = Alignment.TopCenter
             ) {
-                composable(Screen.Scan.route) { ScanTab(viewModel) }
-                composable(Screen.Import.route) { ImportTab(viewModel) }
-                composable(Screen.Database.route) { DatabaseTab(viewModel) }
-                composable(Screen.Summary.route) { SummaryTab(viewModel) }
-                composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }
+                NavHost(
+                    navController = navController,
+                    startDestination = Screen.Scan.route,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isWideScreen) Modifier.widthIn(max = 840.dp) else Modifier),
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(220)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                    },
+                    exitTransition = { fadeOut(animationSpec = tween(160)) }
+                ) {
+                    composable(Screen.Scan.route) { ScanTab(viewModel) }
+                    composable(Screen.Import.route) { ImportTab(viewModel) }
+                    composable(Screen.Database.route) { DatabaseTab(viewModel) }
+                    composable(Screen.Summary.route) { SummaryTab(viewModel) }
+                    composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }
+                }
             }
         }
     }
-}
 
     if (showAuditLogDialog) {
         AuditLogDialog(
@@ -616,8 +711,8 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("👤", fontSize = 18.sp)
-                    Text("PROFIL I KONTO GOOGLE", fontWeight = FontWeight.Black, fontSize = 14.sp, color = TextPrimary)
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
+                    Text("PROFIL I KONTO GOOGLE", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
                 }
             },
             text = {
@@ -625,7 +720,6 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Active Operator Card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -634,18 +728,17 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("ZALOGOWANY OPERATOR:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                            Text(activeUser, fontSize = 14.sp, fontWeight = FontWeight.Black, color = NeonB25)
+                            Text("ZALOGOWANY OPERATOR", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+                            Text(activeUser, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NeonB25)
                             Text(
                                 if (isAdmin) "Rola: Administrator (Pełny dostęp)" else "Rola: Operator Magazynu",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (isAdmin) NeonError else NeonZostaje
                             )
                         }
                     }
 
-                    // Google Account / Email Card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -654,20 +747,20 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("ADRES E-MAIL / KONTO GOOGLE:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                            
+                            Text("ADRES E-MAIL / KONTO GOOGLE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+
                             if (isEditingEmail) {
                                 OutlinedTextField(
                                     value = editEmailText,
                                     onValueChange = { editEmailText = it },
-                                    label = { Text("E-mail powiadomień / Google", fontSize = 10.sp) },
+                                    label = { Text("E-mail powiadomień / Google", fontSize = 11.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = NeonB10,
                                         unfocusedBorderColor = BorderDark,
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
                                     )
                                 )
                                 Row(
@@ -685,9 +778,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                             isEditingEmail = false
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
-                                        shape = RoundedCornerShape(6.dp)
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
-                                        Text("ZAPISZ", fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                        Text("ZAPISZ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             } else {
@@ -699,47 +792,117 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     Text(
                                         text = userEmail ?: "Brak przypisanego adresu e-mail",
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (userEmail != null) Color.White else TextSecondary
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (userEmail != null) TextPrimary else TextSecondary
                                     )
                                     IconButton(
                                         onClick = {
                                             editEmailText = userEmail ?: ""
                                             isEditingEmail = true
                                         },
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Text("✏️", fontSize = 11.sp)
+                                        Icon(Icons.Filled.Edit, contentDescription = "Edytuj e-mail", tint = NeonB25, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
-                    // Switch account button
                     Button(
                         onClick = {
                             showProfileDialog = false
                             viewModel.logout()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.2f)),
-                        border = BorderStroke(1.dp, NeonError),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.16f)),
+                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
                     ) {
-                        Text("🔄 ZMIEŃ KONTO GOOGLE / WYLOGUJ", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = NeonError, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ZMIEŃ KONTO GOOGLE / WYLOGUJ", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showProfileDialog = false }) {
-                    Text("ZAMKNIJ", color = NeonB10, fontWeight = FontWeight.Black)
+                    Text("ZAMKNIJ", color = NeonB25, fontWeight = FontWeight.Bold)
                 }
             },
             containerColor = SurfaceDark,
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(18.dp)
         )
+    }
+
+    activePrintDraft?.let { draft ->
+        LabelPrintEditorDialog(
+            draft = draft,
+            templates = zebraTemplates,
+            printerConfig = zebraConfig,
+            connectionState = printerStatus,
+            onUpdateDraft = { viewModel.updatePrintDraft(it) },
+            onApplyTemplate = { viewModel.applyTemplateToDraft(it) },
+            onSaveTemplate = { name -> viewModel.saveCurrentDraftAsTemplate(name) },
+            onDeleteTemplate = { id -> viewModel.deleteLabelTemplate(id) },
+            onOpenPrinterConfig = { viewModel.openPrinterConfigDialog() },
+            onPrint = { viewModel.printCurrentLabelDraft() },
+            onDismiss = { viewModel.closePrintEditor() }
+        )
+    }
+
+    if (showPrinterConfigDialog) {
+        ZebraPrinterConfigDialog(
+            config = zebraConfig,
+            connectionState = printerStatus,
+            onDismiss = { viewModel.closePrinterConfigDialog() },
+            onSaveConfig = { viewModel.saveZebraConfig(it) },
+            onAddProfile = { name, ip, port -> viewModel.addZebraProfile(name, ip, port) },
+            onSelectProfile = { viewModel.selectZebraProfile(it) },
+            onDeleteProfile = { viewModel.deleteZebraProfile(it) },
+            onTestConnection = { ip, port -> viewModel.testZebraConnection(ip, port) },
+            onPrintTestLabel = { cfg -> viewModel.printTestZebraLabel(cfg) }
+        )
+    }
+}
+
+@Composable
+private fun HeaderActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (active) activeColor.copy(alpha = 0.18f) else SurfaceDark)
+                .border(
+                    1.dp,
+                    if (active) activeColor.copy(alpha = 0.7f) else BorderDark,
+                    RoundedCornerShape(10.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) activeColor else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }

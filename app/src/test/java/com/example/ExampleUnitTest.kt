@@ -452,6 +452,449 @@ class ExampleUnitTest {
         assertEquals(1, entries[1].colli)
         assertEquals(30.0, entries[1].weight ?: 0.0, 0.001)
     }
+
+    @Test
+    fun testDhlAndFedExSupportedAwbLengths() {
+        val dhl10 = "1234567890"
+        val fedex12 = "123456789012"
+        val fedex15 = "123456789012345"
+        val fedex20 = "12345678901234567890"
+        val fedex22 = "1234567890123456789012"
+
+        assertTrue(AwbValidator.isDhl(dhl10))
+        assertFalse(AwbValidator.isFedEx(dhl10))
+
+        listOf(fedex12, fedex15, fedex20, fedex22).forEach { awb ->
+            assertTrue("Expected FedEx match for $awb", AwbValidator.isFedEx(awb))
+            assertFalse("Expected non-DHL match for $awb", AwbValidator.isDhl(awb))
+        }
+    }
+
+    @Test
+    fun testZebraZplLabelGenerationAndDimensions() {
+        val cfg = com.example.data.ZebraPrinterConfig(
+            ipAddress = "192.168.1.150",
+            port = 9100,
+            labelWidthMm = 100,
+            labelHeightMm = 150,
+            dpi = 203,
+            darkness = 20,
+            printSpeed = 4,
+            useUtf8Polish = true
+        )
+        val draft = com.example.data.PrintLabelDraft(
+            awb = "1234567890",
+            carrier = "DHL",
+            sector = "PATON",
+            colliIndex = 1,
+            colliTotal = 3,
+            weightKg = 14.5,
+            operatorName = "Piotr",
+            timestamp = "12:30",
+            note = "Uwaga szkło",
+            copies = 2,
+            barcodeType = com.example.data.LabelBarcodeType.BOTH
+        )
+
+        val zpl = com.example.service.ZebraZplService.buildLabelZpl(draft, cfg)
+        assertTrue(zpl.contains("^XA"))
+        assertTrue(zpl.contains("^CI28"))
+        assertTrue(zpl.contains("^PW800"))
+        assertTrue(zpl.contains("^LL1200"))
+        assertTrue(zpl.contains("~SD20"))
+        assertTrue(zpl.contains("^PR4"))
+        assertTrue(zpl.contains("^PON"))
+        assertTrue(zpl.contains("^BCN,184,Y,N,N^FD1234567890^FS"))
+        assertTrue(zpl.contains("^BQN,2,6^FDQA,1234567890^FS"))
+        assertTrue(zpl.contains("1/3 szt."))
+        assertTrue(zpl.contains("14.5 kg"))
+        assertTrue(zpl.contains("^PQ2,0,1,Y"))
+        assertTrue(zpl.endsWith("^XZ"))
+    }
+
+    @Test
+    fun testZebraPolishTransliterationAndMultiColliSeries() {
+        val cfg = com.example.data.ZebraPrinterConfig(useUtf8Polish = false)
+        val draft = com.example.data.PrintLabelDraft(
+            awb = "794801750851",
+            carrier = "FEDEX",
+            sector = "B25",
+            colliIndex = 1,
+            colliTotal = 3,
+            note = "Półka żółta ąęłńóśźż",
+            printAllMultiColliSeries = true
+        )
+
+        val batchZpl = com.example.service.ZebraZplService.buildBatchZpl(draft, cfg)
+        assertTrue(batchZpl.contains("^CI0"))
+        assertTrue(batchZpl.contains("Polka zolta aelnoszz"))
+        assertTrue(batchZpl.contains("1/3 szt."))
+        assertTrue(batchZpl.contains("2/3 szt."))
+        assertTrue(batchZpl.contains("3/3 szt."))
+    }
+
+    @Test
+    fun testZebraCustomRawZplPlaceholdersAndHostStatus() {
+        val cfg = com.example.data.ZebraPrinterConfig(useUtf8Polish = true)
+        val draft = com.example.data.PrintLabelDraft(
+            awb = "9988776655",
+            sector = "WC",
+            carrier = "DHL",
+            colliIndex = 2,
+            colliTotal = 2,
+            weightKg = 8.0,
+            note = "Pilne",
+            locationSlot = "RAMPA 3",
+            referenceCode = "ZLC-99",
+            isPriority = true,
+            isFragile = true,
+            useCustomRawZpl = true,
+            rawZplOverride = "^XA^FO50,50^FD{{AWB}}-{{SECTOR}}-{{COLLI}}-{{LOCATION}}-{{REF}}-{{FLAGS}}-{{NOTE}}^FS^XZ"
+        )
+        val zpl = com.example.service.ZebraZplService.buildBatchZpl(draft, cfg)
+        assertEquals("^XA^FO50,50^FD9988776655-WC-2/2 szt.-RAMPA 3-ZLC-99-PRIORYTET • OSTROZNIE SZKLO-Pilne^FS^XZ", zpl)
+
+        val healthy = com.example.service.ZebraZplService.parseHostStatusLines(
+            listOf("030,0,0,1200,000,0,0,0,000,0,0,0")
+        )
+        assertTrue(healthy.contains("ONLINE"))
+
+        val paperOut = com.example.service.ZebraZplService.parseHostStatusLines(
+            listOf("030,1,1,1200,000,0,0,0,000,0,0,0")
+        )
+        assertTrue(paperOut.contains("BRAK PAPIERU"))
+        assertTrue(paperOut.contains("PAUZA"))
+    }
+
+    @Test
+    fun testZebraDpiScalingOrientationPriorityAndMultiPackageBatch() {
+        val cfg300 = com.example.data.ZebraPrinterConfig(
+            labelWidthMm = 100,
+            labelHeightMm = 150,
+            dpi = 300,
+            invertOrientation = true,
+            useUtf8Polish = true
+        )
+        val expressDraft = com.example.data.PrintLabelDraft(
+            awb = "794801750851123456",
+            carrier = "FEDEX",
+            sector = "PATON",
+            timestamp = "29.11.2026 14:30",
+            referenceCode = "ZLC-771",
+            isPriority = true,
+            isFragile = true,
+            layoutStyle = com.example.data.LabelLayoutStyle.EXPRESS_BOLD
+        )
+
+        val zpl300 = com.example.service.ZebraZplService.buildLabelZpl(expressDraft, cfg300)
+        assertTrue(zpl300.contains("^PW1200"))
+        assertTrue(zpl300.contains("^LL1800"))
+        assertTrue(zpl300.contains("^POI"))
+        assertTrue(zpl300.contains("!!! PRIORYTET !!!"))
+        assertTrue(zpl300.contains("OSTROZNIE - SZKLO"))
+        assertTrue(zpl300.contains("DATA I GODZINA"))
+        assertTrue(zpl300.contains("29.11.2026 14:30"))
+        assertTrue(zpl300.contains("ZLC-771"))
+        assertTrue(zpl300.contains("300 DPI"))
+
+        val cfg100x100 = com.example.data.ZebraPrinterConfig(
+            labelWidthMm = 100,
+            labelHeightMm = 100,
+            dpi = 203
+        )
+        val squareZpl = com.example.service.ZebraZplService.buildLabelZpl(
+            com.example.data.PrintLabelDraft(awb = "1234567890", sector = "B10"),
+            cfg100x100
+        )
+        assertTrue(squareZpl.contains("^PW800"))
+        assertTrue(squareZpl.contains("^LL800"))
+
+        val batchMulti = com.example.service.ZebraZplService.buildMultiPackageBatchZpl(
+            listOf(
+                com.example.data.PrintLabelDraft(awb = "1111111111", sector = "PATON", colliTotal = 2, printAllMultiColliSeries = true),
+                com.example.data.PrintLabelDraft(awb = "2222222222", sector = "B25", colliTotal = 1)
+            ),
+            cfg100x100
+        )
+        assertTrue(batchMulti.contains("1111111111"))
+        assertTrue(batchMulti.contains("2/2 szt."))
+        assertTrue(batchMulti.contains("2222222222"))
+    }
+
+    @Test
+    fun testBarcodeEncoderValidationChecksumsAndPatterns() {
+        // EAN-13 check digit & normalization
+        assertEquals(3, com.example.service.BarcodeEncoder.computeEan13CheckDigit("590123456789"))
+        assertEquals("5901234567893", com.example.service.BarcodeEncoder.normalizeEan13("590123456789"))
+        assertEquals("5901234567893", com.example.service.BarcodeEncoder.normalizeEan13("5901234567899"))
+
+        val badEan = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.EAN_13,
+            rawValue = "5901234567899",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 3
+        )
+        assertFalse(badEan.isValid)
+        assertEquals("5901234567893", badEan.suggestedFixValue)
+
+        // Code 39 invalid character sanitization
+        val badCode39 = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.CODE_39,
+            rawValue = "a1#b2",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 2
+        )
+        assertFalse(badCode39.isValid)
+        assertEquals("A1B2", badCode39.suggestedFixValue)
+
+        // ITF-14 odd digit leading zero padding
+        val oddItf = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.ITF_14,
+            rawValue = "12345",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 3
+        )
+        assertTrue(oddItf.isValid)
+        assertEquals("012345", oddItf.sanitizedValue)
+
+        // Narrow 203 DPI density warning for wide Code 128
+        val dense128 = com.example.service.BarcodeEncoder.validateBarcodePayload(
+            symbology = com.example.service.BarcodeSymbology.CODE_128,
+            rawValue = "VERY-LONG-WAREHOUSE-BARCODE-PAYLOAD-1234567890",
+            labelWidthMm = 100,
+            dpi = 203,
+            moduleWidth = 4
+        )
+        assertTrue(dense128.isDensityWarning)
+
+        // Deterministic 1D bar run-length patterns
+        listOf(
+            com.example.service.BarcodeSymbology.CODE_128 to "AWB-12345",
+            com.example.service.BarcodeSymbology.CODE_39 to "A1-B02",
+            com.example.service.BarcodeSymbology.EAN_13 to "5901234567893",
+            com.example.service.BarcodeSymbology.ITF_14 to "10590123456789"
+        ).forEach { (sym, value) ->
+            val barsA = com.example.service.BarcodeEncoder.encode1DBars(sym, value)
+            val barsB = com.example.service.BarcodeEncoder.encode1DBars(sym, value)
+            assertTrue("Expected non-empty bars for $sym", barsA.isNotEmpty())
+            assertEquals("Expected deterministic encoding for $sym", barsA, barsB)
+            assertTrue("All bar widths must be positive for $sym", barsA.all { it > 0 })
+        }
+
+        // Serial token formatting
+        assertEquals("0010", com.example.service.BarcodeEncoder.formatSerialToken(start = 10, step = 5, iterationIndex = 0, padDigits = 4))
+        assertEquals("0015", com.example.service.BarcodeEncoder.formatSerialToken(start = 10, step = 5, iterationIndex = 1, padDigits = 4))
+        assertEquals("0020", com.example.service.BarcodeEncoder.formatSerialToken(start = 10, step = 5, iterationIndex = 2, padDigits = 4))
+    }
+
+    @Test
+    fun testCustomBlockDesignZplAllSymbologiesBordersAndSerialSeries() {
+        val cfg = com.example.data.ZebraPrinterConfig(
+            labelWidthMm = 100,
+            labelHeightMm = 150,
+            dpi = 203,
+            useUtf8Polish = true
+        )
+        val blocks = listOf(
+            com.example.data.LabelBlock(
+                id = "b_hdr",
+                type = com.example.data.LabelBlockType.HEADER_BANNER,
+                text = "SERIA {{SEQ}} • {{SECTOR}}",
+                bannerStyle = com.example.data.BannerVisualStyle.INVERTED_SOLID
+            ),
+            com.example.data.LabelBlock(
+                id = "b_c39",
+                type = com.example.data.LabelBlockType.BARCODE,
+                barcodeSymbology = com.example.service.BarcodeSymbology.CODE_39,
+                barcodeData = "REG-{{SEQ}}",
+                barcodeHeightDots = 100,
+                barcodeModuleWidth = 2
+            ),
+            com.example.data.LabelBlock(
+                id = "b_ean",
+                type = com.example.data.LabelBlockType.BARCODE,
+                barcodeSymbology = com.example.service.BarcodeSymbology.EAN_13,
+                barcodeData = "5901234567893",
+                barcodeHeightDots = 110,
+                barcodeModuleWidth = 3
+            ),
+            com.example.data.LabelBlock(
+                id = "b_itf",
+                type = com.example.data.LabelBlockType.BARCODE,
+                barcodeSymbology = com.example.service.BarcodeSymbology.ITF_14,
+                barcodeData = "10590123456789",
+                barcodeHeightDots = 100,
+                barcodeModuleWidth = 3,
+                barcodeBearerFrame = true
+            ),
+            com.example.data.LabelBlock(
+                id = "b_dm",
+                type = com.example.data.LabelBlockType.BARCODE,
+                barcodeSymbology = com.example.service.BarcodeSymbology.DATA_MATRIX,
+                barcodeData = "DM-{{AWB}}-{{SEQ}}",
+                barcodeModuleWidth = 5
+            ),
+            com.example.data.LabelBlock(
+                id = "b_pdf",
+                type = com.example.data.LabelBlockType.BARCODE,
+                barcodeSymbology = com.example.service.BarcodeSymbology.PDF417,
+                barcodeData = "PDF417-{{AWB}}-{{SECTOR}}",
+                barcodeModuleWidth = 3
+            )
+        )
+
+        val doubleDesignDraft = com.example.data.PrintLabelDraft(
+            awb = "794801750851",
+            sector = "PATON",
+            isCustomBlockMode = true,
+            serialEnabled = true,
+            serialStart = 1,
+            serialStep = 1,
+            serialCount = 3,
+            serialPadDigits = 4,
+            customDesign = com.example.data.CustomLabelDesign(
+                borderStyle = com.example.data.LabelBorderStyle.DOUBLE,
+                marginDots = 24,
+                density = com.example.data.LabelDensityPreset.COMPACT,
+                blocks = blocks
+            )
+        )
+
+        val batchZpl = com.example.service.ZebraZplService.buildBatchZpl(doubleDesignDraft, cfg)
+        assertTrue(batchZpl.contains("^B3N,N,100,Y,N^FDREG-0001^FS"))
+        assertTrue(batchZpl.contains("REG-0002"))
+        assertTrue(batchZpl.contains("REG-0003"))
+        assertTrue(batchZpl.contains("^BEN,110,Y,N^FD5901234567893^FS"))
+        assertTrue(batchZpl.contains("^B2N,100,Y,N,N^FD10590123456789^FS"))
+        assertTrue(batchZpl.contains("^GB"))
+        assertTrue(batchZpl.contains("^BXN,5,200^FDDM-794801750851-0001^FS"))
+        assertTrue(batchZpl.contains("^B7N,"))
+        // Double border creates two ^GB boxes at margin 24 and inset 32
+        assertTrue(batchZpl.contains("^FO24,24^GB752,1152,5^FS"))
+        assertTrue(batchZpl.contains("^FO32,32^GB736,1136,3^FS"))
+
+        val cornersDraft = doubleDesignDraft.copy(
+            serialEnabled = false,
+            customDesign = doubleDesignDraft.customDesign.copy(
+                borderStyle = com.example.data.LabelBorderStyle.CORNERS_ONLY
+            )
+        )
+        val cornersZpl = com.example.service.ZebraZplService.buildCustomDesignZpl(cornersDraft, cfg)
+        assertTrue(cornersZpl.contains("^FO24,24^GB44,5,5^FS"))
+        assertTrue(cornersZpl.contains("^FO24,24^GB5,44,5^FS"))
+    }
+
+    @Test
+    fun testZebraSocketServiceLoopbackRawZplDeliveryAndHostStatus() = kotlinx.coroutines.runBlocking {
+        // 1. Validation failures
+        val blankIpRes = com.example.service.ZebraSocketService.sendZpl(ip = "  ", port = 9100, zpl = "^XA^XZ")
+        assertTrue(blankIpRes.isFailure)
+
+        val badPortRes = com.example.service.ZebraSocketService.sendZpl(ip = "127.0.0.1", port = 70000, zpl = "^XA^XZ")
+        assertTrue(badPortRes.isFailure)
+
+        val blankZplRes = com.example.service.ZebraSocketService.sendZpl(ip = "127.0.0.1", port = 9100, zpl = "   ")
+        assertTrue(blankZplRes.isFailure)
+
+        // 2. Real loopback TCP ServerSocket verifying UTF-8 ZPL streaming
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            val port = server.localPort
+            val receivedUtf8 = java.util.concurrent.CompletableFuture<String>()
+            val acceptThread = Thread {
+                server.accept().use { client ->
+                    val bytes = client.getInputStream().readBytes()
+                    receivedUtf8.complete(String(bytes, Charsets.UTF_8))
+                }
+            }
+            acceptThread.start()
+
+            val zplPayload = "^XA\n^CI28\n^FO40,40^FDZażółć gęślą jaźń^FS\n^XZ"
+            val sendRes = com.example.service.ZebraSocketService.sendZpl(
+                ip = "127.0.0.1",
+                port = port,
+                zpl = zplPayload,
+                useUtf8Polish = true
+            )
+            assertTrue(sendRes.isSuccess)
+            val job = sendRes.getOrThrow()
+            assertEquals("UTF-8", job.encodingName)
+            assertEquals(zplPayload.toByteArray(Charsets.UTF_8).size, job.bytesSent)
+            assertEquals(zplPayload, receivedUtf8.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            acceptThread.join(2000)
+
+            // 3. US-ASCII transliteration mode over TCP socket
+            val receivedAscii = java.util.concurrent.CompletableFuture<String>()
+            val asciiThread = Thread {
+                server.accept().use { client ->
+                    val bytes = client.getInputStream().readBytes()
+                    receivedAscii.complete(String(bytes, Charsets.US_ASCII))
+                }
+            }
+            asciiThread.start()
+
+            val asciiRes = com.example.service.ZebraSocketService.sendZpl(
+                ip = "127.0.0.1",
+                port = port,
+                zpl = "^XA^FDPółka^FS^XZ",
+                useUtf8Polish = false
+            )
+            assertTrue(asciiRes.isSuccess)
+            assertEquals("US-ASCII", asciiRes.getOrThrow().encodingName)
+            assertEquals("^XA^FDPolka^FS^XZ", receivedAscii.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            asciiThread.join(2000)
+
+            // 4. ~HS Host Status query + pre-print guard when paper is out & head is up
+            val hsRequestSeen = java.util.concurrent.CompletableFuture<String>()
+            val hsThread = Thread {
+                server.accept().use { client ->
+                    val reader = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    val req = reader.readLine()
+                    hsRequestSeen.complete(req)
+                    val out = client.getOutputStream()
+                    // Line 1: paperOut=1 (index 1), paused=0
+                    out.write("\u0002030,1,0,1200,000,0,0,0,000,0,0,0\u0003\r\n".toByteArray(Charsets.US_ASCII))
+                    // Line 2: headUp=1 (index 2), ribbonOut=1 (index 3)
+                    out.write("\u0002000,0,1,1,0,2,6,0,00000000,1,000\u0003\r\n".toByteArray(Charsets.US_ASCII))
+                    out.write("\u00021234,0\u0003\r\n".toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
+            }
+            hsThread.start()
+
+            val statusRes = com.example.service.ZebraSocketService.queryHostStatus(ip = "127.0.0.1", port = port)
+            assertTrue(statusRes.isSuccess)
+            assertEquals("~HS", hsRequestSeen.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            val status = statusRes.getOrThrow()
+            assertTrue(status.paperOut)
+            assertTrue(status.headUp)
+            assertTrue(status.ribbonOut)
+            assertTrue(status.hasBlockingAlert)
+            assertTrue(status.alerts.contains("BRAK PAPIERU"))
+            assertTrue(status.alerts.contains("OTWARTA GŁOWICA"))
+            hsThread.join(2000)
+
+            // 5. verifyHostStatusFirst = true aborts print cleanly when paper is out
+            val guardThread = Thread {
+                server.accept().use { client ->
+                    client.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
+                    val out = client.getOutputStream()
+                    out.write("\u0002030,1,0,1200,000,0,0,0,000,0,0,0\u0003\r\n".toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
+            }
+            guardThread.start()
+            val guardedPrint = com.example.service.ZebraSocketService.sendZpl(
+                ip = "127.0.0.1",
+                port = port,
+                zpl = "^XA^XZ",
+                verifyHostStatusFirst = true
+            )
+            assertTrue(guardedPrint.isFailure)
+            assertTrue(guardedPrint.exceptionOrNull()?.message?.contains("BRAK PAPIERU") == true)
+            guardThread.join(2000)
+        }
+    }
 }
-
-

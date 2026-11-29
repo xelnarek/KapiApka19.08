@@ -34,4 +34,113 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertTrue(pdfFile.exists())
     org.junit.Assert.assertTrue("PDF file size should be > 1024 bytes", pdfFile.length() > 1024)
   }
+
+  @Test
+  fun `verify admin panel HTML and offline vendor assets are valid`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val html = context.assets.open("admin_panel.html").bufferedReader().use { it.readText() }
+    org.junit.Assert.assertTrue(html.contains("<div class=\"flex items-center gap-2 shrink-0\">"))
+    org.junit.Assert.assertTrue(html.contains("status === 'ONLINE'"))
+    org.junit.Assert.assertTrue(html.contains("/api/bulk_update"))
+    org.junit.Assert.assertTrue(html.contains("escapeHtml("))
+
+    listOf(
+      "vendor/tailwindcss.js",
+      "vendor/lucide.min.js",
+      "vendor/chart.umd.min.js",
+      "vendor/JsBarcode.all.min.js",
+      "vendor/fonts/plus_jakarta_sans.ttf",
+      "vendor/fonts/jetbrains_mono.ttf"
+    ).forEach { assetPath ->
+      context.assets.open(assetPath).use { stream ->
+        org.junit.Assert.assertTrue("Asset $assetPath should not be empty", stream.available() > 0)
+      }
+    }
+  }
+
+  @Test
+  fun `verify LocalWebServer handles UTF8 bulk POST and vendor routes without stalling`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val updates = mutableListOf<Triple<String, String, String>>()
+    val added = mutableListOf<String>()
+    val testPort = java.net.ServerSocket(0).use { it.localPort }
+
+    val server = com.example.service.LocalWebServer(
+      context = context,
+      port = testPort,
+      packagesJsonProvider = { "[]" },
+      logsJsonProvider = { "[]" },
+      onUpdateStatus = { id, status, dest -> updates.add(Triple(id, status, dest)) },
+      onDeletePackage = {},
+      onAddPackage = { awb, _, _, _, _ -> added.add(awb) }
+    )
+    server.start()
+    try {
+      // Wait briefly for server socket bind
+      var attempts = 0
+      while (!server.isRunning && attempts < 20) {
+        Thread.sleep(50)
+        attempts++
+      }
+      org.junit.Assert.assertTrue("LocalWebServer should be running", server.isRunning)
+
+      // Test UTF-8 POST /api/bulk_update (Polish diacritics ensure byte-length != char-length)
+      val updateConn = java.net.URL("http://127.0.0.1:$testPort/api/bulk_update").openConnection() as java.net.HttpURLConnection
+      updateConn.requestMethod = "POST"
+      updateConn.connectTimeout = 2000
+      updateConn.readTimeout = 2000
+      updateConn.doOutput = true
+      updateConn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      val payload = """{"ids":["1234567890"],"status":"ZOSTAJE","dest":"ŻÓŁĆ-PATON"}""".toByteArray(Charsets.UTF_8)
+      updateConn.outputStream.use { it.write(payload) }
+      org.junit.Assert.assertEquals(200, updateConn.responseCode)
+      updateConn.disconnect()
+
+      org.junit.Assert.assertEquals(1, updates.size)
+      org.junit.Assert.assertEquals("ŻÓŁĆ-PATON", updates.first().third)
+
+      // Test /vendor asset serving
+      val vendorConn = java.net.URL("http://127.0.0.1:$testPort/vendor/lucide.min.js").openConnection() as java.net.HttpURLConnection
+      vendorConn.connectTimeout = 2000
+      vendorConn.readTimeout = 2000
+      org.junit.Assert.assertEquals(200, vendorConn.responseCode)
+      org.junit.Assert.assertTrue(vendorConn.contentType.contains("application/javascript"))
+      vendorConn.disconnect()
+    } finally {
+      server.stop()
+    }
+  }
+
+  @Test
+  fun `verify AwbValidator detects DHL and FedEx across supported AWB lengths`() {
+    val dhl10 = "1234567890"
+    val fedex12 = "123456789012"
+    val fedex15 = "123456789012345"
+    val fedex20 = "12345678901234567890"
+    val fedex22 = "1234567890123456789012"
+
+    org.junit.Assert.assertTrue(com.example.data.AwbValidator.isDhl(dhl10))
+    org.junit.Assert.assertFalse(com.example.data.AwbValidator.isFedEx(dhl10))
+
+    listOf(fedex12, fedex15, fedex20, fedex22).forEach { awb ->
+      org.junit.Assert.assertTrue("Expected FedEx match for $awb", com.example.data.AwbValidator.isFedEx(awb))
+      org.junit.Assert.assertFalse("Expected non-DHL match for $awb", com.example.data.AwbValidator.isDhl(awb))
+    }
+  }
+
+  @Test
+  fun `verify AppViewModel processing and diagnostic flags`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.viewmodel.AppViewModel(application)
+
+    org.junit.Assert.assertFalse(viewModel.isScanProcessing.value)
+    org.junit.Assert.assertFalse(viewModel.isReportProcessing.value)
+    org.junit.Assert.assertFalse(viewModel.isGeneratingAuditPdf.value)
+    org.junit.Assert.assertFalse(viewModel.isSendingReportEmail.value)
+
+    viewModel.runSystemTests()
+    val runningResults = viewModel.testResults.value
+    org.junit.Assert.assertEquals(6, runningResults.size)
+    org.junit.Assert.assertTrue(runningResults.all { it.status == "RUNNING" })
+  }
 }

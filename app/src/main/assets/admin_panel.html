@@ -5,56 +5,68 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KapiKluska Control Tower — Enterprise WMS</title>
   
-  <!-- Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <!-- JsBarcode -->
-  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-  
-  <!-- Firebase Compat (100% Reliable in WebViews, local files, and browsers) -->
-  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+  <!-- Local Offline Vendor Bundles (with CDN fallback for standalone HTML export) -->
+  <script src="vendor/tailwindcss.js" onerror="this.onerror=null;this.onload=function(){if(window.applyTailwindTheme)window.applyTailwindTheme();};this.src='https://cdn.tailwindcss.com'"></script>
+  <script src="vendor/lucide.min.js" onerror="this.onerror=null;this.onload=function(){if(window.safeCreateIcons)window.safeCreateIcons();};this.src='https://unpkg.com/lucide@latest'"></script>
+  <script src="vendor/chart.umd.min.js" onerror="this.onerror=null;this.onload=function(){if(window.updateActivityChart)window.updateActivityChart();};this.src='https://cdn.jsdelivr.net/npm/chart.js'"></script>
+  <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js'"></script>
+
+  <!-- Firebase Compat (async so offline WebView / LAN never blocks startup) -->
+  <script async src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script async src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
 
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace']
-          },
-          colors: {
-            obsidian: {
-              950: '#06090e',
-              900: '#0a0f18',
-              850: '#0f1623',
-              800: '#151e2e',
-              700: '#1f2b40'
+    window.applyTailwindTheme = function() {
+      if (typeof tailwind === 'undefined') return;
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace']
             },
-            wms: {
-              brand: '#3b82f6',
-              cyan: '#06b6d4',
-              emerald: '#10b981',
-              amber: '#f59e0b',
-              purple: '#a855f7',
-              rose: '#f43f5e'
+            colors: {
+              obsidian: {
+                950: '#070b12',
+                900: '#0d1321',
+                850: '#121a2b',
+                800: '#19243a',
+                700: '#22304c'
+              },
+              wms: {
+                brand: '#60a5fa',
+                cyan: '#38bdf8',
+                emerald: '#34d399',
+                amber: '#fbbf24',
+                purple: '#a78bfa',
+                rose: '#f43f5e'
+              }
             }
           }
         }
-      }
-    }
+      };
+    };
+    window.applyTailwindTheme();
   </script>
 
   <style>
+    /* Offline Local Fonts */
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('vendor/fonts/plus_jakarta_sans.ttf') format('truetype');
+      font-weight: 200 800;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      src: url('vendor/fonts/jetbrains_mono.ttf') format('truetype');
+      font-weight: 200 800;
+      font-style: normal;
+      font-display: swap;
+    }
+
     /* Custom Scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: rgba(10, 15, 24, 0.6); }
@@ -125,8 +137,15 @@
         top: 0 !important;
         width: 100mm !important;
         height: 150mm !important;
+        min-height: 0 !important;
+        max-width: none !important;
+        min-width: 0 !important;
         padding: 5mm !important;
         border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        zoom: 1 !important;
+        transform: none !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
@@ -147,6 +166,14 @@
         left: 0 !important;
         top: 0 !important;
         width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        zoom: 1 !important;
+        transform: none !important;
         z-index: 999999 !important;
       }
     }
@@ -190,8 +217,9 @@
         </div>
       </div>
 
+      <div class="flex items-center gap-2 shrink-0">
         <!-- PDF Master Audit Download Button -->
-        <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" title="Pobierz oficjalny raport Master Audytu Technicznego i Wyceny (12 stron PDF)" class="p-2 sm:px-3 sm:py-2 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5 text-xs font-bold shadow-sm">
+        <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" title="Pobierz oficjalny raport Master Audytu Technicznego i Wyceny (12 stron PDF)" class="audit-pdf-link p-2 sm:px-3 sm:py-2 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5 text-xs font-bold shadow-sm">
           <i data-lucide="file-down" class="w-4 h-4 text-emerald-400"></i>
           <span class="hidden sm:inline">Master Audyt PDF</span>
         </a>
@@ -219,30 +247,30 @@
 
     <!-- NAVIGATION TABS -->
     <nav class="bg-obsidian-900/90 border-b border-white/5 px-4 lg:px-6 py-2 flex items-center gap-2 overflow-x-auto">
-      <button data-tab="view-dashboard" class="tab-btn active px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 bg-blue-600/20 text-blue-400 border border-blue-500/30">
+      <button data-tab="view-dashboard" class="tab-btn active px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 shrink-0">
         <i data-lucide="layout-grid" class="w-4 h-4"></i>
         <span>Pulpit Operacyjny</span>
       </button>
-      <button data-tab="view-analytics" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5">
+      <button data-tab="view-analytics" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5 shrink-0">
         <i data-lucide="trending-up" class="w-4 h-4"></i>
         <span>Analityka & Wykresy</span>
       </button>
-      <button data-tab="view-audit" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5">
+      <button data-tab="view-audit" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5 shrink-0">
         <i data-lucide="shield-check" class="w-4 h-4"></i>
         <span>Dziennik Audytu (Audit Trail)</span>
       </button>
-      <button data-tab="view-leaderboard" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5">
+      <button data-tab="view-leaderboard" class="tab-btn px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 text-slate-400 hover:text-slate-200 hover:bg-white/5 shrink-0">
         <i data-lucide="award" class="w-4 h-4"></i>
         <span>Ranking Operatorów</span>
       </button>
-      <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" class="ml-auto px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 shrink-0">
+      <a href="/audyt.pdf" target="_blank" download="Audyt_Techniczny_KapiKluska_WMS.pdf" class="audit-pdf-link ml-auto px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 shrink-0">
         <i data-lucide="file-text" class="w-4 h-4"></i>
         <span>📄 Pobierz Master Audyt PDF (12 stron)</span>
       </a>
     </nav>
 
     <!-- FLOATING BULK ACTIONS TOOLBAR (Pojawia się gdy zaznaczono paczki) -->
-    <div id="bulk-toolbar" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 glass-panel border border-blue-500/40 rounded-2xl px-5 py-3 shadow-[0_10px_35px_rgba(0,0,0,0.6)] flex items-center gap-4 transition-all">
+    <div id="bulk-toolbar" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 glass-panel border border-blue-500/40 rounded-2xl px-3 sm:px-5 py-2.5 sm:py-3 max-w-[95vw] w-max shadow-[0_10px_35px_rgba(0,0,0,0.6)] flex flex-wrap items-center justify-center gap-2 sm:gap-4 transition-all">
       <div class="flex items-center gap-2 text-xs font-bold text-white">
         <span class="w-2.5 h-2.5 rounded-full bg-blue-400 animate-pulse"></span>
         <span>Zaznaczono: <strong id="bulk-count" class="text-cyan-400 text-sm font-mono">0</strong> paczek</span>
@@ -779,19 +807,29 @@
   </div>
 
   <!-- MODAL: PRINT PROTOCOL A4 -->
-  <div id="protocol-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel border border-white/20 rounded-2xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+  <div id="protocol-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+    <div class="glass-panel border border-white/20 rounded-2xl max-w-6xl w-[97vw] h-[94vh] p-4 sm:p-5 shadow-2xl flex flex-col gap-3 overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3 shrink-0">
+        <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
           <i data-lucide="printer" class="w-4 h-4 text-purple-400"></i>
-          <span>Protokół Przekazania Przesyłek (Wydruk A4)</span>
+          <span>Protokół Przekazania Przesyłek (Podgląd A4)</span>
         </h3>
-        <button id="close-protocol-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1 bg-obsidian-950/90 border border-white/10 rounded-lg p-1 text-[11px] font-mono">
+            <span class="text-slate-400 px-1.5 hidden sm:inline">Skala:</span>
+            <button type="button" data-proto-zoom="auto" class="proto-zoom-btn px-2 py-1 rounded bg-purple-600/30 text-purple-300 border border-purple-500/40 font-bold transition">Dopasuj</button>
+            <button type="button" data-proto-zoom="0.85" class="proto-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">85%</button>
+            <button type="button" data-proto-zoom="1" class="proto-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">100%</button>
+            <button type="button" data-proto-zoom="1.25" class="proto-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">125%</button>
+            <button type="button" data-proto-zoom="1.5" class="proto-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">150%</button>
+          </div>
+          <button id="close-protocol-btn" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
         <div>
           <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kurier / Przewoźnik</label>
           <input type="text" id="proto-carrier" value="DHL Express" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
@@ -806,62 +844,66 @@
         </div>
       </div>
 
-      <!-- Podgląd wydruku A4 -->
-      <div id="protocol-print-area" class="bg-white text-slate-900 p-6 rounded-xl border border-slate-300 font-sans text-xs">
-        <div class="flex justify-between items-start border-b-2 border-slate-900 pb-3 mb-4">
+      <!-- Powiększony, wyraźny podgląd wydruku A4 z dopasowaniem do ekranu telefonu -->
+      <div id="protocol-preview-stage" class="flex-1 min-h-0 overflow-auto bg-slate-950/90 border border-white/10 rounded-xl p-3 sm:p-8 flex justify-center items-start">
+        <div id="protocol-print-area" style="zoom: 1;" class="bg-white text-slate-900 w-full min-w-[660px] max-w-[820px] min-h-[820px] p-8 sm:p-11 rounded-lg border border-slate-300 font-sans text-sm shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex flex-col justify-between">
           <div>
-            <h1 class="text-lg font-black tracking-tight text-slate-900">PROTOKÓŁ PRZEKAZANIA PRZESYŁEK</h1>
-            <p class="text-[11px] text-slate-600 font-semibold">Magazyn Główny KapiKluska WMS • DTA Logistics</p>
-          </div>
-          <div class="text-right">
-            <div id="proto-date" class="font-mono font-bold text-slate-800">Data: --</div>
-            <div id="proto-doc-num" class="text-[10px] text-slate-500 font-mono">NR: KK-2026/08/--</div>
-          </div>
-        </div>
+            <div class="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-5">
+              <div>
+                <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-900">PROTOKÓŁ PRZEKAZANIA PRZESYŁEK</h1>
+                <p class="text-xs sm:text-sm text-slate-600 font-semibold mt-0.5">Magazyn Główny KapiKluska WMS • DTA Logistics</p>
+              </div>
+              <div class="text-right">
+                <div id="proto-date" class="font-mono font-bold text-sm text-slate-800">Data: --</div>
+                <div id="proto-doc-num" class="text-xs text-slate-500 font-mono mt-0.5">NR: KK-2026/08/--</div>
+              </div>
+            </div>
 
-        <div class="grid grid-cols-2 gap-4 bg-slate-100 p-3 rounded-lg mb-4 text-[11px]">
-          <div>
-            <span class="text-slate-500 font-bold">Wydający (Magazyn):</span> <strong id="proto-issuer">Admin Piotr</strong><br>
-            <span class="text-slate-500 font-bold">Przewoźnik:</span> <strong id="proto-view-carrier">DHL Express</strong>
-          </div>
-          <div>
-            <span class="text-slate-500 font-bold">Kierowca / Odbierający:</span> <strong id="proto-view-driver">Brak</strong><br>
-            <span class="text-slate-500 font-bold">Pojazd:</span> <strong id="proto-view-plates">Brak</strong>
-          </div>
-        </div>
+            <div class="grid grid-cols-2 gap-4 bg-slate-100 border border-slate-200 p-4 rounded-lg mb-5 text-xs sm:text-sm leading-relaxed">
+              <div>
+                <span class="text-slate-500 font-bold">Wydający (Magazyn):</span> <strong id="proto-issuer" class="text-slate-900">Admin Piotr</strong><br>
+                <span class="text-slate-500 font-bold">Przewoźnik:</span> <strong id="proto-view-carrier" class="text-slate-900">DHL Express</strong>
+              </div>
+              <div>
+                <span class="text-slate-500 font-bold">Kierowca / Odbierający:</span> <strong id="proto-view-driver" class="text-slate-900">Brak</strong><br>
+                <span class="text-slate-500 font-bold">Pojazd:</span> <strong id="proto-view-plates" class="text-slate-900">Brak</strong>
+              </div>
+            </div>
 
-        <table class="w-full text-left border border-slate-300 mb-6 text-[10px]">
-          <thead class="bg-slate-200 border-b border-slate-300 font-bold">
-            <tr>
-              <th class="p-1.5 border-r border-slate-300">Lp.</th>
-              <th class="p-1.5 border-r border-slate-300">Numer AWB</th>
-              <th class="p-1.5 border-r border-slate-300">Sektor</th>
-              <th class="p-1.5 border-r border-slate-300">Colli</th>
-              <th class="p-1.5">Waga (kg)</th>
-            </tr>
-          </thead>
-          <tbody id="proto-table-body" class="divide-y divide-slate-300">
-            <!-- Injected by JS -->
-          </tbody>
-        </table>
-
-        <div class="grid grid-cols-2 gap-8 pt-8 border-t border-slate-400 text-center">
-          <div>
-            <div class="h-10 border-b border-dashed border-slate-400"></div>
-            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis osoby wydającej (Magazynier)</p>
+            <table class="w-full text-left border border-slate-300 mb-8 text-xs sm:text-sm">
+              <thead class="bg-slate-200 border-b-2 border-slate-400 font-bold text-slate-800">
+                <tr>
+                  <th class="p-2.5 border-r border-slate-300 w-12">Lp.</th>
+                  <th class="p-2.5 border-r border-slate-300">Numer AWB</th>
+                  <th class="p-2.5 border-r border-slate-300">Sektor</th>
+                  <th class="p-2.5 border-r border-slate-300">Colli</th>
+                  <th class="p-2.5">Waga (kg)</th>
+                </tr>
+              </thead>
+              <tbody id="proto-table-body" class="divide-y divide-slate-300">
+                <!-- Injected by JS -->
+              </tbody>
+            </table>
           </div>
-          <div>
-            <div class="h-10 border-b border-dashed border-slate-400"></div>
-            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis kierowcy (Potwierdzenie odbioru)</p>
+
+          <div class="grid grid-cols-2 gap-10 pt-8 border-t border-slate-400 text-center">
+            <div>
+              <div class="h-14 border-b border-dashed border-slate-400"></div>
+              <p class="text-xs text-slate-600 font-semibold mt-1.5">Podpis osoby wydającej (Magazynier)</p>
+            </div>
+            <div>
+              <div class="h-14 border-b border-dashed border-slate-400"></div>
+              <p class="text-xs text-slate-600 font-semibold mt-1.5">Podpis kierowcy (Potwierdzenie odbioru)</p>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
-        <button type="button" id="cancel-protocol-btn" class="px-4 py-2 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-slate-300 text-xs font-bold">
+      <div class="pt-3 border-t border-white/10 flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="cancel-protocol-btn" class="px-4 py-2.5 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-white/10">
           Zamknij
         </button>
-        <button id="do-print-protocol-btn" class="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5">
+        <button id="do-print-protocol-btn" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5">
           <i data-lucide="printer" class="w-4 h-4"></i>
           <span>Wydrukuj Protokół A4</span>
         </button>
@@ -870,35 +912,54 @@
   </div>
 
   <!-- MODAL: PRINT BARCODE LABEL -->
-  <div id="label-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel border border-white/20 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+  <div id="label-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+    <div class="glass-panel border border-white/20 rounded-2xl max-w-2xl w-[96vw] max-h-[94vh] p-4 sm:p-5 shadow-2xl flex flex-col gap-3 overflow-hidden text-center">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3 shrink-0">
+        <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
           <i data-lucide="barcode" class="w-4 h-4 text-cyan-400"></i>
-          <span>Etykieta Termiczna 100x150mm</span>
+          <span>Etykieta Termiczna 100×150mm (Podgląd)</span>
         </h3>
-        <button id="close-label-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <div id="print-area" class="bg-white text-black p-4 rounded-xl shadow-md flex flex-col items-center">
-        <h4 class="text-xs font-black uppercase tracking-wider text-slate-800">KapiKluska WMS Logistics</h4>
-        <div id="label-dest" class="text-3xl font-black font-mono my-2 text-slate-900 border-2 border-black px-4 py-1 rounded">PATON</div>
-        <svg id="label-barcode" class="w-full max-w-[280px] my-2"></svg>
-        <div id="label-awb" class="font-mono text-sm font-bold text-slate-900 tracking-wider">JJD00000000000</div>
-        <div class="flex justify-between w-full text-[10px] font-bold text-slate-700 mt-3 pt-2 border-t border-slate-300">
-          <span>Colli: <strong id="label-colli">1/1</strong></span>
-          <span>Waga: <strong id="label-weight">-- kg</strong></span>
-          <span>Data: <strong id="label-date">2026-08-22</strong></span>
+        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1 bg-obsidian-950/90 border border-white/10 rounded-lg p-1 text-[11px] font-mono">
+            <span class="text-slate-400 px-1.5 hidden sm:inline">Skala:</span>
+            <button type="button" data-label-zoom="auto" class="label-zoom-btn px-2 py-1 rounded bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 font-bold transition">Dopasuj</button>
+            <button type="button" data-label-zoom="1" class="label-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">100%</button>
+            <button type="button" data-label-zoom="1.25" class="label-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">125%</button>
+            <button type="button" data-label-zoom="1.5" class="label-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition">150%</button>
+          </div>
+          <button id="close-label-btn" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
         </div>
       </div>
 
-      <div class="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
-        <button type="button" id="cancel-label-btn" class="px-4 py-2 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-slate-300 text-xs font-bold">
+      <div id="label-preview-stage" class="flex-1 min-h-0 overflow-auto bg-slate-950/90 border border-white/10 rounded-xl p-3 sm:p-8 flex items-center justify-center">
+        <div id="print-area" style="zoom: 1;" class="bg-white text-black w-full max-w-[440px] min-h-[540px] p-7 sm:p-9 rounded-xl border border-slate-300 shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex flex-col items-center justify-between">
+          <div class="w-full border-b-2 border-slate-900 pb-3 text-center">
+            <h4 class="text-sm sm:text-base font-black uppercase tracking-widest text-slate-900">KapiKluska WMS Logistics</h4>
+            <p class="text-[11px] font-mono font-semibold text-slate-600 mt-0.5">ETYKIETA TRANSPORTOWA 100×150MM</p>
+          </div>
+
+          <div id="label-dest" class="text-5xl sm:text-6xl font-black font-mono my-4 text-slate-950 border-4 border-black px-8 py-3 rounded-lg tracking-wider bg-slate-50">PATON</div>
+
+          <div class="w-full flex flex-col items-center my-2">
+            <svg id="label-barcode" class="w-full max-w-[380px] min-h-[100px]"></svg>
+            <div id="label-awb" class="font-mono text-xl sm:text-2xl font-extrabold text-slate-950 tracking-widest mt-2">JJD00000000000</div>
+          </div>
+
+          <div class="flex justify-between items-center w-full text-xs sm:text-sm font-bold text-slate-800 mt-4 pt-3 border-t-2 border-slate-400">
+            <span>Colli: <strong id="label-colli" class="font-mono text-slate-950">1/1</strong></span>
+            <span>Waga: <strong id="label-weight" class="font-mono text-slate-950">-- kg</strong></span>
+            <span>Data: <strong id="label-date" class="font-mono text-slate-950">2026-08-22</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-white/10 flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="cancel-label-btn" class="px-4 py-2.5 rounded-xl bg-obsidian-850 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-white/10">
           Zamknij
         </button>
-        <button id="do-print-label-btn" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5">
+        <button id="do-print-label-btn" class="px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5">
           <i data-lucide="printer" class="w-4 h-4"></i>
           <span>Drukuj Etykietę</span>
         </button>
@@ -999,9 +1060,29 @@
       }
     };
 
+    // Safe Helpers
+    let lastPackagesDigest = '';
+    let lastLogsDigest = '';
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    window.safeCreateIcons = function() {
+      if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+        try { lucide.createIcons(); } catch (_) {}
+      }
+    };
+
     // Toast Notification System
     function showToast(message, type = 'info') {
       const container = document.getElementById('toast-container');
+      if (!container) return;
       const toast = document.createElement('div');
       const colors = {
         success: 'bg-emerald-600/90 border-emerald-400 text-white',
@@ -1010,7 +1091,7 @@
         warning: 'bg-amber-600/90 border-amber-400 text-white'
       };
       toast.className = `px-4 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 transform transition-all duration-300 opacity-0 translate-y-2 pointer-events-auto ${colors[type] || colors.info}`;
-      toast.innerHTML = `<span>${message}</span>`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
       container.appendChild(toast);
       
       requestAnimationFrame(() => {
@@ -1027,11 +1108,16 @@
     function setConnectionStatus(status, label) {
       const dot = document.getElementById('net-status-dot');
       const text = document.getElementById('net-status-text');
+      if (!dot || !text) return;
       connectionType = status;
 
       if (status === 'NATIVE') {
         dot.className = "w-2 h-2 rounded-full bg-emerald-400 live-pulse shadow-[0_0_8px_#10b981]";
         text.innerText = "Mostek Android (Live)";
+        text.className = "text-emerald-400 font-bold uppercase tracking-wider text-[11px]";
+      } else if (status === 'ONLINE') {
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 live-pulse shadow-[0_0_8px_#10b981]";
+        text.innerText = label || "Serwer LAN (Live)";
         text.className = "text-emerald-400 font-bold uppercase tracking-wider text-[11px]";
       } else if (status === 'FIREBASE') {
         dot.className = "w-2 h-2 rounded-full bg-cyan-400 live-pulse shadow-[0_0_8px_#06b6d4]";
@@ -1045,11 +1131,11 @@
     }
 
     // Load from Native Android Bridge
-    function syncFromNativeBridge() {
+    function syncFromNativeBridge(forceRender = false) {
       if (!window.AndroidBridge) return false;
       try {
-        const pkgsJson = window.AndroidBridge.getPackagesJson();
-        const logsJson = window.AndroidBridge.getAuditLogsJson();
+        const pkgsJson = window.AndroidBridge.getPackagesJson() || '[]';
+        const logsJson = window.AndroidBridge.getAuditLogsJson() || '[]';
         const op = window.AndroidBridge.getOperatorName();
 
         if (op) {
@@ -1058,13 +1144,20 @@
           document.getElementById('operator-avatar').innerText = op.substring(0, 2).toUpperCase();
         }
 
-        rawPackages = JSON.parse(pkgsJson || '[]');
-        auditLogs = JSON.parse(logsJson || '[]');
         setConnectionStatus('NATIVE');
-        renderDashboard();
-        renderAuditLogs();
-        renderLeaderboard();
-        updateActivityChart();
+
+        if (forceRender || pkgsJson !== lastPackagesDigest) {
+          lastPackagesDigest = pkgsJson;
+          rawPackages = JSON.parse(pkgsJson);
+          renderDashboard();
+          renderLeaderboard();
+          updateActivityChart();
+        }
+        if (forceRender || logsJson !== lastLogsDigest) {
+          lastLogsDigest = logsJson;
+          auditLogs = JSON.parse(logsJson);
+          renderAuditLogs();
+        }
         return true;
       } catch (e) {
         console.error('Error syncing from Native Android Bridge:', e);
@@ -1292,46 +1385,55 @@
             'USZKODZONA': 'bg-red-500/20 text-red-400 border-red-500/30'
           };
           const badgeClass = statusColors[p.status] || 'bg-slate-700 text-slate-300';
+          const safeId = escapeHtml(p.id);
+          const safeAwb = escapeHtml(p.awb || p.id);
+          const safeCreated = escapeHtml(p.createdAt || '');
+          const safeCarrier = escapeHtml(p.carrier || 'DHL');
+          const safeDest = escapeHtml(p.dest || 'PATON');
+          const safeColli = escapeHtml(p.colli || 1);
+          const safeWeight = p.weight ? escapeHtml(p.weight) + ' kg' : '--';
+          const safeStatus = escapeHtml(p.status || 'ZOSTAJE');
+          const safeOperator = escapeHtml(p.operator || 'Admin');
 
           return `
             <tr class="hover:bg-white/[0.03] transition-colors border-b border-white/5 ${isSelected ? 'bg-blue-600/10' : ''}">
               <td class="p-3 text-center">
-                <input type="checkbox" data-id="${p.id}" class="row-checkbox rounded bg-obsidian-800 border-white/20 text-blue-500 focus:ring-0" ${isSelected ? 'checked' : ''}>
+                <input type="checkbox" data-id="${safeId}" class="row-checkbox rounded bg-obsidian-800 border-white/20 text-blue-500 focus:ring-0" ${isSelected ? 'checked' : ''}>
               </td>
               <td class="p-3">
-                <div class="font-mono font-bold text-white tracking-wide">${p.awb || p.id}</div>
-                <div class="text-[10px] text-slate-400">${p.createdAt || ''}</div>
+                <div class="font-mono font-bold text-white tracking-wide">${safeAwb}</div>
+                <div class="text-[10px] text-slate-400">${safeCreated}</div>
               </td>
               <td class="p-3">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-obsidian-800 text-slate-300 border border-white/10">${p.carrier || 'DHL'}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-obsidian-800 text-slate-300 border border-white/10">${safeCarrier}</span>
               </td>
               <td class="p-3">
-                <span class="font-mono font-bold text-cyan-400">${p.dest || 'PATON'}</span>
+                <span class="font-mono font-bold text-cyan-400">${safeDest}</span>
               </td>
               <td class="p-3 font-mono font-semibold text-slate-200">
-                ${p.colli || 1}
+                ${safeColli}
               </td>
               <td class="p-3 font-mono text-slate-300">
-                ${p.weight ? p.weight + ' kg' : '--'}
+                ${safeWeight}
               </td>
               <td class="p-3">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${badgeClass}">
-                  ${p.status || 'ZOSTAJE'}
+                  ${safeStatus}
                 </span>
               </td>
               <td class="p-3 text-slate-400 text-[11px]">
-                ${p.operator || 'Admin'}
+                ${safeOperator}
               </td>
               <td class="p-3 text-right">
                 <div class="flex items-center justify-end gap-1">
-                  <button onclick="openEditPackageModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-blue-600/20 text-slate-400 hover:text-blue-400 transition" title="Edytuj">
-                    <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                  <button data-action="edit" data-id="${safeId}" class="pkg-action-btn p-1.5 rounded-lg hover:bg-blue-600/20 text-slate-400 hover:text-blue-400 transition" title="Edytuj">
+                    <i data-lucide="edit-2" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
-                  <button onclick="openLabelPrintModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-cyan-600/20 text-slate-400 hover:text-cyan-400 transition" title="Drukuj Etykietę">
-                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                  <button data-action="print" data-id="${safeId}" class="pkg-action-btn p-1.5 rounded-lg hover:bg-cyan-600/20 text-slate-400 hover:text-cyan-400 transition" title="Drukuj Etykietę">
+                    <i data-lucide="printer" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
-                  <button onclick="deleteSinglePackage('${p.id}')" class="p-1.5 rounded-lg hover:bg-rose-600/20 text-slate-400 hover:text-rose-400 transition" title="Usuń">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <button data-action="delete" data-id="${safeId}" class="pkg-action-btn p-1.5 rounded-lg hover:bg-rose-600/20 text-slate-400 hover:text-rose-400 transition" title="Usuń">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
                 </div>
               </td>
@@ -1340,9 +1442,21 @@
         }).join('');
       }
 
-      lucide.createIcons();
+      window.safeCreateIcons();
       updateBulkToolbar();
     }
+
+    // Delegated Row Actions (XSS & quote-safe)
+    document.getElementById('packages-table-body').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pkg-action-btn');
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+      const id = btn.getAttribute('data-id');
+      if (!id) return;
+      if (action === 'edit') window.openEditPackageModal(id);
+      else if (action === 'print') window.openLabelPrintModal(id);
+      else if (action === 'delete') window.deleteSinglePackage(id);
+    });
 
     // Render Audit Logs
     function renderAuditLogs() {
@@ -1357,14 +1471,14 @@
       container.innerHTML = auditLogs.map(l => `
         <div class="p-3 rounded-xl bg-obsidian-900/80 border border-white/5 flex items-center justify-between text-xs">
           <div class="flex items-center gap-3">
-            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            <span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
             <div>
-              <span class="font-bold text-white uppercase font-mono">${l.action || 'OPERACJA'}</span>
-              <span class="text-slate-400 ml-2">${l.details || ''}</span>
+              <span class="font-bold text-white uppercase font-mono">${escapeHtml(l.action || 'OPERACJA')}</span>
+              <span class="text-slate-400 ml-2">${escapeHtml(l.details || '')}</span>
             </div>
           </div>
-          <div class="text-right text-[10px] text-slate-500 font-mono">
-            <span>${l.operator || 'System'}</span> • <span>${l.timestamp || ''}</span>
+          <div class="text-right text-[10px] text-slate-500 font-mono shrink-0 ml-2">
+            <span>${escapeHtml(l.operator || 'System')}</span> • <span>${escapeHtml(l.timestamp || '')}</span>
           </div>
         </div>
       `).join('');
@@ -1395,7 +1509,7 @@
               #${idx + 1}
             </div>
             <div>
-              <h4 class="text-xs font-bold text-white">${op.name}</h4>
+              <h4 class="text-xs font-bold text-white">${escapeHtml(op.name)}</h4>
               <p class="text-[10px] text-slate-400">${op.count} obsłużonych AWB</p>
             </div>
           </div>
@@ -1408,7 +1522,8 @@
     }
 
     // Activity Chart (Chart.js)
-    function updateActivityChart() {
+    window.updateActivityChart = function() {
+      if (typeof Chart === 'undefined') return;
       const ctx = document.getElementById('activity-chart');
       if (!ctx) return;
 
@@ -1499,6 +1614,14 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkUpdatePackages(JSON.stringify(ids), newStatus, "");
+      } else if (window.location.protocol.startsWith('http')) {
+        fetch('/api/bulk_update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, status: newStatus, dest: "" })
+        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, status: newStatus } : p);
+        renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
         const batch = firebase.firestore().batch();
         ids.forEach(id => {
@@ -1525,6 +1648,14 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkUpdatePackages(JSON.stringify(ids), "", newDest);
+      } else if (window.location.protocol.startsWith('http')) {
+        fetch('/api/bulk_update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, status: "", dest: newDest })
+        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, dest: newDest } : p);
+        renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
         const batch = firebase.firestore().batch();
         ids.forEach(id => {
@@ -1551,6 +1682,14 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkDeletePackages(JSON.stringify(ids));
+      } else if (window.location.protocol.startsWith('http')) {
+        fetch('/api/bulk_delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids })
+        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        rawPackages = rawPackages.filter(p => !ids.includes(p.id));
+        renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
         const batch = firebase.firestore().batch();
         ids.forEach(id => {
@@ -1718,7 +1857,7 @@
       document.getElementById('form-weight').value = p.weight || '';
       document.getElementById('form-status').value = p.status || 'ZOSTAJE';
       document.getElementById('package-modal').classList.remove('hidden');
-      lucide.createIcons();
+      window.safeCreateIcons();
     };
 
     // Open Add Modal
@@ -1731,7 +1870,7 @@
       document.getElementById('form-dest').value = 'PATON';
       document.getElementById('form-status').value = 'ZOSTAJE';
       document.getElementById('package-modal').classList.remove('hidden');
-      lucide.createIcons();
+      window.safeCreateIcons();
     });
 
     document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('package-modal').classList.add('hidden'));
@@ -1818,25 +1957,42 @@
       const lines = text.split(/[\r\n,;]+/).map(l => l.trim()).filter(l => l.length > 2);
       if (lines.length === 0) return;
 
-      lines.forEach(awb => {
-        if (window.AndroidBridge) {
+      if (window.AndroidBridge) {
+        lines.forEach(awb => {
           window.AndroidBridge.addManualPackage(awb, 1, 0.0, defaultDest, 'OCZEKIWANIE');
-        } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
+        });
+      } else if (window.location.protocol.startsWith('http')) {
+        const itemsPayload = lines.map(awb => ({ awb, colli: 1, weight: 0.0, dest: defaultDest, status: 'OCZEKIWANIE' }));
+        fetch('/api/bulk_add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: itemsPayload })
+        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
+        lines.forEach(awb => {
+          rawPackages.unshift({
+            id: awb, awb, carrier: defaultCarrier, dest: defaultDest, colli: 1, weight: 0.0,
+            status: 'OCZEKIWANIE', operator: currentOperator, createdAt: nowStr
+          });
+        });
+        renderDashboard();
+      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
+        const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
+        lines.forEach(awb => {
           firebase.firestore().collection('packages').doc(awb).set({
             awb, carrier: defaultCarrier, dest: defaultDest, colli: 1, weight: 0.0,
             status: 'OCZEKIWANIE', operator: currentOperator,
-            createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+            createdAt: nowStr
           }, { merge: true });
-        } else {
+        });
+      } else {
+        const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
+        lines.forEach(awb => {
           rawPackages.unshift({
             id: awb, awb, carrier: defaultCarrier, dest: defaultDest, colli: 1, weight: 0.0,
-            status: 'OCZEKIWANIE', operator: currentOperator,
-            createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+            status: 'OCZEKIWANIE', operator: currentOperator, createdAt: nowStr
           });
-        }
-      });
-
-      if (!window.AndroidBridge && (!firebase || !firebase.apps.length)) {
+        });
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
         renderDashboard();
       }
@@ -1877,25 +2033,54 @@
 
       const rowsHtml = targetList.map((p, idx) => `
         <tr>
-          <td class="p-1.5 border-r border-slate-300 font-mono">${idx + 1}</td>
-          <td class="p-1.5 border-r border-slate-300 font-mono font-bold">${p.awb || p.id}</td>
-          <td class="p-1.5 border-r border-slate-300">${p.dest || 'PATON'}</td>
-          <td class="p-1.5 border-r border-slate-300 font-mono">${p.colli || 1}</td>
-          <td class="p-1.5 font-mono">${p.weight ? p.weight + ' kg' : '--'}</td>
+          <td class="p-2.5 border-r border-slate-300 font-mono text-xs sm:text-sm">${idx + 1}</td>
+          <td class="p-2.5 border-r border-slate-300 font-mono font-bold text-xs sm:text-sm text-slate-900">${p.awb || p.id}</td>
+          <td class="p-2.5 border-r border-slate-300 font-semibold text-xs sm:text-sm">${p.dest || 'PATON'}</td>
+          <td class="p-2.5 border-r border-slate-300 font-mono text-xs sm:text-sm">${p.colli || 1}</td>
+          <td class="p-2.5 font-mono text-xs sm:text-sm">${p.weight ? p.weight + ' kg' : '--'}</td>
         </tr>
       `).join('');
 
       const summaryHtml = `
-        <tr class="bg-slate-200 font-bold border-t-2 border-slate-900 text-[10px]">
-          <td colspan="3" class="p-1.5 text-right border-r border-slate-300">RAZEM (DHL: ${dhlCount}, FEDEX: ${fedexCount}):</td>
-          <td class="p-1.5 border-r border-slate-300 font-mono">${totalColli} paczek</td>
-          <td class="p-1.5 font-mono">${totalWeight.toFixed(1)} kg</td>
+        <tr class="bg-slate-200 font-bold border-t-2 border-slate-900 text-xs sm:text-sm">
+          <td colspan="3" class="p-2.5 text-right border-r border-slate-300">RAZEM (DHL: ${dhlCount}, FEDEX: ${fedexCount}):</td>
+          <td class="p-2.5 border-r border-slate-300 font-mono">${totalColli} paczek</td>
+          <td class="p-2.5 font-mono">${totalWeight.toFixed(1)} kg</td>
         </tr>
       `;
 
       document.getElementById('proto-table-body').innerHTML = rowsHtml + summaryHtml;
       document.getElementById('protocol-modal').classList.remove('hidden');
+      requestAnimationFrame(() => applyProtocolZoom(currentProtoZoomMode));
     });
+
+    // Zoom & Mobile Auto-Fit controls for Protocol A4 preview
+    let currentProtoZoomMode = 'auto';
+    function applyProtocolZoom(mode) {
+      currentProtoZoomMode = mode;
+      const area = document.getElementById('protocol-print-area');
+      const stage = document.getElementById('protocol-preview-stage');
+      if (!area) return;
+      if (mode === 'auto') {
+        const available = stage ? Math.max(260, stage.clientWidth - 28) : window.innerWidth - 48;
+        const fit = available >= 700 ? 1 : Math.max(0.42, Math.min(1, available / 680));
+        area.style.zoom = fit.toFixed(3);
+      } else {
+        area.style.zoom = mode;
+      }
+      document.querySelectorAll('.proto-zoom-btn').forEach(b => {
+        const isActive = b.getAttribute('data-proto-zoom') === mode;
+        b.className = isActive
+          ? 'proto-zoom-btn px-2 py-1 rounded bg-purple-600/30 text-purple-300 border border-purple-500/40 font-bold transition'
+          : 'proto-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition';
+      });
+    }
+    document.querySelectorAll('.proto-zoom-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        applyProtocolZoom(btn.getAttribute('data-proto-zoom') || 'auto');
+      });
+    });
+
     document.getElementById('close-protocol-btn').addEventListener('click', () => document.getElementById('protocol-modal').classList.add('hidden'));
     document.getElementById('cancel-protocol-btn').addEventListener('click', () => document.getElementById('protocol-modal').classList.add('hidden'));
     document.getElementById('do-print-protocol-btn').addEventListener('click', () => {
@@ -1920,16 +2105,58 @@
       document.getElementById('label-weight').innerText = p.weight ? `${p.weight} kg` : '-- kg';
       document.getElementById('label-date').innerText = new Date().toLocaleDateString('pl-PL');
       
-      JsBarcode("#label-barcode", p.awb || p.id, {
-        format: "CODE128",
-        lineColor: "#000000",
-        width: 2,
-        height: 50,
-        displayValue: false
-      });
+      if (typeof JsBarcode === 'function') {
+        JsBarcode("#label-barcode", p.awb || p.id, {
+          format: "CODE128",
+          lineColor: "#000000",
+          width: 2.6,
+          height: 96,
+          margin: 8,
+          displayValue: false
+        });
+      }
 
       document.getElementById('label-modal').classList.remove('hidden');
+      requestAnimationFrame(() => applyLabelZoom(currentLabelZoomMode));
     };
+
+    // Zoom & Mobile Auto-Fit controls for Thermal Label preview
+    let currentLabelZoomMode = 'auto';
+    function applyLabelZoom(mode) {
+      currentLabelZoomMode = mode;
+      const area = document.getElementById('print-area');
+      const stage = document.getElementById('label-preview-stage');
+      if (!area) return;
+      if (mode === 'auto') {
+        const available = stage ? Math.max(240, stage.clientWidth - 28) : window.innerWidth - 48;
+        const fit = available >= 470 ? 1 : Math.max(0.62, Math.min(1, available / 450));
+        area.style.zoom = fit.toFixed(3);
+      } else {
+        area.style.zoom = mode;
+      }
+      document.querySelectorAll('.label-zoom-btn').forEach(b => {
+        const isActive = b.getAttribute('data-label-zoom') === mode;
+        b.className = isActive
+          ? 'label-zoom-btn px-2 py-1 rounded bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 font-bold transition'
+          : 'label-zoom-btn px-2 py-1 rounded text-slate-300 hover:bg-white/10 transition';
+      });
+    }
+    document.querySelectorAll('.label-zoom-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        applyLabelZoom(btn.getAttribute('data-label-zoom') || 'auto');
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      const protoModal = document.getElementById('protocol-modal');
+      if (protoModal && !protoModal.classList.contains('hidden') && currentProtoZoomMode === 'auto') {
+        applyProtocolZoom('auto');
+      }
+      const labelModal = document.getElementById('label-modal');
+      if (labelModal && !labelModal.classList.contains('hidden') && currentLabelZoomMode === 'auto') {
+        applyLabelZoom('auto');
+      }
+    });
     document.getElementById('close-label-btn').addEventListener('click', () => document.getElementById('label-modal').classList.add('hidden'));
     document.getElementById('cancel-label-btn').addEventListener('click', () => document.getElementById('label-modal').classList.add('hidden'));
     document.getElementById('do-print-label-btn').addEventListener('click', () => {
@@ -2025,30 +2252,46 @@
     document.getElementById('sound-toggle-btn').addEventListener('click', () => {
       soundEnabled = !soundEnabled;
       document.getElementById('sound-icon').setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
-      lucide.createIcons();
+      window.safeCreateIcons();
       showToast(soundEnabled ? 'Dźwięki aktywne' : 'Dźwięki wyciszone', 'info');
+    });
+
+    // Native Bridge PDF link interception
+    document.querySelectorAll('.audit-pdf-link').forEach(link => {
+      link.addEventListener('click', (e) => {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openAuditPdf === 'function') {
+          e.preventDefault();
+          window.AndroidBridge.openAuditPdf();
+        }
+      });
     });
 
     // HTTP REST API Fetcher for LAN & Remote PC browser mode
     function fetchFromHttpServer(showFeedback = false) {
       if (!window.location.protocol.startsWith('http')) return;
       fetch('/api/packages')
-        .then(res => res.json())
-        .then(data => {
+        .then(res => res.text())
+        .then(pkgsText => {
+          const data = JSON.parse(pkgsText || '[]');
           if (Array.isArray(data)) {
-            rawPackages = data;
             setConnectionStatus('ONLINE');
-            renderDashboard();
-            renderAuditLogs();
-            renderLeaderboard();
-            updateActivityChart();
+            if (showFeedback || pkgsText !== lastPackagesDigest) {
+              lastPackagesDigest = pkgsText;
+              rawPackages = data;
+              renderDashboard();
+              renderLeaderboard();
+              updateActivityChart();
+            }
             if (showFeedback) showToast('Zsynchronizowano z telefonem (REST API)', 'success');
           }
           return fetch('/api/logs');
         })
-        .then(res => res ? res.json() : null)
-        .then(logs => {
-          if (Array.isArray(logs)) {
+        .then(res => res ? res.text() : null)
+        .then(logsText => {
+          if (!logsText) return;
+          const logs = JSON.parse(logsText || '[]');
+          if (Array.isArray(logs) && (showFeedback || logsText !== lastLogsDigest)) {
+            lastLogsDigest = logsText;
             auditLogs = logs;
             renderAuditLogs();
           }
@@ -2063,7 +2306,7 @@
     document.getElementById('refresh-data-btn').addEventListener('click', () => {
       AudioEngine.playSuccess();
       if (window.AndroidBridge) {
-        syncFromNativeBridge();
+        syncFromNativeBridge(true);
         showToast('Zsynchronizowano z aplikacją Android', 'success');
       } else if (window.location.protocol.startsWith('http')) {
         fetchFromHttpServer(true);
@@ -2082,11 +2325,11 @@
 
     // Initial Engine Bootstrap
     window.addEventListener('load', () => {
-      lucide.createIcons();
+      window.safeCreateIcons();
       
       // Step 1: Try Native Android Bridge first
       if (window.AndroidBridge) {
-        const synced = syncFromNativeBridge();
+        const synced = syncFromNativeBridge(true);
         if (synced) return;
       }
 
@@ -2098,7 +2341,7 @@
       } else {
         // Step 3: Standalone file opened directly from disk - fallback to Firebase Firestore
         setTimeout(() => {
-          if (!syncFromNativeBridge()) {
+          if (!syncFromNativeBridge(true)) {
             initFirebaseCompat();
           }
         }, 300);

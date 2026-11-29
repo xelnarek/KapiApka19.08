@@ -7,8 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -70,31 +70,32 @@ class LocalWebServer(
         socket.use { s ->
             try {
                 s.soTimeout = 8000
-                val reader = BufferedReader(InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))
-                val firstLine = reader.readLine() ?: return
+                val input = java.io.BufferedInputStream(s.getInputStream())
+                val firstLine = readAsciiLine(input) ?: return
                 val parts = firstLine.split(" ")
                 if (parts.size < 2) return
                 val method = parts[0]
                 val path = parts[1].split("?")[0]
 
                 var contentLength = 0
-                var line = reader.readLine()
-                while (!line.isNullOrBlank()) {
+                var line = readAsciiLine(input)
+                while (!line.isNullOrEmpty()) {
                     if (line.startsWith("Content-Length:", ignoreCase = true)) {
                         contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
                     }
-                    line = reader.readLine()
+                    line = readAsciiLine(input)
                 }
 
                 val body = if (contentLength > 0) {
-                    val buffer = CharArray(contentLength)
+                    val safeLen = minOf(contentLength, 2 * 1024 * 1024)
+                    val buffer = ByteArray(safeLen)
                     var readTotal = 0
-                    while (readTotal < contentLength) {
-                        val r = reader.read(buffer, readTotal, contentLength - readTotal)
+                    while (readTotal < safeLen) {
+                        val r = input.read(buffer, readTotal, safeLen - readTotal)
                         if (r <= 0) break
                         readTotal += r
                     }
-                    String(buffer, 0, readTotal)
+                    String(buffer, 0, readTotal, StandardCharsets.UTF_8)
                 } else ""
 
                 val output = s.getOutputStream()
@@ -104,9 +105,9 @@ class LocalWebServer(
                 }
 
                 if (method == "POST") {
-                    val json = runCatching { org.json.JSONObject(body) }.getOrNull()
                     when (path) {
                         "/api/update_status" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
                             val id = json?.optString("id") ?: ""
                             val status = json?.optString("status") ?: ""
                             val dest = json?.optString("dest") ?: ""
@@ -114,19 +115,64 @@ class LocalWebServer(
                             sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
                             return
                         }
+                        "/api/bulk_update" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                            val ids = json?.optJSONArray("ids")
+                            val status = json?.optString("status") ?: ""
+                            val dest = json?.optString("dest") ?: ""
+                            if (ids != null) {
+                                for (i in 0 until ids.length()) {
+                                    val id = ids.optString(i)
+                                    if (id.isNotBlank()) onUpdateStatus?.invoke(id, status, dest)
+                                }
+                            }
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
                         "/api/delete" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
                             val id = json?.optString("id") ?: ""
                             if (id.isNotBlank()) onDeletePackage?.invoke(id)
                             sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
                             return
                         }
+                        "/api/bulk_delete" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                            val ids = json?.optJSONArray("ids")
+                            if (ids != null) {
+                                for (i in 0 until ids.length()) {
+                                    val id = ids.optString(i)
+                                    if (id.isNotBlank()) onDeletePackage?.invoke(id)
+                                }
+                            }
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
                         "/api/add" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
                             val awb = json?.optString("awb") ?: ""
                             val colli = json?.optInt("colli", 1) ?: 1
                             val weight = json?.optDouble("weight", 0.0) ?: 0.0
                             val dest = json?.optString("dest") ?: "PATON"
                             val status = json?.optString("status") ?: "DOSTARCZONA"
                             if (awb.isNotBlank()) onAddPackage?.invoke(awb, colli, weight, dest, status)
+                            sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
+                        "/api/bulk_add" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                            val items = json?.optJSONArray("items")
+                            if (items != null) {
+                                for (i in 0 until items.length()) {
+                                    val obj = items.optJSONObject(i) ?: continue
+                                    val awb = obj.optString("awb")
+                                    val colli = obj.optInt("colli", 1)
+                                    val weight = obj.optDouble("weight", 0.0)
+                                    val dest = obj.optString("dest", "PATON")
+                                    val status = obj.optString("status", "OCZEKIWANIE")
+                                    if (awb.isNotBlank()) onAddPackage?.invoke(awb, colli, weight, dest, status)
+                                }
+                            }
                             sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
                             return
                         }
@@ -160,6 +206,13 @@ class LocalWebServer(
                         )
                     }
                     else -> {
+                        if (path.startsWith("/vendor/")) {
+                            val assetBytes = getVendorAssetBytes(path)
+                            if (assetBytes != null) {
+                                sendResponse(output, getMimeType(path), assetBytes)
+                                return
+                            }
+                        }
                         val notFound = "<html><body><h1>404 Not Found</h1></body></html>"
                         sendResponse(output, "text/html; charset=utf-8", notFound.toByteArray(StandardCharsets.UTF_8), statusCode = "404 Not Found")
                     }
@@ -195,6 +248,28 @@ class LocalWebServer(
         }
     }
 
+    private fun getVendorAssetBytes(requestPath: String): ByteArray? {
+        val cleanPath = requestPath.removePrefix("/").trim()
+        if (!cleanPath.startsWith("vendor/") || cleanPath.contains("..") || cleanPath.contains("\\")) {
+            return null
+        }
+        return try {
+            context.assets.open(cleanPath).use { it.readBytes() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getMimeType(path: String): String = when {
+        path.endsWith(".js", ignoreCase = true) -> "application/javascript; charset=utf-8"
+        path.endsWith(".css", ignoreCase = true) -> "text/css; charset=utf-8"
+        path.endsWith(".ttf", ignoreCase = true) -> "font/ttf"
+        path.endsWith(".woff2", ignoreCase = true) -> "font/woff2"
+        path.endsWith(".svg", ignoreCase = true) -> "image/svg+xml"
+        path.endsWith(".json", ignoreCase = true) -> "application/json; charset=utf-8"
+        else -> "application/octet-stream"
+    }
+
     private fun sendCorsResponse(output: OutputStream) {
         val headers = "HTTP/1.1 204 No Content\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
@@ -222,5 +297,17 @@ class LocalWebServer(
         output.write(headers.toByteArray(StandardCharsets.US_ASCII))
         output.write(body)
         output.flush()
+    }
+
+    private fun readAsciiLine(input: BufferedInputStream): String? {
+        val baos = ByteArrayOutputStream(128)
+        var b = input.read()
+        if (b == -1) return null
+        while (b != -1) {
+            if (b == '\n'.code) break
+            if (b != '\r'.code) baos.write(b)
+            b = input.read()
+        }
+        return baos.toString(StandardCharsets.UTF_8.name())
     }
 }

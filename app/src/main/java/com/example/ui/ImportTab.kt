@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,14 +16,33 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Scale
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -30,15 +50,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.service.analyzePackageImage
+import com.example.ui.components.ProcessingHUDIndicator
+import com.example.ui.components.ShimmerSkeletonCard
+import com.example.ui.components.pulseGlowBorder
+import com.example.ui.components.shimmerLoading
 import com.example.ui.theme.*
 import com.example.util.FileImportHelper
 import com.example.viewmodel.AppViewModel
@@ -46,8 +72,6 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import kotlinx.coroutines.launch
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 import java.io.File
 import androidx.core.content.FileProvider
@@ -57,6 +81,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 fun createTempImageUri(context: android.content.Context): Uri {
     val file = File(context.cacheDir, "camera_images").apply { mkdirs() }
@@ -131,13 +156,6 @@ fun ImportTab(viewModel: AppViewModel) {
         fileImportStatus = newStatus
         ocrPackageStatus = newStatus
     }
-
-    // Manual Form states
-    var manualAwb by remember { mutableStateOf("") }
-    var manualColli by remember { mutableStateOf("") }
-    var manualWeight by remember { mutableStateOf("") }
-    var manualSector by remember { mutableStateOf("BRAK") }
-    var manualStatus by remember { mutableStateOf("OCZEKIWANIE") }
 
     val coroutineScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -236,7 +254,7 @@ fun ImportTab(viewModel: AppViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -244,38 +262,55 @@ fun ImportTab(viewModel: AppViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp)
+                    .padding(bottom = 10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("⚡", fontSize = 14.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(NeonB25.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Bolt,
+                            contentDescription = null,
+                            tint = NeonB25,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Text(
                         "WPROWADZANIE & IMPORT AUTOMATYCZNY",
-                        color = NeonB25,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Black,
+                        color = TextPrimary,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Obsługiwane są separatory: spacja, przecinek, średnik, tabulator oraz ułamki. Wpisuj od razu do bazy lub prześlij do bufora.",
+                    "Obsługiwane separatory: spacja, przecinek, średnik, tabulator oraz ułamki. Wpisuj od razu do bazy lub prześlij do bufora.",
                     color = TextSecondary,
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
                 )
             }
 
-            // Collapsible Master Default Status Panel (Opcja schowania/pokazania)
+            // Collapsible Master Default Status Panel
+            val globalStatusColor = if (globalDefaultStatus == "OCZEKIWANIE") NeonWc else NeonZostaje
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, if (globalDefaultStatus == "OCZEKIWANIE") NeonWc else NeonZostaje),
+                border = BorderStroke(1.dp, globalStatusColor.copy(alpha = 0.55f)),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = if (globalDefaultStatus == "OCZEKIWANIE") NeonWc.copy(alpha=0.3f) else NeonZostaje.copy(alpha=0.3f), spotColor = if (globalDefaultStatus == "OCZEKIWANIE") NeonWc.copy(alpha=0.5f) else NeonZostaje.copy(alpha=0.5f))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -283,49 +318,62 @@ fun ImportTab(viewModel: AppViewModel) {
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("🎯", fontSize = 13.sp)
-                            Text(
-                                "DOMYŚLNY STATUS IMPORTU:",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black
+                            Icon(
+                                Icons.Filled.Tune,
+                                contentDescription = null,
+                                tint = globalStatusColor,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                globalDefaultStatus,
-                                color = if (globalDefaultStatus == "OCZEKIWANIE") NeonWc else NeonZostaje,
+                                "DOMYŚLNY STATUS:",
+                                color = TextSecondary,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Black
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
                             )
+                            Surface(
+                                color = globalStatusColor.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, globalStatusColor.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    globalDefaultStatus,
+                                    color = globalStatusColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
 
                         IconButton(
                             onClick = { isGlobalHelperVisible = !isGlobalHelperVisible },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Text(
-                                if (isGlobalHelperVisible) "▲ ZWIŃ" else "▼ ROZWIŃ",
-                                color = TextSecondary,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
+                            Icon(
+                                if (isGlobalHelperVisible) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (isGlobalHelperVisible) "Zwiń" else "Rozwiń",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
                     if (isGlobalHelperVisible) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Wybierz bazowy status dla wszystkich metod (Poczta, Pliki, Wklejanie, Skaner zdjęć/OCR). Możesz też zmienić status pojedynczo w każdej sekcji poniżej.",
-                            fontSize = 9.sp,
-                            color = TextSecondary,
-                            lineHeight = 12.sp
+                            "Wybierz bazowy status dla wszystkich metod (Poczta, Pliki, Wklejanie, Skaner zdjęć/OCR). Możesz też zmienić status pojedynczo poniżej.",
+                            fontSize = 10.sp,
+                            color = TextMuted,
+                            lineHeight = 14.sp
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf("OCZEKIWANIE", "ZOSTAJE").forEach { st ->
                                 val isSel = globalDefaultStatus == st
@@ -333,29 +381,32 @@ fun ImportTab(viewModel: AppViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp)
-                                        .background(
-                                            if (isSel) color.copy(alpha = 0.25f) else DarkBackground,
-                                            RoundedCornerShape(8.dp)
-                                        )
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) color.copy(alpha = 0.16f) else SurfaceInput)
                                         .border(
                                             1.dp,
                                             if (isSel) color else BorderDark,
-                                            RoundedCornerShape(8.dp)
+                                            RoundedCornerShape(10.dp)
                                         )
                                         .clickable { setGlobalStatus(st) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(if (st == "OCZEKIWANIE") "⏳" else "📦", fontSize = 12.sp)
+                                        Icon(
+                                            if (st == "OCZEKIWANIE") Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                            contentDescription = null,
+                                            tint = if (isSel) color else TextMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                         Text(
-                                            if (st == "OCZEKIWANIE") "OCZEKIWANIE (Awizacja)" else "ZOSTAJE (Magazyn)",
+                                            if (st == "OCZEKIWANIE") "OCZEKIWANIE (Awiz.)" else "ZOSTAJE (Mag.)",
                                             color = if (isSel) color else TextSecondary,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Black
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
@@ -373,14 +424,31 @@ fun ImportTab(viewModel: AppViewModel) {
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonZostaje.copy(alpha=0.6f)),
+                border = if (isSyncing) null else BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = NeonZostaje.copy(alpha=0.3f), spotColor = NeonZostaje.copy(alpha=0.5f))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .pulseGlowBorder(
+                        isPulsing = isSyncing,
+                        glowColor = NeonZostaje,
+                        minWidth = 1.dp,
+                        maxWidth = 2.4.dp,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .shimmerLoading(isLoading = isSyncing)
             ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    AnimatedVisibility(visible = isSyncing) {
+                        ProcessingHUDIndicator(
+                            text = "SYNCHRONIZACJA POCZTY IMAP...",
+                            detail = "Pobieranie wiadomości i załączników CSV/PDF/Excel",
+                            accentColor = NeonZostaje
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -388,19 +456,48 @@ fun ImportTab(viewModel: AppViewModel) {
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("📩", fontSize = 14.sp)
-                            Text("AUTOMATYCZNY IMPORT Z POCZTY (IMAP)", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color(0xFF10B981))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(NeonZostaje.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, NeonZostaje.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Email,
+                                    contentDescription = null,
+                                    tint = NeonZostaje,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Text(
+                                "AUTOMATYCZNY IMPORT Z POCZTY (IMAP)",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NeonZostaje,
+                                letterSpacing = 0.4.sp
+                            )
                         }
                         if (isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF10B981), strokeWidth = 2.dp)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = NeonZostaje,
+                                strokeWidth = 2.dp
+                            )
                         } else {
                             IconButton(
                                 onClick = { viewModel.showImapConfigDialog.value = true },
-                                modifier = Modifier.size(46.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Filled.Settings, contentDescription = "Ustawienia IMAP", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    contentDescription = "Ustawienia IMAP",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
@@ -411,31 +508,35 @@ fun ImportTab(viewModel: AppViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "Skrzynka: $imapUser ($imapHost:993)",
+                            "$imapUser ($imapHost:993)",
+                            fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonB10
+                            fontWeight = FontWeight.SemiBold,
+                            color = NeonB10,
+                            modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             onClick = { viewModel.showImapConfigDialog.value = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(36.dp)
+                            modifier = Modifier.height(38.dp)
                         ) {
-                            Text("⚙️ ZMIEŃ HASŁO / SERWER", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Tune, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("SERWER / HASŁO", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Text(
                         "Pobiera wiadomości i załączniki z awizacją bezpośrednio ze skrzynki pocztowej.",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = TextSecondary,
-                        lineHeight = 13.sp
+                        lineHeight = 14.sp
                     )
 
                     // IMAP Status Selector
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("OCZEKIWANIE", "ZOSTAJE").forEach { st ->
                             val isSel = imapImportStatus == st
@@ -444,17 +545,29 @@ fun ImportTab(viewModel: AppViewModel) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) color.copy(alpha = 0.16f) else SurfaceInput)
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(10.dp))
                                     .clickable { imapImportStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
-                                    color = if (isSel) color else TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        if (st == "OCZEKIWANIE") Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                        contentDescription = null,
+                                        tint = if (isSel) color else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        st,
+                                        color = if (isSel) color else TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -463,62 +576,75 @@ fun ImportTab(viewModel: AppViewModel) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(DarkBackground, RoundedCornerShape(6.dp))
-                                .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
-                                .padding(8.dp)
+                                .background(SurfaceInput, RoundedCornerShape(8.dp))
+                                .border(1.dp, NeonZostaje.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .padding(10.dp)
                         ) {
-                            Text(lastSyncSummary!!, fontSize = 9.sp, color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
+                            Text(
+                                lastSyncSummary!!,
+                                fontSize = 10.sp,
+                                color = NeonZostaje,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { viewModel.syncFromInbox(directToDb = true, defaultStatus = imapImportStatus) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            modifier = Modifier.weight(1.3f).height(48.dp),
-                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp)
+                                .testTag("imap_fetch_button"),
+                            shape = RoundedCornerShape(10.dp),
                             enabled = !isSyncing
                         ) {
-                            Text("⚡ ODBIERZ ($imapImportStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
+                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("ODBIERZ ($imapImportStatus)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                         }
 
                         Button(
                             onClick = { viewModel.syncFromInbox(directToDb = false, defaultStatus = imapImportStatus) },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, BorderDark),
                             enabled = !isSyncing
                         ) {
-                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
+                            Icon(Icons.Filled.MoveToInbox, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
             }
 
-
-
             // Box 1: Paczki / E-maile / Linie (Wklejanie elastyczne)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(12.dp))
-                    .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+            Surface(
+                color = SurfaceDark,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, BorderDark),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "1. Wklejanie Paczek z Maila (Dowolne Separatory)",
+                            "1. WKLEJANIE PACZEK Z MAILA",
                             color = NeonZostaje,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
                             letterSpacing = 0.5.sp
                         )
 
@@ -532,22 +658,25 @@ fun ImportTab(viewModel: AppViewModel) {
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(40.dp)
                         ) {
-                            Text("📋 WKLEJ ZE SCHOWKA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NeonB10)
+                            Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = NeonB10, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("WKLEJ SCHOWEK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonB10)
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Obsługiwane separatory (spacja, przecinek, średnik, pipe):\n• 111111111111 1 20  |  111111111111,1,30  |  111111111111;1;10  |  111111111111|1|10\n• 111111111111;2  |  111111111111,2  |  111111111111 2  |  111111111111|2  (ilość podpaczek)\n• 111111111111 (domyślnie min. 1 sztuka, waga jest opcjonalna)",
-                        fontSize = 9.sp,
-                        color = TextSecondary,
-                        lineHeight = 13.sp
+                        "Separatory (spacja, przecinek, średnik, pipe):\n• 111111111111 1 20  |  111111111111,1,30  |  111111111111;1;10  |  111111111111|1|10\n• 111111111111;2  |  111111111111 (min. 1 sztuka, waga opcjonalna)",
+                        fontSize = 10.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = TextMuted,
+                        lineHeight = 14.sp
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Status selector for pasted packages
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("OCZEKIWANIE", "ZOSTAJE").forEach { st ->
                             val isSel = bulkPackageStatus == st
@@ -556,45 +685,65 @@ fun ImportTab(viewModel: AppViewModel) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) color.copy(alpha = 0.16f) else SurfaceInput)
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(10.dp))
                                     .clickable { bulkPackageStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
-                                    color = if (isSel) color else TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        if (st == "OCZEKIWANIE") Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                        contentDescription = null,
+                                        tint = if (isSel) color else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        st,
+                                        color = if (isSel) color else TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedTextField(
                         value = packagePasteText,
                         onValueChange = { packagePasteText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(95.dp),
-                        placeholder = { Text("Wklej treść maila lub listę:\n111111111111 1 20\n111111111111,1,30\n111111111111;1;10\n111111111111|1|10\n111111111111;2\n111111111111", color = TextSecondary.copy(alpha = 0.5f), fontSize = 10.sp) },
+                            .height(100.dp),
+                        textStyle = AwbMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        placeholder = {
+                            Text(
+                                "Wklej treść maila lub listę:\n111111111111 1 20\n111111111111,1,30\n111111111111;2",
+                                color = TextMuted.copy(alpha = 0.65f),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp
+                            )
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = NeonZostaje,
                             unfocusedBorderColor = BorderDark,
-                            focusedContainerColor = DarkBackground.copy(alpha = 0.5f),
-                            unfocusedContainerColor = DarkBackground.copy(alpha = 0.3f)
+                            focusedContainerColor = SurfaceInput,
+                            unfocusedContainerColor = SurfaceInput
                         ),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(10.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
@@ -604,10 +753,15 @@ fun ImportTab(viewModel: AppViewModel) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = if (bulkPackageStatus == "OCZEKIWANIE") NeonWc else NeonZostaje),
-                            modifier = Modifier.weight(1.3f).height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp)
+                                .testTag("paste_to_db_button"),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("⚡ BAZA ($bulkPackageStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.Black)
+                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("BAZA ($bulkPackageStatus)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                         }
 
                         Button(
@@ -617,12 +771,16 @@ fun ImportTab(viewModel: AppViewModel) {
                                     packagePasteText = ""
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Text("📋 DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
+                            Icon(Icons.Filled.MoveToInbox, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("DO BUFORA", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = TextPrimary)
                         }
                     }
                 }
@@ -631,47 +789,57 @@ fun ImportTab(viewModel: AppViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
 
             // Box 2: Sektory & Pliki
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(12.dp))
-                    .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+            Surface(
+                color = SurfaceDark,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, BorderDark),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         "2. SEKTORY I PLIKI (EXCEL / CSV / TXT)",
                         color = NeonB25,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 11.sp,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
                         letterSpacing = 0.5.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Separatory sektorów: 111111111111 WC | 111111111111,WC | 111111111111;WC | 111111111111|WC (lub PATON, B25, B10)",
-                        fontSize = 9.sp,
-                        color = TextSecondary,
-                        lineHeight = 12.sp
+                        "Separatory sektorów: 111111111111 WC | 111111111111,WC | 111111111111;WC | 111111111111|WC (PATON, B25, B10)",
+                        fontSize = 10.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = TextMuted,
+                        lineHeight = 14.sp
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedTextField(
                         value = sectorPasteText,
                         onValueChange = { sectorPasteText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(75.dp),
-                        placeholder = { Text("Wklej sektory:\n111111111111 WC\n111111111111,WC\n111111111111;WC\n111111111111|WC\n111111111111;PATON", color = TextSecondary.copy(alpha = 0.5f), fontSize = 10.sp) },
+                            .height(80.dp),
+                        textStyle = AwbMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        placeholder = {
+                            Text(
+                                "Wklej sektory:\n111111111111 WC\n111111111111;PATON",
+                                color = TextMuted.copy(alpha = 0.65f),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp
+                            )
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = NeonB25,
                             unfocusedBorderColor = BorderDark,
-                            focusedContainerColor = DarkBackground.copy(alpha = 0.5f),
-                            unfocusedContainerColor = DarkBackground.copy(alpha = 0.3f)
+                            focusedContainerColor = SurfaceInput,
+                            unfocusedContainerColor = SurfaceInput
                         ),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(10.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Button(
                         onClick = {
@@ -684,19 +852,21 @@ fun ImportTab(viewModel: AppViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("DODAJ SEKTORY", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Icon(Icons.Filled.Explore, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("DODAJ SEKTORY", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // File Status Selector
-                    Text("Status dla paczek z wczytywanych plików:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Status dla paczek z wczytywanych plików:", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("OCZEKIWANIE", "ZOSTAJE").forEach { st ->
                             val isSel = fileImportStatus == st
@@ -705,22 +875,34 @@ fun ImportTab(viewModel: AppViewModel) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
-                                    .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) color.copy(alpha = 0.16f) else SurfaceInput)
+                                    .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(10.dp))
                                     .clickable { fileImportStatus = st },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
-                                    color = if (isSel) color else TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        if (st == "OCZEKIWANIE") Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                        contentDescription = null,
+                                        tint = if (isSel) color else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        st,
+                                        color = if (isSel) color else TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Mode & File Buttons Box
                     var autoDetectMode by remember { mutableStateOf("AUTO-DETEKCJA") }
@@ -731,8 +913,9 @@ fun ImportTab(viewModel: AppViewModel) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
-                                .background(DarkBackground, RoundedCornerShape(8.dp))
-                                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SurfaceInput)
+                                .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
                                 .clickable { modeExpanded = true }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart
@@ -742,21 +925,26 @@ fun ImportTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(autoDetectMode, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                                Text("▼", color = TextSecondary, fontSize = 9.sp)
+                                Text(autoDetectMode, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
 
                         DropdownMenu(
                             expanded = modeExpanded,
                             onDismissRequest = { modeExpanded = false },
-                            modifier = Modifier.background(SurfaceDark)
+                            modifier = Modifier.background(SurfaceVariantDark)
                         ) {
                             listOf("AUTO-DETEKCJA", "WYMUSZAJ BAZĘ (PACZKI)", "WYMUSZAJ SEKTORY").forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text(m, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                                     onClick = {
                                         autoDetectMode = m
+                                        activeImportTarget = when (m) {
+                                            "WYMUSZAJ BAZĘ (PACZKI)" -> "inbound"
+                                            "WYMUSZAJ SEKTORY" -> "sector"
+                                            else -> "auto"
+                                        }
                                         modeExpanded = false
                                     }
                                 )
@@ -764,11 +952,11 @@ fun ImportTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
@@ -777,9 +965,11 @@ fun ImportTab(viewModel: AppViewModel) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = if (fileImportStatus == "OCZEKIWANIE") NeonWc else NeonZostaje),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("📄 PLIK DO BAZY ($fileImportStatus)", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.Black)
+                            Icon(Icons.Filled.Description, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("PLIK DO BAZY ($fileImportStatus)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                         }
 
                         Button(
@@ -789,45 +979,62 @@ fun ImportTab(viewModel: AppViewModel) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonB10),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("🧭 PLIK DO SEKTORÓW", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Icon(Icons.Filled.Explore, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("PLIK DO SEKTORÓW", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                         }
 
-                        Button(
+                        OutlinedButton(
                             onClick = {
-                                activeImportTarget = "auto"
+                                activeImportTarget = when (autoDetectMode) {
+                                    "WYMUSZAJ BAZĘ (PACZKI)" -> "inbound"
+                                    "WYMUSZAJ SEKTORY" -> "sector"
+                                    else -> "auto"
+                                }
                                 filePickerLauncher.launch("*/*")
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(NeonB10)),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceInput),
+                            border = BorderStroke(1.dp, NeonB10.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("⬆ WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = NeonB10, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = NeonB10, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("WCZYTAJ CSV / EXCEL ($fileImportStatus)", color = NeonB10, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         "Tryb auto rozpoznaje układ kolumn. Wybrany status trafia do bazy dla wszystkich importowanych wierszy.",
-                        color = TextSecondary,
-                        fontSize = 9.sp,
-                        lineHeight = 12.sp
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // SKANER ZDJĘĆ / OCR Card
-            Box(
+            Surface(
+                color = SurfaceDark,
+                shape = RoundedCornerShape(16.dp),
+                border = if (isAnalyzing) null else BorderStroke(1.dp, NeonB25.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(12.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .pulseGlowBorder(
+                        isPulsing = isAnalyzing,
+                        glowColor = NeonB25,
+                        minWidth = 1.dp,
+                        maxWidth = 2.4.dp,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .shimmerLoading(isLoading = isAnalyzing)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -835,30 +1042,61 @@ fun ImportTab(viewModel: AppViewModel) {
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("🔵", fontSize = 12.sp)
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(NeonB25.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, NeonB25.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = NeonB25,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                             Text(
                                 "SKANER ZDJĘĆ / OCR",
                                 color = NeonB25,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 11.sp,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
                                 letterSpacing = 0.5.sp
                             )
                         }
 
-                        Text(
-                            text = if (geminiKey.isNotBlank()) "🟢 AI Vision Gemini" else "⚡ MLKit Barcode",
-                            color = if (geminiKey.isNotBlank()) NeonZostaje else NeonB10,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Surface(
+                            color = (if (geminiKey.isNotBlank()) NeonZostaje else NeonB10).copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, (if (geminiKey.isNotBlank()) NeonZostaje else NeonB10).copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(if (geminiKey.isNotBlank()) NeonZostaje else NeonB10, CircleShape)
+                                )
+                                Text(
+                                    text = if (geminiKey.isNotBlank()) "AI Vision Gemini" else "MLKit Barcode",
+                                    color = if (geminiKey.isNotBlank()) NeonZostaje else NeonB10,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Target Mode Toggle: PACZKI / SEKTORY
                         listOf("PACZKI", "SEKTORY").forEach { mode ->
@@ -867,29 +1105,41 @@ fun ImportTab(viewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
-                                    .background(if (selected) btnColor.copy(alpha = 0.25f) else DarkBackground, RoundedCornerShape(6.dp))
-                                    .border(1.dp, if (selected) btnColor else BorderDark, RoundedCornerShape(6.dp))
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) btnColor.copy(alpha = 0.18f) else SurfaceInput)
+                                    .border(1.dp, if (selected) btnColor else BorderDark, RoundedCornerShape(8.dp))
                                     .clickable { ocrTargetMode = mode },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    if (mode == "PACZKI") "📦 PACZKI" else "🧭 SEKTORY",
-                                    color = if (selected) btnColor else TextSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        if (mode == "PACZKI") Icons.Filled.Inventory2 else Icons.Filled.Explore,
+                                        contentDescription = null,
+                                        tint = if (selected) btnColor else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        mode,
+                                        color = if (selected) btnColor else TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (ocrTargetMode == "PACZKI") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Status rozpoznanych paczek ze zdjęcia:", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("Status rozpoznanych paczek ze zdjęcia:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf("OCZEKIWANIE", "ZOSTAJE").forEach { st ->
                                 val isSel = ocrPackageStatus == st
@@ -898,27 +1148,39 @@ fun ImportTab(viewModel: AppViewModel) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(46.dp)
-                                        .background(if (isSel) color.copy(alpha = 0.22f) else DarkBackground, RoundedCornerShape(8.dp))
-                                        .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) color.copy(alpha = 0.16f) else SurfaceInput)
+                                        .border(1.dp, if (isSel) color else BorderDark, RoundedCornerShape(10.dp))
                                         .clickable { ocrPackageStatus = st },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        if (st == "OCZEKIWANIE") "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
-                                        color = if (isSel) color else TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            if (st == "OCZEKIWANIE") Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                            contentDescription = null,
+                                            tint = if (isSel) color else TextMuted,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            st,
+                                            color = if (isSel) color else TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
@@ -934,44 +1196,44 @@ fun ImportTab(viewModel: AppViewModel) {
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("📸 APARAT", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Text("APARAT", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = DarkBackground)
                         }
 
-                        Button(
+                        OutlinedButton(
                             onClick = { galleryLauncher.launch("image/*") },
-                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(NeonB25)),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceInput),
+                            border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("📁 GALERIA", color = NeonB25, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Text("GALERIA", color = NeonB25, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
 
                     if (recentBitmaps.isNotEmpty() || lastAnalyzedBitmap != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "🖼️ SKANOWANE ZDJĘCIA (${recentBitmaps.size})",
+                                "SKANOWANE ZDJĘCIA (${recentBitmaps.size})",
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             )
                             Text(
-                                "Dotknij, aby powiększyć 🔍",
-                                color = TextSecondary,
+                                "Dotknij, aby powiększyć",
+                                color = TextMuted,
                                 fontSize = 10.sp
                             )
                         }
@@ -983,15 +1245,19 @@ fun ImportTab(viewModel: AppViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(displayList) { index, bmp ->
+                            itemsIndexed(
+                                items = displayList,
+                                key = { index, bmp -> "${index}_${bmp.generationId}" }
+                            ) { index, bmp ->
                                 Box(
                                     modifier = Modifier
                                         .size(width = 140.dp, height = 100.dp)
-                                        .background(DarkBackground, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfaceInput)
                                         .border(
                                             1.dp,
                                             if (bmp == lastAnalyzedBitmap) NeonB25 else BorderDark,
-                                            RoundedCornerShape(8.dp)
+                                            RoundedCornerShape(10.dp)
                                         )
                                         .clickable {
                                             selectedBitmapForModal = bmp
@@ -1001,9 +1267,8 @@ fun ImportTab(viewModel: AppViewModel) {
                                     androidx.compose.foundation.Image(
                                         bitmap = bmp.asImageBitmap(),
                                         contentDescription = "Skanowana etykieta $index",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(4.dp)
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                     if (bmp == lastAnalyzedBitmap) {
                                         Surface(
@@ -1013,10 +1278,10 @@ fun ImportTab(viewModel: AppViewModel) {
                                         ) {
                                             Text(
                                                 "OSTATNIE",
-                                                color = Color.Black,
-                                                fontWeight = FontWeight.Black,
+                                                color = DarkBackground,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 8.sp,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -1033,7 +1298,8 @@ fun ImportTab(viewModel: AppViewModel) {
                                     .fillMaxWidth()
                                     .wrapContentHeight()
                                     .padding(8.dp),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, BorderDark),
                                 colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                             ) {
                                 Column(
@@ -1048,16 +1314,17 @@ fun ImportTab(viewModel: AppViewModel) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            "🖼️ PODGLĄD ETYKIETY",
-                                            fontWeight = FontWeight.Black,
-                                            color = Color.White,
+                                            "PODGLĄD ETYKIETY",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary,
                                             fontSize = 14.sp
                                         )
                                         IconButton(
                                             onClick = { selectedBitmapForModal = null },
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(36.dp)
                                         ) {
-                                            Icon(Icons.Filled.Clear, contentDescription = "Zamknij", tint = Color.White)
+                                            Icon(Icons.Filled.Clear, contentDescription = "Zamknij", tint = TextPrimary)
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -1065,13 +1332,14 @@ fun ImportTab(viewModel: AppViewModel) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 200.dp, max = 380.dp)
-                                            .background(DarkBackground, RoundedCornerShape(10.dp))
-                                            .border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
+                                            .background(SurfaceInput, RoundedCornerShape(12.dp))
+                                            .border(1.dp, BorderDark, RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         androidx.compose.foundation.Image(
                                             bitmap = selectedBitmapForModal!!.asImageBitmap(),
                                             contentDescription = "Powiększone zdjęcie etykiety",
+                                            contentScale = ContentScale.Fit,
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .padding(6.dp)
@@ -1098,17 +1366,24 @@ fun ImportTab(viewModel: AppViewModel) {
                                                 selectedBitmapForModal = null
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(8.dp)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp),
+                                            shape = RoundedCornerShape(10.dp)
                                         ) {
-                                            Text("⚡ ANALIZUJ GEMINI AI", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("ANALIZUJ AI", color = DarkBackground, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                                         }
                                         OutlinedButton(
                                             onClick = { selectedBitmapForModal = null },
-                                            modifier = Modifier.weight(0.7f),
-                                            shape = RoundedCornerShape(8.dp)
+                                            modifier = Modifier
+                                                .weight(0.75f)
+                                                .height(48.dp),
+                                            border = BorderStroke(1.dp, BorderDark),
+                                            shape = RoundedCornerShape(10.dp)
                                         ) {
-                                            Text("ZAMKNIJ", color = TextPrimary, fontSize = 11.sp)
+                                            Text("ZAMKNIJ", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1116,42 +1391,44 @@ fun ImportTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    if (isAnalyzing) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                color = NeonB25,
-                                strokeWidth = 2.dp
+                    AnimatedVisibility(visible = isAnalyzing) {
+                        Column(
+                            modifier = Modifier.padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ProcessingHUDIndicator(
+                                text = "ANALIZA AI VISION / OCR...",
+                                detail = "Rozpoznawanie numerów AWB, colli i wagi z etykiety",
+                                accentColor = NeonB25
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Gemini AI analizuje etykietę...", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            ShimmerSkeletonCard(height = 58.dp)
                         }
                     }
 
                     // OCR Parsing Debug Report Card
                     ocrDebugReport?.let { report ->
                         Spacer(modifier = Modifier.height(10.dp))
+                        val diagColor = if (report.chosenTrackingNumber != null) NeonZostaje else StatusWarning
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = DarkBackground),
-                            border = BorderStroke(1.dp, if (report.chosenTrackingNumber != null) NeonZostaje.copy(alpha = 0.6f) else Color(0xFFF59E0B)),
-                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(containerColor = SurfaceInput),
+                            border = BorderStroke(1.dp, diagColor.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("🔬", fontSize = 12.sp)
-                                        Text("DIAGNOSTYKA OCR & PARSERA", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                        Icon(Icons.Filled.Science, contentDescription = null, tint = NeonB25, modifier = Modifier.size(15.dp))
+                                        Text("DIAGNOSTYKA OCR & PARSERA", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Text(
                                         report.statusSummary,
-                                        color = if (report.chosenTrackingNumber != null) NeonZostaje else Color(0xFFF59E0B),
-                                        fontSize = 9.sp,
+                                        color = diagColor,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1167,8 +1444,9 @@ fun ImportTab(viewModel: AppViewModel) {
                                         fontSize = 10.sp
                                     )
                                     Text(
-                                        "Wykryto kandydatów: ${report.allCandidates.size}",
+                                        "Kandydatów: ${report.allCandidates.size}",
                                         color = TextSecondary,
+                                        fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 10.sp
                                     )
                                 }
@@ -1177,19 +1455,17 @@ fun ImportTab(viewModel: AppViewModel) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         "Wybrany AWB: ${report.chosenTrackingNumber}",
-                                        color = NeonZostaje,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black
+                                        style = AwbMonoStyle.copy(color = NeonZostaje, fontSize = 12.sp)
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Button(
                                     onClick = { showOcrDebugModal = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, BorderDark),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.fillMaxWidth().height(32.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
                                 ) {
                                     Text("Szczegóły kandydatów i reguł (${report.allCandidates.size})", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -1201,14 +1477,14 @@ fun ImportTab(viewModel: AppViewModel) {
 
             if (showOcrDebugModal && ocrDebugReport != null) {
                 val report = ocrDebugReport!!
-                androidx.compose.ui.window.Dialog(
+                Dialog(
                     onDismissRequest = { showOcrDebugModal = false },
-                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
                 ) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        border = BorderStroke(1.dp, NeonB25),
-                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth(0.95f)
                             .fillMaxHeight(0.85f)
@@ -1224,27 +1500,34 @@ fun ImportTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("🔬 RAPORT PARSERA DOKUMENTU", color = NeonB25, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                                IconButton(onClick = { showOcrDebugModal = false }) {
-                                    Text("✕", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Filled.Science, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
+                                    Text("RAPORT PARSERA DOKUMENTU", fontFamily = SpaceGroteskFontFamily, color = NeonB25, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                IconButton(onClick = { showOcrDebugModal = false }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextPrimary)
                                 }
                             }
 
                             Text(
                                 "Rozpoznany przewoźnik: ${report.detectedCarrier} (Pewność: ${(report.carrierConfidence * 100).toInt()}%)",
-                                color = Color.White,
+                                color = TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 "Wybrany numer AWB: ${report.chosenTrackingNumber ?: "Brak (wymaga potwierdzenia)"}",
-                                color = if (report.chosenTrackingNumber != null) NeonZostaje else Color(0xFFEF4444),
+                                color = if (report.chosenTrackingNumber != null) NeonZostaje else NeonError,
+                                fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Black
+                                fontWeight = FontWeight.Bold
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text("KANDYDACI LICZB & WYNIKI WALIDACJI:", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("KANDYDACI LICZB & WYNIKI WALIDACJI:", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
 
                             LazyColumn(
                                 modifier = Modifier
@@ -1253,33 +1536,39 @@ fun ImportTab(viewModel: AppViewModel) {
                                     .padding(vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(report.allCandidates) { candidate ->
+                                itemsIndexed(
+                                    items = report.allCandidates,
+                                    key = { index, candidate -> "${index}_${candidate.trackingNumber}_${candidate.source}" }
+                                ) { _, candidate ->
                                     val isChosen = candidate.trackingNumber == report.chosenTrackingNumber
                                     Card(
                                         colors = CardDefaults.cardColors(
-                                            containerColor = if (isChosen) NeonZostaje.copy(alpha = 0.15f) else DarkBackground
+                                            containerColor = if (isChosen) NeonZostaje.copy(alpha = 0.14f) else SurfaceInput
                                         ),
                                         border = BorderStroke(
-                                             1.dp,
-                                             if (isChosen) NeonZostaje else if (candidate.isValid) NeonB25.copy(alpha = 0.5f) else BorderDark
+                                            1.dp,
+                                            if (isChosen) NeonZostaje else if (candidate.isValid) NeonB25.copy(alpha = 0.5f) else BorderDark
                                         ),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
                                                     candidate.trackingNumber,
-                                                    color = if (isChosen) NeonZostaje else Color.White,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Black
+                                                    style = AwbMonoStyle.copy(
+                                                        color = if (isChosen) NeonZostaje else TextPrimary,
+                                                        fontSize = 13.sp
+                                                    )
                                                 )
                                                 Text(
                                                     "Wynik: ${candidate.score}/100",
-                                                    color = if (candidate.score >= 50) NeonZostaje else Color(0xFFEF4444),
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = if (candidate.score >= 50) NeonZostaje else NeonError,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1289,15 +1578,15 @@ fun ImportTab(viewModel: AppViewModel) {
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text("Przewoźnik: ${candidate.carrier}", color = TextSecondary, fontSize = 9.sp)
-                                                Text("Źródło: ${candidate.source}", color = TextSecondary, fontSize = 9.sp)
-                                                Text("Pewność: ${(candidate.confidence * 100).toInt()}%", color = TextSecondary, fontSize = 9.sp)
+                                                Text("Przewoźnik: ${candidate.carrier}", color = TextSecondary, fontSize = 10.sp)
+                                                Text("Źródło: ${candidate.source}", color = TextSecondary, fontSize = 10.sp)
+                                                Text("Pewność: ${(candidate.confidence * 100).toInt()}%", color = TextSecondary, fontSize = 10.sp)
                                             }
 
                                             if (candidate.contextExcerpt.isNotBlank()) {
                                                 Text(
                                                     "Kontekst: ${candidate.contextExcerpt}",
-                                                    color = TextSecondary,
+                                                    color = TextMuted,
                                                     fontSize = 9.sp,
                                                     maxLines = 2
                                                 )
@@ -1306,16 +1595,16 @@ fun ImportTab(viewModel: AppViewModel) {
                                             if (candidate.rejectionReason != null) {
                                                 Text(
                                                     "Powód odrzucenia: ${candidate.rejectionReason}",
-                                                    color = Color(0xFFEF4444),
+                                                    color = NeonError,
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             } else if (isChosen) {
                                                 Text(
-                                                    "✓ ZAAKCEPTOWANO JAKO GŁÓWNY AWB",
+                                                    "ZAAKCEPTOWANO JAKO GŁÓWNY AWB",
                                                     color = NeonZostaje,
                                                     fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Black
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
                                         }
@@ -1326,17 +1615,17 @@ fun ImportTab(viewModel: AppViewModel) {
                             Button(
                                 onClick = { showOcrDebugModal = false },
                                 colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
                             ) {
-                                Text("ZAMKNIJ RAPORT", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                Text("ZAMKNIJ RAPORT", color = DarkBackground, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Staging Preview Header and Filters
             val zostajeCount = stagingList.count { it.flowStatus == "ZOSTAJE" }
@@ -1347,28 +1636,35 @@ fun ImportTab(viewModel: AppViewModel) {
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp).shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = NeonB25.copy(alpha=0.3f), spotColor = NeonB25.copy(alpha=0.5f))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 10.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .background(NeonB25, CircleShape)
                             )
                             Text(
-                                text = "BUFOR PRZESYŁEK (${stagingList.size} przesyłek / $totalStagingColli paczek)",
-                                color = Color.White,
+                                text = "BUFOR PRZESYŁEK (${stagingList.size} / $totalStagingColli szt.)",
+                                fontFamily = SpaceGroteskFontFamily,
+                                color = TextPrimary,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.5.sp
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp
                             )
                         }
 
@@ -1378,25 +1674,29 @@ fun ImportTab(viewModel: AppViewModel) {
                                     onClick = { viewModel.acceptAllStaging() },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(38.dp)
                                 ) {
-                                    Text("⚡ ZATWIERDŹ WSZYSTKO ($totalStagingColli)", fontSize = 9.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("ZATWIERDŹ ($totalStagingColli)", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = DarkBackground)
                                 }
-                                Button(
+                                OutlinedButton(
                                     onClick = { viewModel.clearStaging() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.2f)),
-                                    border = BorderStroke(1.dp, NeonError),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = NeonError.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.height(38.dp)
                                 ) {
-                                    Text("WYCZYŚĆ", fontSize = 9.sp, fontWeight = FontWeight.Black, color = NeonError)
+                                    Text("WYCZYŚĆ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonError)
                                 }
                             }
                         }
                     }
 
                     if (stagingList.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         // Summary breakdown & bulk buttons
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1406,53 +1706,55 @@ fun ImportTab(viewModel: AppViewModel) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonZostaje.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                                        .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                                         .border(1.dp, NeonZostaje.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                    Text("📦 Zostaje: $zostajeCount ($zostajeColli paczek)", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                ) {
+                                    Text("Zostaje: $zostajeCount ($zostajeColli)", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Bold)
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonWc.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                                        .background(NeonWc.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                                         .border(1.dp, NeonWc.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
                                 ) {
-                                    Text("⏳ Oczekuje: $oczekiwanieCount ($oczekiwanieColli paczek)", fontSize = 9.sp, color = NeonWc, fontWeight = FontWeight.Black)
+                                    Text("Oczekuje: $oczekiwanieCount ($oczekiwanieColli)", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, color = NeonWc, fontWeight = FontWeight.Bold)
                                 }
                             }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonWc.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                                        .border(1.dp, NeonWc, RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(NeonWc.copy(alpha = 0.16f))
+                                        .border(1.dp, NeonWc.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                                         .clickable { viewModel.setAllStagingStatus("OCZEKIWANIE") }
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
                                 ) {
-                                    Text("⏳ WSZYSTKO OCZEKUJE", fontSize = 8.sp, color = NeonWc, fontWeight = FontWeight.Black)
+                                    Text("ALL OCZEKUJE", fontSize = 8.5.sp, color = NeonWc, fontWeight = FontWeight.Bold)
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                                        .border(1.dp, NeonZostaje, RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(NeonZostaje.copy(alpha = 0.16f))
+                                        .border(1.dp, NeonZostaje.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                                         .clickable { viewModel.setAllStagingStatus("ZOSTAJE") }
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
                                 ) {
-                                    Text("📦 WSZYSTKO ZOSTAJE", fontSize = 8.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                                    Text("ALL ZOSTAJE", fontSize = 8.5.sp, color = NeonZostaje, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Filtruj AWB lub sektor...", color = TextSecondary, fontSize = 11.sp) },
+                            placeholder = { Text("Filtruj AWB lub sektor...", color = TextMuted, fontSize = 11.sp) },
                             leadingIcon = { Icon(Icons.Filled.Search, null, tint = NeonB25, modifier = Modifier.size(16.dp)) },
                             trailingIcon = {
                                 if (searchQuery.isNotBlank()) {
-                                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
+                                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(28.dp)) {
                                         Icon(Icons.Filled.Clear, "Wyczyść", tint = TextSecondary, modifier = Modifier.size(14.dp))
                                     }
                                 }
@@ -1460,14 +1762,14 @@ fun ImportTab(viewModel: AppViewModel) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
                                 focusedBorderColor = NeonB25,
                                 unfocusedBorderColor = BorderDark,
-                                focusedContainerColor = DarkBackground,
-                                unfocusedContainerColor = DarkBackground
+                                focusedContainerColor = SurfaceInput,
+                                unfocusedContainerColor = SurfaceInput
                             ),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         )
                     }
                 }
@@ -1486,8 +1788,8 @@ fun ImportTab(viewModel: AppViewModel) {
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("📥", fontSize = 28.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.MoveToInbox, contentDescription = null, tint = TextMuted, modifier = Modifier.size(32.dp))
                         Text(
                             if (stagingList.isEmpty()) "Bufor przesyłek jest pusty" else "Brak przesyłek dla podanego filtra",
                             color = TextSecondary,
@@ -1496,14 +1798,17 @@ fun ImportTab(viewModel: AppViewModel) {
                         )
                         Text(
                             "Wczytaj plik, zrób zdjęcie etykiety lub wklej dane powyżej.",
-                            color = TextSecondary.copy(alpha = 0.7f),
+                            color = TextMuted,
                             fontSize = 10.sp
                         )
                     }
                 }
             }
         } else {
-            items(filteredStaging) { item ->
+            itemsIndexed(
+                items = filteredStaging,
+                key = { index, item -> "${index}_${item.id}_${item.type}" }
+            ) { _, item ->
                 val isPending = item.flowStatus == "OCZEKIWANIE"
                 val statusBadgeColor = if (isPending) NeonWc else NeonZostaje
                 val isDhl = item.awb.length == 10 && item.awb.all { it.isDigit() }
@@ -1513,13 +1818,12 @@ fun ImportTab(viewModel: AppViewModel) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = statusBadgeColor.copy(alpha = 0.2f), spotColor = statusBadgeColor.copy(alpha = 0.4f)),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceGlass),
+                        .padding(vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
                     border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         // Top Row: Carrier & Monospace AWB & Actions
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1532,68 +1836,51 @@ fun ImportTab(viewModel: AppViewModel) {
                                 modifier = Modifier.weight(1f)
                             ) {
                                 // Carrier Badge
+                                val carrierBadgeColor = when {
+                                    isSector -> NeonB10
+                                    isDhl -> NeonWc
+                                    isFedex -> NeonPaton
+                                    else -> NeonB25
+                                }
                                 Box(
                                     modifier = Modifier
-                                        .background(
-                                            when {
-                                                isSector -> NeonB10.copy(alpha = 0.2f)
-                                                isDhl -> NeonWc.copy(alpha = 0.2f)
-                                                isFedex -> NeonPaton.copy(alpha = 0.2f)
-                                                else -> NeonB25.copy(alpha = 0.2f)
-                                            },
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                        .border(
-                                            1.dp,
-                                            when {
-                                                isSector -> NeonB10
-                                                isDhl -> NeonWc
-                                                isFedex -> NeonPaton
-                                                else -> NeonB25
-                                            },
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .background(carrierBadgeColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, carrierBadgeColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                 ) {
                                     Text(
                                         text = when {
-                                            isSector -> "🧭 SEKTOR"
-                                            isDhl -> "🟡 DHL (10)"
-                                            isFedex -> "🔵 FEDEX (12)"
-                                            else -> "📦 INNE"
+                                            isSector -> "SEKTOR"
+                                            isDhl -> "DHL · 10"
+                                            isFedex -> "FEDEX · 12"
+                                            else -> "INNE"
                                         },
-                                        color = when {
-                                            isSector -> NeonB10
-                                            isDhl -> NeonWc
-                                            isFedex -> NeonPaton
-                                            else -> NeonB25
-                                        },
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.Black
+                                        color = carrierBadgeColor,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold
                                     )
                                 }
 
                                 Text(
                                     text = item.awb,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    fontSize = 13.sp,
-                                    letterSpacing = 0.5.sp
+                                    style = AwbMonoStyle.copy(
+                                        color = TextPrimary,
+                                        fontSize = 14.sp
+                                    )
                                 )
 
                                 IconButton(
                                     onClick = {
-                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(item.awb))
+                                        clipboard.setText(AnnotatedString(item.awb))
                                     },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(40.dp)
                                 ) {
-                                    Text("📋", fontSize = 14.sp)
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Kopiuj AWB", tint = TextSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
 
                             // Quick Action Buttons (Accept / Reject) - Glove friendly 46dp
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = { viewModel.acceptStagingItem(item.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
@@ -1601,22 +1888,24 @@ fun ImportTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.height(46.dp)
                                 ) {
-                                    Text("✔ ZATWIERDŹ", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("ZATWIERDŹ", color = DarkBackground, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                                 }
                                 Button(
                                     onClick = { viewModel.rejectStagingItem(item.id) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.15f)),
-                                    border = BorderStroke(1.dp, NeonError),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
+                                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.height(46.dp)
                                 ) {
-                                    Text("✕", color = NeonError, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                                    Icon(Icons.Filled.Close, contentDescription = "Odrzuć", tint = NeonError, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         // Middle row: Logistics parameters & Interactive Status Pill
                         Row(
@@ -1625,7 +1914,7 @@ fun ImportTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (!isSector) {
@@ -1633,19 +1922,25 @@ fun ImportTab(viewModel: AppViewModel) {
                                     val weightText = item.weight?.let { "$it kg" } ?: "—"
                                     Box(
                                         modifier = Modifier
-                                            .background(DarkBackground, RoundedCornerShape(4.dp))
-                                            .border(1.dp, BorderDark, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .background(SurfaceInput, RoundedCornerShape(6.dp))
+                                            .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
                                     ) {
-                                        Text("📦 Colli: $colliText", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Icon(Icons.Filled.Inventory2, contentDescription = null, tint = TextMuted, modifier = Modifier.size(11.dp))
+                                            Text(colliText, color = TextPrimary, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .background(DarkBackground, RoundedCornerShape(4.dp))
-                                            .border(1.dp, BorderDark, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .background(SurfaceInput, RoundedCornerShape(6.dp))
+                                            .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
                                     ) {
-                                        Text("⚖️ $weightText", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Icon(Icons.Filled.Scale, contentDescription = null, tint = TextMuted, modifier = Modifier.size(11.dp))
+                                            Text(weightText, color = TextPrimary, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
 
@@ -1658,11 +1953,11 @@ fun ImportTab(viewModel: AppViewModel) {
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .background(sectorColor.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                        .border(1.dp, sectorColor, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .background(sectorColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, sectorColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
                                 ) {
-                                    Text("🧭 SEKTOR: ${item.dest}", color = sectorColor, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                    Text("SEKTOR: ${item.dest}", color = sectorColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -1670,23 +1965,29 @@ fun ImportTab(viewModel: AppViewModel) {
                                 // Big interactive status pill toggle button
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(statusBadgeColor.copy(alpha = 0.2f))
-                                        .border(1.dp, statusBadgeColor, RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(statusBadgeColor.copy(alpha = 0.16f))
+                                        .border(1.dp, statusBadgeColor.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
                                         .clickable { viewModel.toggleStagingItemStatus(item.id) }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        Icon(
+                                            if (isPending) Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                            contentDescription = null,
+                                            tint = statusBadgeColor,
+                                            modifier = Modifier.size(12.dp)
+                                        )
                                         Text(
-                                            text = if (isPending) "⏳ OCZEKIWANIE" else "📦 ZOSTAJE",
+                                            text = if (isPending) "OCZEKIWANIE" else "ZOSTAJE",
                                             color = statusBadgeColor,
                                             fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Black
+                                            fontWeight = FontWeight.Bold
                                         )
-                                        Text("↻", color = statusBadgeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = statusBadgeColor, modifier = Modifier.size(12.dp))
                                     }
                                 }
                             }
@@ -1732,8 +2033,14 @@ fun ImapConfigDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("📩", fontSize = 16.sp)
-                Text("Konfiguracja Poczty IMAP (Automat)", color = Color.White, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                Icon(Icons.Filled.Email, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(18.dp))
+                Text(
+                    "Konfiguracja Poczty IMAP",
+                    fontFamily = SpaceGroteskFontFamily,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             }
         },
         text = {
@@ -1745,45 +2052,48 @@ fun ImapConfigDialog(
             ) {
                 Text(
                     "Aplikacja łączy się bezpośrednio ze skrzynką pocztową przez protokół IMAP SSL, pobiera maile z awizacją i automatycznie dodaje paczki do bazy.",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = TextSecondary,
-                    lineHeight = 13.sp
+                    lineHeight = 14.sp
                 )
 
                 // Presets
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
                             host = "imap.gmail.com"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        border = BorderStroke(1.dp, BorderDark),
                         contentPadding = PaddingValues(2.dp)
                     ) {
-                        Text("Gmail (993)", fontSize = 8.sp, color = TextPrimary)
+                        Text("Gmail (993)", fontSize = 9.sp, color = TextPrimary)
                     }
                     OutlinedButton(
                         onClick = {
                             host = "outlook.office365.com"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        border = BorderStroke(1.dp, BorderDark),
                         contentPadding = PaddingValues(2.dp)
                     ) {
-                        Text("Outlook (993)", fontSize = 8.sp, color = TextPrimary)
+                        Text("Outlook (993)", fontSize = 9.sp, color = TextPrimary)
                     }
                     OutlinedButton(
                         onClick = {
                             host = "poczta.onet.pl"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        border = BorderStroke(1.dp, BorderDark),
                         contentPadding = PaddingValues(2.dp)
                     ) {
-                        Text("Onet / WP", fontSize = 8.sp, color = TextPrimary)
+                        Text("Onet / WP", fontSize = 9.sp, color = TextPrimary)
                     }
                 }
 
@@ -1795,8 +2105,10 @@ fun ImapConfigDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeonZostaje,
                         unfocusedBorderColor = BorderDark,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = SurfaceInput,
+                        unfocusedContainerColor = SurfaceInput
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1809,8 +2121,10 @@ fun ImapConfigDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeonZostaje,
                         unfocusedBorderColor = BorderDark,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = SurfaceInput,
+                        unfocusedContainerColor = SurfaceInput
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1834,8 +2148,10 @@ fun ImapConfigDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeonZostaje,
                         unfocusedBorderColor = BorderDark,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = SurfaceInput,
+                        unfocusedContainerColor = SurfaceInput
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1848,32 +2164,38 @@ fun ImapConfigDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeonZostaje,
                         unfocusedBorderColor = BorderDark,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = SurfaceInput,
+                        unfocusedContainerColor = SurfaceInput
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Text(
-                    text = "Aplikacja automatycznie przeszukuje Temat, Treść oraz Nazwy Załączników. Użycie frazy 'DTA numery paczek' zawęzi import tylko do właściwych wiadomości.",
-                    fontSize = 9.sp,
+                    text = "Aplikacja automatycznie przeszukuje Temat, Treść oraz Nazwy Załączników. Fraza 'DTA numery paczek' zawęzi import do właściwych wiadomości.",
+                    fontSize = 10.sp,
                     color = NeonZostaje,
-                    lineHeight = 12.sp,
+                    lineHeight = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
 
                 // Info card for Gmail App Passwords
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(DarkBackground, RoundedCornerShape(8.dp))
-                        .padding(8.dp)
+                        .background(SurfaceInput, RoundedCornerShape(8.dp))
+                        .border(1.dp, NeonWc.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
+                    Icon(Icons.Filled.Lightbulb, contentDescription = null, tint = NeonWc, modifier = Modifier.size(16.dp))
                     Text(
-                        "💡 Wskazówka Gmail: Włącz weryfikację 2-etapową na koncie Google, wejdź w 'Hasła do aplikacji' i wygeneruj 16-znakowe hasło dla tej aplikacji.",
-                        fontSize = 9.sp,
-                        color = Color(0xFFFBBF24),
-                        lineHeight = 12.sp
+                        "Wskazówka Gmail: Włącz weryfikację 2-etapową na koncie Google, wejdź w 'Hasła do aplikacji' i wygeneruj 16-znakowe hasło dla tej aplikacji.",
+                        fontSize = 10.sp,
+                        color = NeonWc,
+                        lineHeight = 13.sp
                     )
                 }
 
@@ -1881,11 +2203,11 @@ fun ImapConfigDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(6.dp))
-                            .border(1.dp, BorderDark, RoundedCornerShape(6.dp))
+                            .background(SurfaceInput, RoundedCornerShape(8.dp))
+                            .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                             .padding(8.dp)
                     ) {
-                        Text(testResult!!, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(testResult!!, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     }
                 }
 
@@ -1895,10 +2217,10 @@ fun ImapConfigDialog(
                         viewModel.saveImapConfig(host, p, user, pass, filter)
                         viewModel.testImapConnection()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, NeonZostaje),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                    border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
                     enabled = !isTesting
                 ) {
                     if (isTesting) {
@@ -1906,7 +2228,9 @@ fun ImapConfigDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Sprawdzanie...", fontSize = 10.sp, color = NeonZostaje)
                     } else {
-                        Text("🔍 TESTUJ POŁĄCZENIE ZE SKRZYNKĄ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonZostaje)
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("TESTUJ POŁĄCZENIE ZE SKRZYNKĄ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonZostaje)
                     }
                 }
             }
@@ -1919,10 +2243,10 @@ fun ImapConfigDialog(
                     viewModel.showImapConfigDialog.value = false
                     viewModel.syncFromInbox(directToDb = true)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("ZAPISZ I POBIERZ MAILE", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
+                Text("ZAPISZ I POBIERZ", fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, color = DarkBackground)
             }
         },
         dismissButton = {

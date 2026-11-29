@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import java.io.File
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
@@ -17,10 +16,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,7 +30,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -40,11 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import com.example.ui.components.ProcessingHUDIndicator
+import com.example.ui.components.ShimmerSkeletonCard
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
-import org.json.JSONObject
+import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -119,7 +120,16 @@ class WebAppBridge(
 
     @JavascriptInterface
     fun showToast(msg: String) {
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @JavascriptInterface
+    fun openAuditPdf() {
+        Handler(Looper.getMainLooper()).post {
+            viewModel.generateAndOpenAuditPdf(context)
+        }
     }
 
     @JavascriptInterface
@@ -147,37 +157,41 @@ class WebAppBridge(
 
     @JavascriptInterface
     fun exportCsv(csvContent: String, filename: String) {
-        try {
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/csv"
-                putExtra(Intent.EXTRA_SUBJECT, filename)
-                putExtra(Intent.EXTRA_TEXT, csvContent)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_SUBJECT, filename)
+                    putExtra(Intent.EXTRA_TEXT, csvContent)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(sendIntent, "Eksportuj plik CSV").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Błąd udostępniania CSV: ${e.message}", Toast.LENGTH_SHORT).show()
             }
-            val chooser = Intent.createChooser(sendIntent, "Eksportuj plik CSV").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        } catch (e: Exception) {
-            Toast.makeText(context, "Błąd udostępniania CSV: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
     @JavascriptInterface
     fun exportJson(jsonContent: String, filename: String) {
-        try {
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_SUBJECT, filename)
-                putExtra(Intent.EXTRA_TEXT, jsonContent)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_SUBJECT, filename)
+                    putExtra(Intent.EXTRA_TEXT, jsonContent)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(sendIntent, "Eksportuj kopię JSON").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Błąd udostępniania JSON: ${e.message}", Toast.LENGTH_SHORT).show()
             }
-            val chooser = Intent.createChooser(sendIntent, "Eksportuj kopię JSON").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        } catch (e: Exception) {
-            Toast.makeText(context, "Błąd udostępniania JSON: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -243,14 +257,14 @@ fun WebAdminTab(viewModel: AppViewModel) {
     var showExportDialog by remember { mutableStateOf(false) }
     val currentUrl = "file:///android_asset/admin_panel.html"
 
-    // Real-time synchronization: push update event to WebView whenever packages or logs change
     LaunchedEffect(webViewInstance) {
         combine(
             viewModel.inboundPackages,
             viewModel.historyPackages,
-            viewModel.auditLogs
-        ) { inbounds, history, logs ->
-            Triple(inbounds.size, history.size, logs.size)
+            viewModel.auditLogs,
+            viewModel.activeUser
+        ) { inbounds, history, logs, user ->
+            listOf(inbounds.hashCode(), history.hashCode(), logs.size, user.hashCode())
         }.collect {
             webViewInstance?.post {
                 webViewInstance?.evaluateJavascript(
@@ -261,22 +275,29 @@ fun WebAdminTab(viewModel: AppViewModel) {
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewInstance?.stopLoading()
+            webViewInstance?.destroy()
+            webViewInstance = null
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
     ) {
-        // Górny pasek narzędziowy Web Admina (chowany w trybie pełnoekranowym)
         AnimatedVisibility(visible = !isFullscreen) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = SurfaceDark,
+                color = DarkBackgroundElevated,
                 border = BorderStroke(1.dp, BorderDark)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -286,13 +307,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .background(NeonB25.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                                .border(1.dp, NeonB25, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .background(NeonB25.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .border(1.dp, NeonB25.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -302,9 +323,10 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 Text(
                                     text = "CONTROL TOWER",
                                     color = NeonB25,
+                                    fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.5.sp
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp
                                 )
                             }
                         }
@@ -318,12 +340,10 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    // Przyciski akcji z dotykiem przystosowanym do rękawic (min 44-48 dp)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Szybkie wywołanie protokołu A4
                         IconButton(
                             onClick = {
                                 webViewInstance?.evaluateJavascript(
@@ -331,7 +351,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     null
                                 )
                             },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Print,
@@ -341,10 +361,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
-                        // Menu eksportu (CSV / JSON)
                         IconButton(
                             onClick = { showExportDialog = true },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Download,
@@ -354,10 +373,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
-                        // Centrum łączności LAN / Wi-Fi
                         IconButton(
                             onClick = { showLanDialog = true },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Wifi,
@@ -367,10 +385,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
-                        // Oficjalny Audyt Techniczny i Wycena PDF
                         IconButton(
                             onClick = { viewModel.generateAndOpenAuditPdf(context) },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Info,
@@ -380,10 +397,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
-                        // Przełącznik pełnego ekranu dla tabletów magazynowych
                         IconButton(
                             onClick = { isFullscreen = true },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Fullscreen,
@@ -393,10 +409,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             )
                         }
 
-                        // Wymuś Odświeżenie
                         IconButton(
                             onClick = { webViewInstance?.reload() },
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
@@ -410,7 +425,6 @@ fun WebAdminTab(viewModel: AppViewModel) {
             }
         }
 
-        // Pływający przycisk wyjścia z trybu pełnoekranowego
         if (isFullscreen) {
             Box(
                 modifier = Modifier
@@ -421,7 +435,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                 Surface(
                     onClick = { isFullscreen = false },
                     shape = RoundedCornerShape(20.dp),
-                    color = SurfaceDark.copy(alpha = 0.9f),
+                    color = SurfaceGlass,
                     border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.5f))
                 ) {
                     Row(
@@ -439,14 +453,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             "ZAMKNIJ PEŁNY EKRAN",
                             fontSize = 10.sp,
                             color = NeonB25,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
 
-        // Kontener z widokiem WebView
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -472,21 +485,33 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             displayZoomControls = false
                             cacheMode = WebSettings.LOAD_DEFAULT
                         }
-                        setBackgroundColor(android.graphics.Color.parseColor("#06090E"))
+                        setBackgroundColor(android.graphics.Color.parseColor("#070B12"))
 
-                        // Dodanie mostka JavaScript ze wsparciem druku i eksportu
                         addJavascriptInterface(WebAppBridge(viewModel, ctx) { webViewInstance }, "AndroidBridge")
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 isLoading = newProgress < 100
                             }
+
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                                 android.util.Log.d("WebAdminJS", "${consoleMessage?.message()} [line: ${consoleMessage?.lineNumber()}]")
                                 return true
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: android.webkit.WebResourceRequest?
+                            ): Boolean {
+                                val targetUrl = request?.url?.toString() ?: return false
+                                if (targetUrl.endsWith("/audyt.pdf") || targetUrl.endsWith("/audit.pdf")) {
+                                    viewModel.generateAndOpenAuditPdf(context)
+                                    return true
+                                }
+                                return false
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
                                 view?.evaluateJavascript(
@@ -503,16 +528,39 @@ fun WebAdminTab(viewModel: AppViewModel) {
                     webViewInstance = webView
                 }
             )
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isLoading,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(DarkBackground)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ProcessingHUDIndicator(
+                        text = "ŁADOWANIE PANELU CONTROL TOWER...",
+                        detail = "Inicjalizacja wykresów operacyjnych, WebBridge i cache offline",
+                        accentColor = NeonB25
+                    )
+                    ShimmerSkeletonCard(height = 96.dp)
+                    ShimmerSkeletonCard(height = 140.dp)
+                    ShimmerSkeletonCard(height = 110.dp)
+                }
+            }
         }
     }
 
-    // Modal: Centrum Łączności LAN / Dostęp Biurowy
     if (showLanDialog) {
         val deviceIp = remember { getDeviceLocalIp() }
         Dialog(onDismissRequest = { showLanDialog = false }) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonPaton),
+                border = BorderStroke(1.dp, NeonPaton.copy(alpha = 0.7f)),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -531,12 +579,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(20.dp))
                             Text(
                                 "CENTRUM ŁĄCZNOŚCI WMS",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         IconButton(
@@ -551,21 +600,20 @@ fun WebAdminTab(viewModel: AppViewModel) {
 
                     Text(
                         "Dostęp do Control Tower z komputerów w sieci magazynowej:",
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         color = TextPrimary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
 
-                    // Karta IP urządzenia
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .background(SurfaceInput, RoundedCornerShape(10.dp))
                             .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("LOKALNY ADRES IP TEGO SKANERA:", fontSize = 9.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                            Text("LOKALNY ADRES IP SKANERA", fontSize = 9.sp, color = TextMuted, fontWeight = FontWeight.Bold)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -574,8 +622,8 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 Text(
                                     deviceIp,
                                     fontSize = 14.sp,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    fontWeight = FontWeight.Black,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
                                     color = NeonPaton
                                 )
                                 TextButton(
@@ -586,19 +634,18 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.height(32.dp)
                                 ) {
-                                    Text("KOPIUJ IP", fontSize = 10.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                    Text("KOPIUJ IP", fontSize = 10.sp, color = NeonB25, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
 
-                    // Karta Serwera HTTP w sieci lokalnej LAN / Wi-Fi
                     val lanHttpUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:8080/" else "http://localhost:8080/"
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonPaton.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .background(SurfaceInput, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonPaton.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -607,25 +654,25 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("SERWER HTTP DLA KOMPUTERA PC (LAN):", fontSize = 9.sp, color = NeonPaton, fontWeight = FontWeight.Black)
+                                Text("SERWER HTTP (LAN)", fontSize = 9.sp, color = NeonPaton, fontWeight = FontWeight.Bold)
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("PORT 8080 AKTYWNY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                    Text("PORT 8080", color = NeonZostaje, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
                                 lanHttpUrl,
                                 fontSize = 12.sp,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                                color = Color.White
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
                             )
                             Text(
                                 "Wpisz ten adres w przeglądarce Chrome/Edge na komputerze w tej samej sieci Wi-Fi.",
-                                fontSize = 9.5.sp,
+                                fontSize = 10.sp,
                                 color = TextSecondary
                             )
                             Row(
@@ -642,9 +689,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF0D061F), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("KOPIUJ ADRES", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    Text("KOPIUJ ADRES", color = Color(0xFF0D061F), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
 
                                 Button(
@@ -663,29 +710,28 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.OpenInBrowser, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.OpenInBrowser, null, tint = Color(0xFF04101A), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("OTWÓRZ", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    Text("OTWÓRZ", color = Color(0xFF04101A), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
 
-                    // Samodzielny plik HTML dla dyspozytora na PC
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonZostaje.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .background(SurfaceInput, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("SAMODZIELNY PLIK HTML PANELU DYSPEDYTORSKIEGO:", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Black)
+                            Text("SAMODZIELNY PLIK HTML PANELU", fontSize = 9.sp, color = NeonZostaje, fontWeight = FontWeight.Bold)
                             Text(
                                 "Wyślij gotowy plik HTML na swój e-mail lub komputer. Otworzysz go natychmiast w Chrome/Edge bez potrzeby połączenia z serwerem!",
-                                fontSize = 9.5.sp,
+                                fontSize = 10.sp,
                                 color = TextSecondary,
-                                lineHeight = 13.sp
+                                lineHeight = 14.sp
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -700,9 +746,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.Email, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.Email, null, tint = Color(0xFF041710), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("WYŚLIJ NA E-MAIL", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                    Text("WYŚLIJ NA E-MAIL", color = Color(0xFF041710), fontWeight = FontWeight.Bold, fontSize = 9.5.sp)
                                 }
 
                                 Button(
@@ -717,33 +763,17 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 ) {
                                     Icon(Icons.Filled.Share, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("UDOSTĘPNIJ", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                                    Text("UDOSTĘPNIJ", color = NeonZostaje, fontWeight = FontWeight.Bold, fontSize = 9.5.sp)
                                 }
                             }
                         }
                     }
 
-                    // Informacja o wbudowanej zakładce
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SurfaceDark, RoundedCornerShape(8.dp))
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            "💡 Wskazówka: Na telefonie/skanerze cały panel Control Tower jest dostępny bezpośrednio w 5. zakładce 'WEB ADMIN' na dolnym pasku nawigacji.",
-                            fontSize = 9.sp,
-                            color = TextSecondary,
-                            lineHeight = 12.sp
-                        )
-                    }
-
-                    // Master Audyt Techniczny & Wycena Rynkowa (12 stron PDF)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(DarkBackground, RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonB25.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                            .background(SurfaceInput, RoundedCornerShape(10.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -752,38 +782,36 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("MASTER AUDYT & WYCENA (12 STRON PDF):", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Black)
+                                Text("MASTER AUDYT & WYCENA (12 STRON PDF)", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Bold)
                                 Box(
                                     modifier = Modifier
-                                        .background(NeonZostaje.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                                        .border(1.dp, NeonZostaje.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                        .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                                        .border(1.dp, NeonZostaje.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                    Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
                                 "Kompletna monografia: diagramy klas, silnik separatorów, BCP, wagi BLE, ZPL, NIS-2, analiza plusów/minusów (Comarch, Asseco, Zebra, SAP), TCO 3-letnie i pakiety SLA.",
-                                fontSize = 9.5.sp,
+                                fontSize = 10.sp,
                                 color = TextSecondary,
-                                lineHeight = 13.sp
+                                lineHeight = 14.sp
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Button(
-                                    onClick = {
-                                        viewModel.generateAndOpenAuditPdf(context)
-                                    },
+                                    onClick = { viewModel.generateAndOpenAuditPdf(context) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                     modifier = Modifier.weight(1.1f).height(38.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.Download, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.Download, null, tint = Color(0xFF04101A), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("POBIERZ PDF", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                                    Text("POBIERZ PDF", color = Color(0xFF04101A), fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
 
                                 val pdfLanUrl = "${lanHttpUrl}audyt.pdf"
@@ -797,15 +825,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF0D061F), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("LINK LAN", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                                    Text("LINK LAN", color = Color(0xFF0D061F), fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
 
                                 Button(
-                                    onClick = {
-                                        viewModel.sendAuditPdfViaEmail(context)
-                                    },
+                                    onClick = { viewModel.sendAuditPdfViaEmail(context) },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, NeonZostaje),
                                     modifier = Modifier.weight(1f).height(38.dp),
@@ -814,7 +840,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 ) {
                                     Icon(Icons.Filled.Email, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                                    Text("E-MAIL", color = NeonZostaje, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
                             }
                         }
@@ -835,12 +861,11 @@ fun WebAdminTab(viewModel: AppViewModel) {
         }
     }
 
-    // Modal: Szybki Eksport Danych (CSV / JSON)
     if (showExportDialog) {
         Dialog(onDismissRequest = { showExportDialog = false }) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonZostaje),
+                border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.7f)),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -859,12 +884,13 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Filled.Download, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(20.dp))
                             Text(
                                 "EKSPORT DANYCH WMS",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         IconButton(
@@ -879,11 +905,10 @@ fun WebAdminTab(viewModel: AppViewModel) {
 
                     Text(
                         "Wybierz format eksportu bieżącego stanu magazynu:",
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         color = TextSecondary
                     )
 
-                    // Przycisk Eksport CSV
                     Button(
                         onClick = {
                             showExportDialog = false
@@ -898,12 +923,11 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             .height(48.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.Description, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Description, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("EKSPORTUJ ARKUSZ CSV (EXCEL)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Text("EKSPORTUJ ARKUSZ CSV (EXCEL)", color = Color(0xFF041710), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
 
-                    // Przycisk Eksport JSON
                     Button(
                         onClick = {
                             showExportDialog = false
@@ -918,12 +942,11 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             .height(48.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color(0xFF04101A), modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("EKSPORTUJ KOPIĘ JSON (BACKUP)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Text("EKSPORTUJ KOPIĘ JSON (BACKUP)", color = Color(0xFF04101A), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
 
-                    // Przycisk Protokół A4
                     Button(
                         onClick = {
                             showExportDialog = false
@@ -932,8 +955,8 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 null
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
-                        border = BorderStroke(1.dp, NeonB25),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
+                        border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
@@ -941,11 +964,10 @@ fun WebAdminTab(viewModel: AppViewModel) {
                     ) {
                         Icon(Icons.Filled.Print, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("OTWÓRZ PROTOKÓŁ ZDAWCZY A4", color = NeonB25, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Text("OTWÓRZ PROTOKÓŁ ZDAWCZY A4", color = NeonB25, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             }
         }
     }
 }
-

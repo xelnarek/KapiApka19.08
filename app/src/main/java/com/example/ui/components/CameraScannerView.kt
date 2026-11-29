@@ -5,13 +5,27 @@ import androidx.annotation.OptIn
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,17 +34,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.clickable
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.*
+import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 
 @OptIn(ExperimentalGetImage::class)
@@ -58,7 +71,6 @@ fun CameraScannerView(
 
     var showSettingsOverlay by remember { mutableStateOf(false) }
 
-    // Flash green pulse when barcode scanned
     LaunchedEffect(scanSuccessPulse) {
         if (scanSuccessPulse) {
             kotlinx.coroutines.delay(400)
@@ -66,7 +78,6 @@ fun CameraScannerView(
         }
     }
 
-    // Cooldown countdown tracker for continuous mode
     LaunchedEffect(lastScanTime, continuousDelayMs, scanMode) {
         if (scanMode == "continuous" && lastScanTime > 0L) {
             while (true) {
@@ -85,11 +96,10 @@ fun CameraScannerView(
         }
     }
 
-    // Laser Animation Sweep
     val infiniteTransition = rememberInfiniteTransition(label = "laser")
     val laserOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+        initialValue = 0.04f,
+        targetValue = 0.96f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1800, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
@@ -99,12 +109,12 @@ fun CameraScannerView(
 
     val cameraExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val barcodeScanner = remember { BarcodeScanning.getClient() }
+    var activeCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         onDispose {
             try {
-                val cameraProvider = ProcessCameraProvider.getInstance(context).get()
-                cameraProvider.unbindAll()
+                activeCameraProvider?.unbindAll()
             } catch (_: Exception) {}
             try {
                 cameraExecutor.shutdown()
@@ -115,13 +125,26 @@ fun CameraScannerView(
         }
     }
 
+    val isScanningOrProcessing = scanSuccessPulse || remainingCooldownMs > 0L
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(260.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
-            .border(2.dp, if (scanSuccessPulse) NeonZostaje else BorderDark, RoundedCornerShape(16.dp))
+            .pulseGlowBorder(
+                isPulsing = isScanningOrProcessing,
+                glowColor = if (scanSuccessPulse) NeonZostaje else NeonB25,
+                minWidth = 1.dp,
+                maxWidth = 2.4.dp,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .border(
+                width = 1.dp,
+                color = if (scanSuccessPulse) NeonZostaje else BorderDark,
+                shape = RoundedCornerShape(16.dp)
+            )
     ) {
         if (isScanningActive) {
             key(selectedResolution) {
@@ -139,7 +162,8 @@ fun CameraScannerView(
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                         cameraProviderFuture.addListener({
                             val cameraProvider = cameraProviderFuture.get()
-                            
+                            activeCameraProvider = cameraProvider
+
                             val targetSize = if (selectedResolution == "1080p") {
                                 android.util.Size(1920, 1080)
                             } else {
@@ -180,7 +204,6 @@ fun CameraScannerView(
                                                             onBarcodeScanned(rawValue)
                                                         }
                                                     } else {
-                                                        // Tryb ciągły - min. 2 sekundy (2s / 3s / 4s)
                                                         val effectiveDelay = maxOf(2000L, continuousDelayMs)
                                                         if ((currentTime - lastScanTime) >= effectiveDelay) {
                                                             lastScannedAwb = rawValue
@@ -224,7 +247,7 @@ fun CameraScannerView(
                 )
             }
 
-            // Bounding Target Frame Overlay with Reticle Brackets and Laser Sweep
+            // Precision Viewfinder Reticle Overlay
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -235,87 +258,82 @@ fun CameraScannerView(
                 Box(
                     modifier = Modifier
                         .width(280.dp)
-                        .height(150.dp)
+                        .height(152.dp)
                         .drawWithContent {
                             drawContent()
                             val w = size.width
                             val h = size.height
-                            val cornerLen = 28.dp.toPx()
-                            val strokeW = 4.dp.toPx()
-                            val cColor = frameColor.copy(alpha = if (scanSuccessPulse) 1f else 0.9f)
+                            val cornerLen = 26.dp.toPx()
+                            val strokeW = 3.dp.toPx()
+                            val cColor = frameColor.copy(alpha = if (scanSuccessPulse) 1f else 0.92f)
 
-                            // Subtle ambient reticle frame
                             drawRoundRect(
-                                color = frameColor.copy(alpha = 0.12f),
+                                color = frameColor.copy(alpha = 0.08f),
                                 size = size,
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx(), 12.dp.toPx())
                             )
 
-                            // Top-Left Corner Bracket
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(cornerLen, 0f), strokeW)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, cornerLen), strokeW)
+                            // Crisp rounded-cap corner brackets
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(cornerLen, 0f), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            // Top-Right Corner Bracket
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w - cornerLen, 0f), strokeW)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w, cornerLen), strokeW)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w - cornerLen, 0f), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w, cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            // Bottom-Left Corner Bracket
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(cornerLen, h), strokeW)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(0f, h - cornerLen), strokeW)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(cornerLen, h), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(0f, h - cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            // Bottom-Right Corner Bracket
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w - cornerLen, h), strokeW)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w, h - cornerLen), strokeW)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w - cornerLen, h), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w, h - cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            // Laser scanning line with vertical glow
+                            // Crisp scanning beam
                             val laserY = h * laserOffset
                             drawLine(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        frameColor.copy(alpha = 0.3f),
+                                        frameColor.copy(alpha = 0.35f),
                                         frameColor,
-                                        frameColor.copy(alpha = 0.3f),
+                                        frameColor.copy(alpha = 0.35f),
                                         Color.Transparent
                                     )
                                 ),
-                                start = androidx.compose.ui.geometry.Offset(0f, laserY),
-                                end = androidx.compose.ui.geometry.Offset(w, laserY),
-                                strokeWidth = 5.dp.toPx()
+                                start = androidx.compose.ui.geometry.Offset(8.dp.toPx(), laserY),
+                                end = androidx.compose.ui.geometry.Offset(w - 8.dp.toPx(), laserY),
+                                strokeWidth = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round
                             )
                         }
                 ) {
-                    // Status Badge overlay inside frame
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (lastScannedAwb.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
-                                    .background(SurfaceDark.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (scanSuccessPulse) NeonZostaje else NeonB10.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                    .background(SurfaceGlass, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (scanSuccessPulse) NeonZostaje else NeonB25.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = "OSTATNI: $lastScannedAwb",
                                     color = NeonB25,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     style = AwbMonoStyle
                                 )
                             }
                         }
 
-                        // Mode & Cooldown HUD indicator
                         Box(
                             modifier = Modifier
                                 .background(
-                                    if (scanMode == "single" && isSingleScanned) NeonZostaje.copy(alpha = 0.95f)
-                                    else if (remainingCooldownMs > 0L) StatusWarning.copy(alpha = 0.90f)
-                                    else SurfaceDark.copy(alpha = 0.88f),
+                                    if (scanMode == "single" && isSingleScanned) NeonZostaje
+                                    else if (remainingCooldownMs > 0L) StatusWarning
+                                    else SurfaceGlass,
                                     RoundedCornerShape(8.dp)
                                 )
                                 .border(
@@ -325,120 +343,171 @@ fun CameraScannerView(
                                     else BorderDark,
                                     RoundedCornerShape(8.dp)
                                 )
+                                .pulseLoading(
+                                    isPulsing = isScanningOrProcessing,
+                                    minScale = 0.96f,
+                                    maxScale = 1.04f,
+                                    durationMillis = 600
+                                )
+                                .shimmerLoading(isLoading = isScanningOrProcessing)
                                 .clickable(enabled = scanMode == "single" && isSingleScanned) {
                                     isSingleScanned = false
                                 }
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text(
-                                text = when {
-                                    scanMode == "single" && isSingleScanned -> "✅ ZESKANOWANO • KLIKNIJ ABY PONOWIĆ"
-                                    scanMode == "single" -> "⚪ TRYB POJEDYNCZY • SKANUJ 1 KOD"
-                                    remainingCooldownMs > 0L -> "⏳ ODSTĘP: ${String.format(java.util.Locale.US, "%.1f", remainingCooldownMs / 1000f)}s"
-                                    else -> "🟢 TRYB CIĄGŁY • GOTOWY (${continuousDelayMs / 1000}s)"
-                                },
-                                color = if ((scanMode == "single" && isSingleScanned) || remainingCooldownMs > 0L) Color.Black else TextPrimary,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                when {
+                                    scanMode == "single" && isSingleScanned -> {
+                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(12.dp))
+                                    }
+                                    remainingCooldownMs > 0L -> {
+                                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = Color(0xFF1A1002), modifier = Modifier.size(12.dp))
+                                    }
+                                    else -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .background(if (scanMode == "single") TextSecondary else NeonZostaje, CircleShape)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = when {
+                                        scanMode == "single" && isSingleScanned -> "ZESKANOWANO • KLIKNIJ ABY PONOWIĆ"
+                                        scanMode == "single" -> "TRYB POJEDYNCZY • 1 KOD"
+                                        remainingCooldownMs > 0L -> "ODSTĘP: ${String.format(java.util.Locale.US, "%.1f", remainingCooldownMs / 1000f)}s"
+                                        else -> "TRYB CIĄGŁY • GOTOWY (${continuousDelayMs / 1000}s)"
+                                    },
+                                    color = if ((scanMode == "single" && isSingleScanned) || remainingCooldownMs > 0L) Color(0xFF070B12) else TextPrimary,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Top Control Bar: Collapsible Flashlight, Zoom, Resolution, and Delay Controls
+            // Top HUD Control Bar
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(6.dp)
+                    .padding(8.dp)
             ) {
-                if (!showSettingsOverlay) {
-                    // Compact Mode: Small floating pills for minimal view obstruction
+                AnimatedVisibility(
+                    visible = !showSettingsOverlay,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(140))
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Quick Toggle Button to expand settings
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color.Black.copy(alpha = 0.75f))
-                                .border(1.dp, NeonB25.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                                .background(SurfaceGlass)
+                                .border(1.dp, NeonB25.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
                                 .clickable { showSettingsOverlay = true }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Filled.Tune, contentDescription = "Opcje kamery", tint = NeonB25, modifier = Modifier.size(14.dp))
+                                Text("OPCJE KAMERY", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${zoomRatio.toInt()}x • $selectedResolution",
+                                    color = TextSecondary,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 9.5.sp
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isTorchOn) NeonWc else SurfaceGlass)
+                                .border(1.dp, if (isTorchOn) NeonWc else BorderDark, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    isTorchOn = !isTorchOn
+                                    cameraControl?.enableTorch(isTorchOn)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text("⚙️ OPCJE KAMERY", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                                Text("${zoomRatio.toInt()}x • $selectedResolution", color = Color.White.copy(alpha = 0.8f), fontSize = 9.sp)
+                                Icon(
+                                    imageVector = if (isTorchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                                    contentDescription = "Latarka",
+                                    tint = if (isTorchOn) Color(0xFF070B12) else TextPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isTorchOn) "LATARKA" else "OFF",
+                                    color = if (isTorchOn) Color(0xFF070B12) else TextPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
-
-                        // Quick Flashlight Button
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (isTorchOn) NeonWc else Color.Black.copy(alpha = 0.75f))
-                                .border(1.dp, BorderDark, RoundedCornerShape(20.dp))
-                                .clickable {
-                                    isTorchOn = !isTorchOn
-                                    cameraControl?.enableTorch(isTorchOn)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (isTorchOn) "💡 LATARKA" else "🔦 OFF",
-                                color = if (isTorchOn) Color.Black else Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
-                } else {
-                    // Expanded Settings Overlay Panel
+                }
+
+                AnimatedVisibility(
+                    visible = showSettingsOverlay,
+                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
+                    exit = shrinkVertically() + fadeOut(tween(150))
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.88f), RoundedCornerShape(12.dp))
-                            .border(1.dp, NeonB25.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                            .padding(8.dp),
+                            .background(DarkBackgroundElevated.copy(alpha = 0.94f), RoundedCornerShape(12.dp))
+                            .border(1.dp, NeonB25.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Title Bar with Hide Button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "⚙️ USTAWIENIA KADRU & SKANOWANIA",
-                                color = NeonB25,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.Tune, contentDescription = null, tint = NeonB25, modifier = Modifier.size(14.dp))
+                                Text(
+                                    "USTAWIENIA KADRU & SKANOWANIA",
+                                    color = NeonB25,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
 
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(NeonB10.copy(alpha = 0.3f))
-                                    .border(1.dp, NeonB10, RoundedCornerShape(14.dp))
+                                    .background(SurfaceVariantDark)
+                                    .border(1.dp, BorderDark, RoundedCornerShape(14.dp))
                                     .clickable { showSettingsOverlay = false }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text(
-                                    "🙈 SCHOWAJ ✕",
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("SCHOWAJ", color = TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.Close, contentDescription = "Schowaj", tint = TextPrimary, modifier = Modifier.size(12.dp))
+                                }
                             }
                         }
 
-                        // Row 1: Zoom Ratio & Flashlight
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -448,10 +517,10 @@ fun CameraScannerView(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("ZOOM:", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("ZOOM:", color = TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 Row(
                                     modifier = Modifier
-                                        .background(Color.DarkGray.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                        .background(SurfaceInput, RoundedCornerShape(16.dp))
                                         .padding(2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
@@ -460,7 +529,7 @@ fun CameraScannerView(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(if (isSelected) NeonB10 else Color.Transparent)
+                                                .background(if (isSelected) NeonB25 else Color.Transparent)
                                                 .clickable {
                                                     zoomRatio = ratio
                                                     cameraControl?.setZoomRatio(ratio)
@@ -469,36 +538,44 @@ fun CameraScannerView(
                                         ) {
                                             Text(
                                                 text = label,
-                                                color = Color.White,
+                                                color = if (isSelected) Color(0xFF04101A) else TextPrimary,
+                                                fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.Black
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            // Flashlight button
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (isTorchOn) NeonWc else Color.DarkGray.copy(alpha = 0.5f))
+                                    .background(if (isTorchOn) NeonWc else SurfaceInput)
+                                    .border(1.dp, if (isTorchOn) NeonWc else BorderDark, RoundedCornerShape(16.dp))
                                     .clickable {
                                         isTorchOn = !isTorchOn
                                         cameraControl?.enableTorch(isTorchOn)
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
-                                Text(
-                                    text = if (isTorchOn) "💡 ON" else "🔦 OFF",
-                                    color = if (isTorchOn) Color.Black else Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(
+                                        imageVector = if (isTorchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                                        contentDescription = null,
+                                        tint = if (isTorchOn) Color(0xFF070B12) else TextPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = if (isTorchOn) "ON" else "OFF",
+                                        color = if (isTorchOn) Color(0xFF070B12) else TextPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 
-                        // Row 2: Resolution Selection & Continuous Delay Configuration
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -508,10 +585,10 @@ fun CameraScannerView(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("JAKOŚĆ:", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("JAKOŚĆ:", color = TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 Row(
                                     modifier = Modifier
-                                        .background(Color.DarkGray.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                        .background(SurfaceInput, RoundedCornerShape(16.dp))
                                         .padding(2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
@@ -520,15 +597,16 @@ fun CameraScannerView(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(if (isSelected) NeonB10 else Color.Transparent)
+                                                .background(if (isSelected) NeonB25 else Color.Transparent)
                                                 .clickable { selectedResolution = res }
                                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                                         ) {
                                             Text(
                                                 text = res,
-                                                color = Color.White,
+                                                color = if (isSelected) Color(0xFF04101A) else TextPrimary,
+                                                fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.Black
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }
@@ -540,14 +618,14 @@ fun CameraScannerView(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text("OPÓŹN.:", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text("OPÓŹN.:", color = TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                     Row(
                                         modifier = Modifier
-                                            .background(Color.DarkGray.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                            .background(SurfaceInput, RoundedCornerShape(16.dp))
                                             .padding(2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        listOf(2000L to "2s (BAZA)", 3000L to "3s", 4000L to "4s").forEach { (ms, label) ->
+                                        listOf(2000L to "2s", 3000L to "3s", 4000L to "4s").forEach { (ms, label) ->
                                             val isSelected = continuousDelayMs == ms
                                             Box(
                                                 modifier = Modifier
@@ -557,13 +635,14 @@ fun CameraScannerView(
                                                         continuousDelayMs = ms
                                                         onDelayChanged(ms)
                                                     }
-                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
                                                     text = label,
-                                                    color = if (isSelected) Color.Black else Color.White,
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.Black
+                                                    color = if (isSelected) Color(0xFF070B12) else TextPrimary,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
                                         }
