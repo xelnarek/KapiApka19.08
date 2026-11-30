@@ -42,7 +42,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 @Composable
-fun LoginScreen(viewModel: AppViewModel = viewModel()) {
+fun LoginScreen(
+    viewModel: AppViewModel = viewModel(),
+    selectedModule: String = "PACZKI",
+    onModuleSelected: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -142,6 +146,51 @@ fun LoginScreen(viewModel: AppViewModel = viewModel()) {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
                 )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                "WYBIERZ OBSZAR PRACY",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.9.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { onModuleSelected("PACZKI") },
+                    modifier = Modifier.weight(1f).height(58.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedModule == "PACZKI") NeonB25.copy(alpha = 0.22f) else SurfaceVariantDark
+                    ),
+                    border = BorderStroke(1.dp, if (selectedModule == "PACZKI") NeonB25 else BorderDark)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("PACZKI", color = if (selectedModule == "PACZKI") NeonB25 else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        Text("SKANOWANIE • AWB", color = TextMuted, fontSize = 8.sp)
+                    }
+                }
+                Button(
+                    onClick = { onModuleSelected("GATE") },
+                    modifier = Modifier.weight(1f).height(58.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedModule == "GATE") Color(0xFF43D6B5).copy(alpha = 0.18f) else SurfaceVariantDark
+                    ),
+                    border = BorderStroke(1.dp, if (selectedModule == "GATE") Color(0xFF43D6B5) else BorderDark)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("GATE", color = if (selectedModule == "GATE") Color(0xFF43D6B5) else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        Text("AWIZACJE • PALETY", color = TextMuted, fontSize = 8.sp)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
