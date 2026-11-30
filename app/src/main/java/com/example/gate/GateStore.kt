@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 
 /** Separate local database: GATE never writes into KapiKluska/T1 collections. */
-class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 2) {
+class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 3) {
     override fun onConfigure(db: SQLiteDatabase) { super.onConfigure(db); db.setForeignKeyConstraintsEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -17,6 +17,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         db.execSQL("""CREATE TABLE gate_dispatch_units(dispatch_id TEXT NOT NULL REFERENCES gate_dispatches(id), unit_id TEXT NOT NULL UNIQUE REFERENCES gate_units(id), loaded_at INTEGER, PRIMARY KEY(dispatch_id,unit_id))""")
         db.execSQL("CREATE TABLE gate_photos(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT NOT NULL REFERENCES gate_deliveries(id), relative_path TEXT NOT NULL, display_name TEXT NOT NULL, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE gate_audit(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT, unit_code TEXT, action TEXT NOT NULL, details TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE gate_dispatch_reopen_history(id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES gate_dispatches(id), reason TEXT NOT NULL, reopened_by TEXT NOT NULL, previous_completed_at INTEGER NOT NULL, reopened_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX idx_gate_dispatch_reopen_dispatch ON gate_dispatch_reopen_history(dispatch_id)")
         db.execSQL("CREATE INDEX idx_gate_units_code ON gate_units(external_code)")
         db.execSQL("CREATE INDEX idx_gate_photos_delivery ON gate_photos(delivery_id)")
         db.execSQL("CREATE INDEX idx_gate_audit_time ON gate_audit(created_at)")
@@ -35,6 +37,10 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_units_code ON gate_units(external_code)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_photos_delivery ON gate_photos(delivery_id)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_audit_time ON gate_audit(created_at)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS gate_dispatch_reopen_history(id TEXT PRIMARY KEY NOT NULL, dispatch_id TEXT NOT NULL REFERENCES gate_dispatches(id), reason TEXT NOT NULL, reopened_by TEXT NOT NULL, previous_completed_at INTEGER NOT NULL, reopened_at INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_dispatch_reopen_dispatch ON gate_dispatch_reopen_history(dispatch_id)")
         }
     }
 
@@ -192,6 +198,74 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             writeAudit(null, null, "DISPATCH_COMPLETED", "Zamknięto wydanie $dispatchId")
             GateResult.Success(true)
         } else GateResult.Error("Wydanie jest już zamknięte lub nie istnieje.")
+    }
+
+    fun listDispatches(): List<GateDispatch> {
+        val result = mutableListOf<GateDispatch>()
+        readableDatabase.rawQuery(
+            """SELECT d.id,d.reference,d.vehicle,d.driver,d.created_at,d.completed_at,COUNT(du.unit_id),COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END),0)
+               FROM gate_dispatches d LEFT JOIN gate_dispatch_units du ON du.dispatch_id=d.id
+               GROUP BY d.id ORDER BY d.created_at DESC""", null
+        ).use { c ->
+            while (c.moveToNext()) result += GateDispatch(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4),
+                if (c.isNull(5)) null else c.getLong(5), c.getInt(6), c.getInt(7)
+            )
+        }
+        return result
+    }
+
+    @Synchronized
+    fun reopenDispatch(dispatchId: String, reason: String, reopenedBy: String): GateResult<GateDispatch> {
+        val cleanReason = reason.trim()
+        if (cleanReason.length < 8) return GateResult.Error("Podaj konkretny powód (minimum 8 znaków).")
+        if (reopenedBy.isBlank()) return GateResult.Error("Brak identyfikacji kierownika.")
+        val db = writableDatabase
+        return try {
+            db.beginTransaction()
+            val previousCompletedAt = db.rawQuery(
+                "SELECT completed_at FROM gate_dispatches WHERE id=?", arrayOf(dispatchId)
+            ).use { c ->
+                if (!c.moveToFirst()) throw IllegalStateException("Nie znaleziono wydania.")
+                if (c.isNull(0)) throw IllegalStateException("Wydanie nie jest zamknięte.")
+                c.getLong(0)
+            }
+            val now = System.currentTimeMillis()
+            db.insertOrThrow("gate_dispatch_reopen_history", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString())
+                put("dispatch_id", dispatchId)
+                put("reason", cleanReason)
+                put("reopened_by", reopenedBy.trim())
+                put("previous_completed_at", previousCompletedAt)
+                put("reopened_at", now)
+            })
+            db.update("gate_dispatches", ContentValues().apply { putNull("completed_at") }, "id=? AND completed_at IS NOT NULL", arrayOf(dispatchId))
+            db.update("gate_dispatch_units", ContentValues().apply { putNull("loaded_at") }, "dispatch_id=?", arrayOf(dispatchId))
+            db.execSQL(
+                "UPDATE gate_units SET state=? WHERE dispatch_id=?",
+                arrayOf(GateUnitState.ASSIGNED_TO_LOAD.name, dispatchId)
+            )
+            writeAudit(null, null, "DISPATCH_REOPENED", "Kierownik $reopenedBy ponownie otworzył wydanie $dispatchId. Powód: $cleanReason", now)
+            db.setTransactionSuccessful()
+            GateResult.Success(listDispatches().first { it.id == dispatchId })
+        } catch (e: Exception) {
+            GateResult.Error(e.message ?: "Nie udało się ponownie otworzyć wydania.")
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+    }
+
+    fun listDispatchReopenHistory(dispatchId: String): List<GateDispatchReopenEvent> {
+        val result = mutableListOf<GateDispatchReopenEvent>()
+        readableDatabase.rawQuery(
+            "SELECT id,dispatch_id,reason,reopened_by,previous_completed_at,reopened_at FROM gate_dispatch_reopen_history WHERE dispatch_id=? ORDER BY reopened_at DESC",
+            arrayOf(dispatchId)
+        ).use { c ->
+            while (c.moveToNext()) result += GateDispatchReopenEvent(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getLong(5)
+            )
+        }
+        return result
     }
 
     @Synchronized
