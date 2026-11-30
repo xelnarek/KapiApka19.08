@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isNonAnonymousUser() {
+      return request.auth != null
+        && request.auth.uid is string
+        && request.auth.uid.size() > 0
+        && (!('firebase' in request.auth.token)
+            || !('sign_in_provider' in request.auth.token.firebase)
+            || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+
+    // GATE photos are stored at gate_photos/{deliveryId}/{photoId}.jpg.
+    // Uploads are limited to compressed JPEGs no larger than the app's 5 MiB download cap.
+    match /gate_photos/{deliveryId}/{fileName} {
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isNonAnonymousUser()
+        && deliveryId.matches('^[a-zA-Z0-9_-]{1,140}$')
+        && fileName.matches('^[a-zA-Z0-9_-]+\\.jpg$')
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow delete: if isNonAnonymousUser()
+        && deliveryId.matches('^[a-zA-Z0-9_-]{1,140}$')
+        && fileName.matches('^[a-zA-Z0-9_-]+\\.jpg$');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
