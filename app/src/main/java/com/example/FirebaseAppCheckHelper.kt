@@ -17,11 +17,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
-        }
-        FirebaseAppBootstrap.initialize(context)
-        if (FirebaseApp.getApps(context).isEmpty()) {
+        if (!FirebaseAppBootstrap.initialize(context)) {
             Log.w(TAG, "FirebaseApp not initialized; skipping App Check setup.")
             return
         }
@@ -53,7 +49,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 val siteKey = context.getString(resId)
                 if (siteKey.isNotBlank()) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance()
+                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
