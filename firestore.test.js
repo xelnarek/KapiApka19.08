@@ -38,7 +38,7 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated and anonymous users cannot read or write GATE collections", async () => {
+test("Unauthenticated and anonymous users cannot read or write KapiKluska Global collections", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const anonDb = testEnv.authenticatedContext("anon_1", {
     firebase: { sign_in_provider: "anonymous" },
@@ -53,7 +53,7 @@ test("Unauthenticated and anonymous users cannot read or write GATE collections"
       kind: "IMPORT",
       supplier: "Trans",
       plannedUnits: 5,
-      alley: "AL-1",
+      alley: "ML-10",
       notes: "",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -66,7 +66,7 @@ test("Unauthenticated and anonymous users cannot read or write GATE collections"
   await assertFails(
     anonDb.collection("gate_units").doc("unit-1").set({
       deliveryId: "del-1",
-      externalCode: "EB-101",
+      externalCode: "0001596257",
       unitType: "PALETA",
       state: "IN_STAGING",
       createdAt: Date.now(),
@@ -79,21 +79,35 @@ test("Unauthenticated and anonymous users cannot read or write GATE collections"
   );
 });
 
-test("Authenticated GATE operator: valid delivery, unit block/unblock, photo metadata, and partial updates succeed", async () => {
+test("KapiKluska Global CFS export dossier: Booking, File/HBL, ADR UN, C.I.R., Admin Report, Seals, Locations & Photo Categories succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const createdTs = new Date(Date.now() - 5000);
   const nowMs = Date.now();
 
   await assertSucceeds(
-    aliceDb.collection("gate_deliveries").doc("del-1").set({
-      reference: "AWZ-2026-01",
-      kind: "IMPORT",
-      supplier: "Kontrahent Alfa",
-      plannedUnits: 12,
+    aliceDb.collection("gate_deliveries").doc("del-cfs-1").set({
+      reference: "33052-2026",
+      kind: "EXPORT",
+      supplier: "DTA Customs",
+      principal: "Magazyn Wro",
+      bookingRef: "BK-889911",
+      fileHbl: "HBL-WRO-09",
+      shipper: "TechPol Sp. z o.o.",
+      consignee: "Global Cargo GmbH",
+      etd: "2026-12-03",
+      originKind: "PIERWOTNE",
+      plannedUnits: 3,
       grossWeightKg: 420.5,
-      alley: "AL-01",
-      notes: "Rampa poranna",
+      alley: "ML-10",
+      notes: "Dostawa eksportowa CFS",
+      adrUnCode: "3481",
+      adrClass: "9",
+      adrPackingGroup: "II",
+      adrNotes: "Baterie litowo-jonowe w urządzeniach",
+      sealNumbers: "PL-900123",
+      cirStatus: "OK",
+      cirNotes: "Brak uszkodzeń opakowań",
       createdAt: nowMs,
       updatedAt: nowMs,
       plannedAt: nowMs + 3600000,
@@ -104,12 +118,33 @@ test("Authenticated GATE operator: valid delivery, unit block/unblock, photo met
     })
   );
 
-  // Another authenticated operator can confirm arrival & update ramp without altering creator fields
+  // Second operator sends 100% admin report and relocates delivery
   await assertSucceeds(
-    bobDb.collection("gate_deliveries").doc("del-1").update({
-      ramp: "R-03",
-      arrivedAt: nowMs + 1000,
-      updatedAt: nowMs + 1000,
+    bobDb.collection("gate_deliveries").doc("del-cfs-1").update({
+      alley: "EXP-KONTENER",
+      reportSentAt: nowMs + 1500,
+      reportSentBy: "Piotr Goździecki",
+      updatedAt: nowMs + 1500,
+      updatedByUid: BOB_UID,
+      serverUpdatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject ghost field injection ("Shadow Update")
+  await assertFails(
+    bobDb.collection("gate_deliveries").doc("del-cfs-1").update({
+      isVerifiedGhost: true,
+      updatedAt: nowMs + 2000,
+      updatedByUid: BOB_UID,
+      serverUpdatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject invalid cirStatus enum
+  await assertFails(
+    bobDb.collection("gate_deliveries").doc("del-cfs-1").update({
+      cirStatus: "UNKNOWN_CIR",
+      updatedAt: nowMs + 2000,
       updatedByUid: BOB_UID,
       serverUpdatedAt: new Date(Date.now() - 1000),
     })
@@ -117,22 +152,28 @@ test("Authenticated GATE operator: valid delivery, unit block/unblock, photo met
 
   // Tampering immutable createdByUid fails
   await assertFails(
-    bobDb.collection("gate_deliveries").doc("del-1").update({
+    bobDb.collection("gate_deliveries").doc("del-cfs-1").update({
       createdByUid: BOB_UID,
       updatedByUid: BOB_UID,
       serverUpdatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Create unit and block/unblock it
+  // Create pallet unit with origin OBCE, packageCount, grossWeightKg, location ML-10, sealNumber
   await assertSucceeds(
-    aliceDb.collection("gate_units").doc("unit-1").set({
-      deliveryId: "del-1",
-      externalCode: "EB-5001",
+    aliceDb.collection("gate_units").doc("unit-cfs-1").set({
+      deliveryId: "del-cfs-1",
+      externalCode: "0001596257",
       unitType: "PALETA",
-      lengthCm: 120,
-      widthCm: 80,
-      heightCm: 140,
+      lengthCm: 33,
+      widthCm: 24,
+      heightCm: 50,
+      origin: "OBCE",
+      packageCount: 1,
+      grossWeightKg: 140.0,
+      location: "ML-10",
+      sealNumber: "PL-900123",
+      createdBy: "Piotr Goździecki",
       state: "IN_STAGING",
       createdAt: nowMs,
       updatedAt: nowMs,
@@ -143,34 +184,25 @@ test("Authenticated GATE operator: valid delivery, unit block/unblock, photo met
     })
   );
 
+  // Update unit seal & location
   await assertSucceeds(
-    bobDb.collection("gate_units").doc("unit-1").update({
-      state: "BLOCKED",
-      blockedReason: "Uszkodzony narożnik palety",
-      blockedAt: nowMs + 2000,
+    bobDb.collection("gate_units").doc("unit-cfs-1").update({
+      location: "EXP-KONTENER",
+      sealNumber: "PL-900999",
       updatedAt: nowMs + 2000,
       updatedByUid: BOB_UID,
       serverUpdatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Invalid state rejected
-  await assertFails(
-    bobDb.collection("gate_units").doc("unit-1").update({
-      state: "INVALID_STATE",
-      updatedAt: nowMs + 3000,
-      updatedByUid: BOB_UID,
-      serverUpdatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Photo metadata create & cross-user delete denial
+  // Categorized photo metadata create (ON_TRUCK) & cross-user delete denial
   await assertSucceeds(
-    aliceDb.collection("gate_photos").doc("photo-1").set({
-      deliveryId: "del-1",
-      relativePath: "gate/photos/photo-1.jpg",
-      displayName: "Zdjęcie z aparatu",
-      storagePath: "gate_photos/del-1/photo-1.jpg",
+    aliceDb.collection("gate_photos").doc("photo-truck-1").set({
+      deliveryId: "del-cfs-1",
+      relativePath: "gate/photos/photo-truck-1.jpg",
+      displayName: "Zdjęcie na aucie",
+      category: "ON_TRUCK",
+      storagePath: "gate_photos/del-cfs-1/photo-truck-1.jpg",
       syncStatus: "SYNCED",
       createdAt: nowMs,
       updatedAt: nowMs,
@@ -180,8 +212,19 @@ test("Authenticated GATE operator: valid delivery, unit block/unblock, photo met
       serverUpdatedAt: createdTs,
     })
   );
-  await assertFails(bobDb.collection("gate_photos").doc("photo-1").delete());
-  await assertSucceeds(aliceDb.collection("gate_photos").doc("photo-1").delete());
+
+  // Invalid photo category rejected
+  await assertFails(
+    bobDb.collection("gate_photos").doc("photo-truck-1").update({
+      category: "INVALID_CATEGORY",
+      updatedAt: nowMs + 3000,
+      updatedByUid: BOB_UID,
+      serverUpdatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(bobDb.collection("gate_photos").doc("photo-truck-1").delete());
+  await assertSucceeds(aliceDb.collection("gate_photos").doc("photo-truck-1").delete());
 });
 
 test("GATE audit & reopen history are strictly append-only and reject future timestamps", async () => {
@@ -191,21 +234,19 @@ test("GATE audit & reopen history are strictly append-only and reject future tim
 
   await assertSucceeds(
     aliceDb.collection("gate_audit").doc("ev-1").set({
-      deliveryId: "del-1",
-      unitCode: "EB-5001",
-      action: "UNIT_BLOCKED",
-      details: "Zablokowano uszkodzoną paletę",
+      deliveryId: "del-cfs-1",
+      unitCode: "0001596257",
+      action: "REPORT_SENT",
+      details: "Raport przekazany do administracji 100%",
       createdAt: Date.now(),
       createdByUid: ALICE_UID,
       serverCreatedAt: validTs,
     })
   );
 
-  // Cannot update or delete audit entries
   await assertFails(aliceDb.collection("gate_audit").doc("ev-1").update({ details: "Zmieniono" }));
   await assertFails(aliceDb.collection("gate_audit").doc("ev-1").delete());
 
-  // Future timestamp rejected
   await assertFails(
     aliceDb.collection("gate_audit").doc("ev-2").set({
       action: "UNIT_BLOCKED",
@@ -216,7 +257,6 @@ test("GATE audit & reopen history are strictly append-only and reject future tim
     })
   );
 
-  // Reopen reason < 8 chars rejected
   await assertFails(
     aliceDb.collection("gate_dispatch_reopen_history").doc("reopen-1").set({
       dispatchId: "disp-1",
@@ -240,34 +280,13 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
   await assertFails(unauthDb.collection("gate_drivers").get());
 
   await assertSucceeds(
-    aliceDb.collection("gate_deliveries").doc("del-slot-1").set({
-      reference: "AWZ-SLOT-1",
-      kind: "IMPORT",
-      supplier: "TransLogistics",
-      plannedUnits: 10,
-      alley: "AL-01",
-      notes: "",
-      ramp: "R-01",
-      slotStartTime: nowMs + 3600000,
-      slotEndTime: nowMs + 10800000,
-      plannedAt: nowMs + 3600000,
-      createdAt: nowMs,
-      updatedAt: nowMs,
-      createdByUid: ALICE_UID,
-      updatedByUid: ALICE_UID,
-      serverCreatedAt: validTs,
-      serverUpdatedAt: validTs,
-    })
-  );
-
-  await assertSucceeds(
     aliceDb.collection("gate_dispatches").doc("disp-slot-1").set({
       reference: "WYD-SLOT-1",
       vehicle: "DW 9988A",
       driver: "Jan Kowalski",
-      ramp: "R-02",
+      ramp: "Outbound Slot 1",
       slotStartTime: nowMs + 3600000,
-      slotEndTime: nowMs + 10800000,
+      slotEndTime: nowMs + 7200000,
       createdAt: nowMs,
       updatedAt: nowMs,
       createdByUid: ALICE_UID,
@@ -284,7 +303,6 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
       licensePlate: "DW 9988A",
       phone: "+48600100200",
       badgeNumber: "P-14",
-      deliveryId: "del-slot-1",
       checkInTime: nowMs,
       status: "CHECKED_IN",
       notes: "",
@@ -318,4 +336,3 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
 
   await assertFails(aliceDb.collection("gate_drivers").doc("drv-1").delete());
 });
-

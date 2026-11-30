@@ -70,7 +70,7 @@ sealed class Screen(val route: String, val title: String, val icon: androidx.com
     data object Database : Screen("db", "BAZA", Icons.AutoMirrored.Filled.List)
     data object Summary : Screen("summary", "RAPORT", Icons.Filled.Summarize)
     data object WebAdmin : Screen("web", "WEB", Icons.Filled.Language)
-    data object Gate : Screen("gate", "GATE", Icons.Filled.LocalShipping)
+    data object Gate : Screen("gate", "GLOBAL", Icons.Filled.LocalShipping)
 }
 
 @Composable
@@ -684,21 +684,22 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     composable(Screen.Gate.route) {
                         val gateRolesRev by viewModel.gateRolesRevision.collectAsState()
                         val currentOperator by viewModel.activeUser.collectAsState()
+                        val currentEmail by viewModel.userEmail.collectAsState()
                         val currentAdmin by viewModel.isAdminState.collectAsState()
                         val currentUsers by viewModel.allowedUsers.collectAsState()
                         val usersList = remember(currentUsers, currentOperator) {
                             (currentUsers + currentOperator).distinct().sorted()
                         }
-                        val assignments = remember(usersList, gateRolesRev) {
+                        val assignments = remember(usersList, gateRolesRev, currentEmail) {
                             usersList.associateWith { viewModel.gateRolesFor(it) }
                         }
-                        val canReceive = remember(currentOperator, currentAdmin, gateRolesRev) {
+                        val canReceive = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
                             currentAdmin || viewModel.canReceiveGate(currentOperator)
                         }
-                        val canDispatch = remember(currentOperator, currentAdmin, gateRolesRev) {
+                        val canDispatch = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
                             currentAdmin || viewModel.canDispatchGate(currentOperator)
                         }
-                        val canManage = remember(currentOperator, currentAdmin, gateRolesRev) {
+                        val canManage = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
                             currentAdmin || viewModel.canManageGate(currentOperator)
                         }
                         GateScreen(
@@ -719,6 +720,11 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             },
                             onPrintDispatchManifest = { dispatch, dispatchUnits ->
                                 viewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
+                            },
+                            onCloudAccountConnected = { email ->
+                                if (!email.isNullOrBlank()) {
+                                    viewModel.setUserEmail(email)
+                                }
                             }
                         )
                     }

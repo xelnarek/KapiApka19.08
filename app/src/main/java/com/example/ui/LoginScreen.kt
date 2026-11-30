@@ -217,8 +217,8 @@ fun LoginScreen(
                     border = BorderStroke(1.dp, if (selectedModule == "GATE") NeonZostaje else BorderDark)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("GATE", color = if (selectedModule == "GATE") NeonZostaje else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                        Text("ONLINE LIVE • BRAMA", color = TextMuted, fontSize = 8.sp)
+                        Text("KAPIKLUSKA GLOBAL", color = if (selectedModule == "GATE") NeonZostaje else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, maxLines = 1)
+                        Text("ONLINE LIVE • CFS / GATE", color = TextMuted, fontSize = 7.5.sp, maxLines = 1)
                     }
                 }
                 Button(
@@ -300,9 +300,9 @@ fun LoginScreen(
 
                 Text(
                     text = if (!cloudUserEmail.isNullOrBlank()) {
-                        "Zalogowano w chmurze: $cloudUserEmail — synchronizacja czasu rzeczywistego GATE jest gotowa."
+                        "Zalogowano w chmurze: $cloudUserEmail — synchronizacja czasu rzeczywistego KapiKluska Global jest gotowa."
                     } else {
-                        "Połącz konto Google, aby uruchomić GATE w trybie online z synchronizacją na żywo między urządzeniami."
+                        "Połącz konto Google, aby uruchomić KapiKluska Global w trybie online z synchronizacją na żywo między urządzeniami."
                     },
                     color = TextSecondary,
                     fontSize = 11.sp,
@@ -328,10 +328,10 @@ fun LoginScreen(
                         Icon(Icons.Filled.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (selectedModule == "GATE") "WEJDŹ DO GATE ONLINE (LIVE)" else "WEJDŹ W TRYBIE ONLINE",
+                            text = if (selectedModule == "GATE") "WEJDŹ DO KAPIKLUSKA GLOBAL (LIVE)" else "WEJDŹ W TRYBIE ONLINE",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.5.sp
+                            fontSize = 11.5.sp,
+                            letterSpacing = 0.4.sp
                         )
                     }
                 }
@@ -677,25 +677,36 @@ fun LoginScreen(
     }
 }
 
+private val googleCredentialMutex = kotlinx.coroutines.sync.Mutex()
+
+private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 suspend fun performGoogleSignIn(
     context: Context,
     onSuccess: (displayName: String?, email: String?) -> Unit,
     onError: (String) -> Unit
 ) {
+    googleCredentialMutex.lock()
     try {
-        val credentialManager = CredentialManager.create(context)
+        val activityContext = context.findActivity() ?: context
+        val credentialManager = CredentialManager.create(activityContext)
         val webClientId = context.getString(R.string.default_web_client_id).trim()
         if (webClientId.isBlank()) {
             onError("Brak konfiguracji default_web_client_id z google-services.json.")
             return
         }
 
-        val googleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+        // One credential option per GetCredentialRequest for Android API 36 bottom-sheet responsiveness
+        val googleOption = GetSignInWithGoogleOption.Builder(serverClientId = webClientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleOption)
             .build()
 
-        val result = credentialManager.getCredential(context = context, request = request)
+        val result = credentialManager.getCredential(context = activityContext, request = request)
         val credential = result.credential
 
         if (credential is androidx.credentials.CustomCredential &&
@@ -717,14 +728,19 @@ suspend fun performGoogleSignIn(
         } else {
             onError("Nieobsługiwany typ poświadczeń Google.")
         }
-    } catch (_: GetCredentialCancellationException) {
-        Log.w("Auth", "Sign-in cancelled")
-        onError("Logowanie przez Google zostało anulowane.")
+    } catch (e: GetCredentialCancellationException) {
+        Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
+        onError("Logowanie przez Google przerwane — wybierz konto Google na liście lub zaloguj się na konto Google w Ustawieniach systemu Android.")
+    } catch (_: NoCredentialException) {
+        Log.w("Auth", "No Google credentials configured on device")
+        onError("Brak konta Google na urządzeniu — dodaj konto Google w Ustawieniach Androida i spróbuj ponownie.")
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Throwable) {
         Log.e("Auth", "Google sign-in failed", e)
         onError("Nie udało się zalogować przez Google: ${e.localizedMessage ?: "sprawdź połączenie"}")
+    } finally {
+        googleCredentialMutex.unlock()
     }
 }
 
@@ -739,14 +755,22 @@ suspend fun attemptSilentGoogleSignIn(
         return
     }
 
+    googleCredentialMutex.lock()
     try {
+        val recheckedUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+        if (recheckedUser != null && !recheckedUser.isAnonymous) {
+            onSuccess(recheckedUser.displayName, recheckedUser.email)
+            return
+        }
+
         val webClientId = context.getString(R.string.default_web_client_id).trim()
         if (webClientId.isBlank()) {
             onUnauthenticated()
             return
         }
 
-        val credentialManager = CredentialManager.create(context)
+        val activityContext = context.findActivity() ?: context
+        val credentialManager = CredentialManager.create(activityContext)
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(webClientId)
@@ -757,7 +781,7 @@ suspend fun attemptSilentGoogleSignIn(
             .addCredentialOption(googleIdOption)
             .build()
 
-        val result = credentialManager.getCredential(context = context, request = request)
+        val result = credentialManager.getCredential(context = activityContext, request = request)
         val credential = result.credential
 
         if (credential is androidx.credentials.CustomCredential &&
@@ -779,14 +803,16 @@ suspend fun attemptSilentGoogleSignIn(
     } catch (_: NoCredentialException) {
         Log.d("Auth", "No previously authorized Google account for silent sign-in")
         onUnauthenticated()
-    } catch (_: GetCredentialCancellationException) {
-        Log.w("Auth", "Silent sign-in cancelled")
+    } catch (e: GetCredentialCancellationException) {
+        Log.w("Auth", "Silent sign-in cancelled: ${e.message}")
         onUnauthenticated()
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Throwable) {
         Log.w("Auth", "Silent Google sign-in skipped: ${e.localizedMessage}")
         onUnauthenticated()
+    } finally {
+        googleCredentialMutex.unlock()
     }
 }
 

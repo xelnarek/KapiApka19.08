@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         FirebaseAppBootstrap.initialize(this)
         enableEdgeToEdge()
         setContent {
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
                     var selectedModule by rememberSaveable { mutableStateOf("GATE") }
                     var hasExplicitlyLoggedOut by rememberSaveable { mutableStateOf(false) }
 
-                    // Online-first startup: restore active Google Cloud session straight into GATE Live
+                    // Online-first startup: restore active Google Cloud session straight into KapiKluska Global Live
                     LaunchedEffect(Unit) {
                         if (!appViewModel.isLoggedIn.value && !hasExplicitlyLoggedOut) {
                             attemptSilentGoogleSignIn(
@@ -107,6 +108,11 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPrintDispatchManifest = { dispatch, dispatchUnits ->
                                     appViewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
+                                },
+                                onCloudAccountConnected = { email ->
+                                    if (!email.isNullOrBlank()) {
+                                        appViewModel.setUserEmail(email)
+                                    }
                                 }
                             )
 

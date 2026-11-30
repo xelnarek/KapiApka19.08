@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 
 /** Separate local database: GATE never writes into KapiKluska/T1 collections. */
-class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 6) {
+class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 7) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -31,7 +31,23 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 planned_at INTEGER,
                 slot_start_time INTEGER,
                 slot_end_time INTEGER,
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                principal TEXT NOT NULL DEFAULT '',
+                booking_ref TEXT NOT NULL DEFAULT '',
+                file_hbl TEXT NOT NULL DEFAULT '',
+                shipper TEXT NOT NULL DEFAULT '',
+                consignee TEXT NOT NULL DEFAULT '',
+                etd TEXT NOT NULL DEFAULT '',
+                origin_kind TEXT NOT NULL DEFAULT 'PIERWOTNE',
+                adr_un_code TEXT,
+                adr_class TEXT,
+                adr_packing_group TEXT,
+                adr_notes TEXT NOT NULL DEFAULT '',
+                seal_numbers TEXT NOT NULL DEFAULT '',
+                cir_status TEXT,
+                cir_notes TEXT NOT NULL DEFAULT '',
+                report_sent_at INTEGER,
+                report_sent_by TEXT
             )"""
         )
         db.execSQL(
@@ -48,7 +64,13 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 created_at INTEGER NOT NULL,
                 blocked_reason TEXT,
                 blocked_at INTEGER,
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                origin TEXT NOT NULL DEFAULT 'OBCE',
+                package_count INTEGER NOT NULL DEFAULT 1,
+                gross_weight_kg REAL,
+                location TEXT NOT NULL DEFAULT '',
+                seal_number TEXT,
+                created_by TEXT NOT NULL DEFAULT ''
             )"""
         )
         db.execSQL(
@@ -83,7 +105,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 storage_path TEXT,
                 remote_url TEXT,
                 sync_status TEXT NOT NULL DEFAULT 'PENDING',
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                category TEXT NOT NULL DEFAULT 'OTHER'
             )"""
         )
         db.execSQL(
@@ -220,6 +243,33 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_drivers_status ON gate_drivers(status)")
         }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN principal TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN booking_ref TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN file_hbl TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN shipper TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN consignee TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN etd TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN origin_kind TEXT NOT NULL DEFAULT 'PIERWOTNE'")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN adr_un_code TEXT")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN adr_class TEXT")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN adr_packing_group TEXT")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN adr_notes TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN seal_numbers TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN cir_status TEXT")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN cir_notes TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN report_sent_at INTEGER")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN report_sent_by TEXT")
+
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN origin TEXT NOT NULL DEFAULT 'OBCE'")
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN package_count INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN gross_weight_kg REAL")
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN location TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN seal_number TEXT")
+            db.execSQL("ALTER TABLE gate_units ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+
+            db.execSQL("ALTER TABLE gate_photos ADD COLUMN category TEXT NOT NULL DEFAULT 'OTHER'")
+        }
     }
 
     @Synchronized
@@ -235,17 +285,36 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         operatorName: String = "",
         ramp: String? = null,
         slotStartTime: Long? = null,
-        slotEndTime: Long? = null
+        slotEndTime: Long? = null,
+        principal: String = "",
+        bookingRef: String = "",
+        fileHbl: String = "",
+        shipper: String = "",
+        consignee: String = "",
+        etd: String = "",
+        originKind: String = "PIERWOTNE",
+        adrUnCode: String? = null,
+        adrClass: String? = null,
+        adrPackingGroup: String? = null,
+        adrNotes: String = "",
+        sealNumbers: String = ""
     ): GateResult<GateDelivery> {
         val ref = reference.trim()
-        if (ref.isBlank()) return GateResult.Error("Podaj numer awizacji / referencję.")
+        if (ref.isBlank()) return GateResult.Error("Podaj numer awizacji / przesyłki.")
         if (plannedUnits < 0) return GateResult.Error("Planowana liczba jednostek nie może być ujemna.")
         if (grossWeightKg != null && grossWeightKg < 0.0) return GateResult.Error("Waga całkowita nie może być ujemna.")
-        if (alley.isBlank()) return GateResult.Error("Podaj tymczasową alejkę lub strefę.")
+        if (alley.isBlank()) return GateResult.Error("Podaj tymczasową alejkę lub lokację (np. ML-10).")
         val cleanRamp = ramp?.trim()?.takeIf { it.isNotBlank() }
         if (slotStartTime != null && slotEndTime != null && slotEndTime <= slotStartTime) {
             return GateResult.Error("Koniec okna czasowego musi być późniejszy niż początek.")
         }
+        val cleanOrigin = originKind.trim().uppercase().takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: "PIERWOTNE"
+        val cleanUn = adrUnCode?.trim()?.filter(Char::isDigit)?.takeIf { it.isNotBlank() }
+        if (cleanUn != null && cleanUn.length != 4) {
+            return GateResult.Error("Kod UN (ADR) musi składać się z 4 cyfr (np. 3481).")
+        }
+        val cleanAdrClass = adrClass?.trim()?.takeIf { it.isNotBlank() }
+        val cleanAdrPacking = adrPackingGroup?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
         val effectivePlannedAt = plannedAt ?: slotStartTime
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -275,11 +344,24 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     if (cleanRamp != null) put("ramp", cleanRamp)
                     if (slotStartTime != null) put("slot_start_time", slotStartTime)
                     if (slotEndTime != null) put("slot_end_time", slotEndTime)
+                    put("principal", principal.trim())
+                    put("booking_ref", bookingRef.trim())
+                    put("file_hbl", fileHbl.trim())
+                    put("shipper", shipper.trim())
+                    put("consignee", consignee.trim())
+                    put("etd", etd.trim())
+                    put("origin_kind", cleanOrigin)
+                    if (cleanUn != null) put("adr_un_code", cleanUn)
+                    if (cleanAdrClass != null) put("adr_class", cleanAdrClass)
+                    if (cleanAdrPacking != null) put("adr_packing_group", cleanAdrPacking)
+                    put("adr_notes", adrNotes.trim())
+                    put("seal_numbers", sealNumbers.trim())
                     put("updated_at", now)
                 })
                 enqueueOutbox(db, ENTITY_DELIVERY, id, OP_UPSERT, now)
                 val slotPart = if (cleanRamp != null && slotStartTime != null) " • slot $cleanRamp (${formatSlotRange(slotStartTime, slotEndTime)})" else ""
-                writeAudit(db, id, null, "DELIVERY_CREATED", "Utworzono awizację $ref / ${kind.name} (plan: $plannedUnits szt., strefa: ${alley.trim()}$slotPart)$bySuffix", now)
+                val bookPart = bookingRef.trim().takeIf { it.isNotBlank() }?.let { " • Booking:$it" }.orEmpty()
+                writeAudit(db, id, null, "DELIVERY_CREATED", "Utworzono przesyłkę $ref / ${kind.name}$bookPart (plan: $plannedUnits szt., lokacja: ${alley.trim()}$slotPart)$bySuffix", now)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -299,12 +381,337 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     plannedAt = effectivePlannedAt,
                     slotStartTime = slotStartTime,
                     slotEndTime = slotEndTime,
-                    updatedAt = now
+                    updatedAt = now,
+                    principal = principal.trim(),
+                    bookingRef = bookingRef.trim(),
+                    fileHbl = fileHbl.trim(),
+                    shipper = shipper.trim(),
+                    consignee = consignee.trim(),
+                    etd = etd.trim(),
+                    originKind = cleanOrigin,
+                    adrUnCode = cleanUn,
+                    adrClass = cleanAdrClass,
+                    adrPackingGroup = cleanAdrPacking,
+                    adrNotes = adrNotes.trim(),
+                    sealNumbers = sealNumbers.trim()
                 )
             )
         } catch (_: Exception) {
             GateResult.Error("Nie udało się zapisać dostawy. Sprawdź referencję.")
         }
+    }
+
+    @Synchronized
+    fun updateDeliveryDossier(
+        deliveryId: String,
+        principal: String,
+        bookingRef: String,
+        fileHbl: String,
+        shipper: String,
+        consignee: String,
+        etd: String,
+        originKind: String,
+        sealNumbers: String,
+        supplier: String,
+        plannedUnits: Int,
+        grossWeightKg: Double?,
+        notes: String,
+        operatorName: String = ""
+    ): GateResult<GateDelivery> {
+        if (plannedUnits < 0) return GateResult.Error("Planowana liczba jednostek nie może być ujemna.")
+        if (grossWeightKg != null && grossWeightKg < 0.0) return GateResult.Error("Waga deklarowana nie może być ujemna.")
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono przesyłki.")
+        val cleanOrigin = originKind.trim().uppercase().takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: existing.originKind
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    put("principal", principal.trim().take(160))
+                    put("booking_ref", bookingRef.trim().take(100))
+                    put("file_hbl", fileHbl.trim().take(100))
+                    put("shipper", shipper.trim().take(180))
+                    put("consignee", consignee.trim().take(180))
+                    put("etd", etd.trim().take(80))
+                    put("origin_kind", cleanOrigin)
+                    put("seal_numbers", sealNumbers.trim().take(240))
+                    put("supplier", supplier.trim().take(160))
+                    put("planned_units", plannedUnits)
+                    if (grossWeightKg != null) put("gross_weight_kg", grossWeightKg) else putNull("gross_weight_kg")
+                    put("notes", notes.trim().take(1200))
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                deliveryId,
+                null,
+                "DELIVERY_DOSSIER_UPDATED",
+                "Zaktualizowano kartotekę przesyłki ${existing.reference} (Booking: ${bookingRef.trim().ifBlank { "—" }}, HBL: ${fileHbl.trim().ifBlank { "—" }})$bySuffix",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać przesyłki.")
+        return GateResult.Success(updated)
+    }
+
+    @Synchronized
+    fun updateDeliveryAdr(
+        deliveryId: String,
+        unCode: String?,
+        adrClass: String?,
+        packingGroup: String?,
+        adrNotes: String = "",
+        operatorName: String = ""
+    ): GateResult<GateDelivery> {
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono przesyłki.")
+        val cleanUn = unCode?.trim()?.filter(Char::isDigit)?.takeIf { it.isNotBlank() }
+        if (cleanUn != null && cleanUn.length != 4) {
+            return GateResult.Error("Kod UN (ADR) musi składać się z dokładnie 4 cyfr (np. 3481).")
+        }
+        val cleanClass = if (cleanUn == null) null else adrClass?.trim()?.take(16)?.takeIf { it.isNotBlank() }
+        val cleanPacking = if (cleanUn == null) null else packingGroup?.trim()?.uppercase()?.take(16)?.takeIf { it.isNotBlank() }
+        val cleanNotes = if (cleanUn == null) "" else adrNotes.trim().take(400)
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    if (cleanUn != null) put("adr_un_code", cleanUn) else putNull("adr_un_code")
+                    if (cleanClass != null) put("adr_class", cleanClass) else putNull("adr_class")
+                    if (cleanPacking != null) put("adr_packing_group", cleanPacking) else putNull("adr_packing_group")
+                    put("adr_notes", cleanNotes)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+            val summary = if (cleanUn != null) "UN:$cleanUn${cleanClass?.let { ", C:$it" }.orEmpty()}${cleanPacking?.let { ", P:$it" }.orEmpty()}" else "wyczyszczono ADR"
+            writeAudit(db, deliveryId, null, "DELIVERY_ADR_UPDATED", "Zaktualizowano dane ADR dla ${existing.reference}: $summary$bySuffix", now)
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać przesyłki.")
+        return GateResult.Success(updated)
+    }
+
+    @Synchronized
+    fun updateDeliveryCir(
+        deliveryId: String,
+        cirStatus: String?,
+        cirNotes: String,
+        operatorName: String = ""
+    ): GateResult<GateDelivery> {
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono przesyłki.")
+        val cleanStatus = cirStatus?.trim()?.uppercase()?.takeIf { it == "OK" || it == "IRREGULARITY" }
+        if (cleanStatus == "IRREGULARITY" && cirNotes.trim().length < 3) {
+            return GateResult.Error("W przypadku niezgodności C.I.R. opisz uwagę (minimum 3 znaki).")
+        }
+        val cleanNotes = if (cleanStatus == null) "" else cirNotes.trim().take(800)
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    if (cleanStatus != null) put("cir_status", cleanStatus) else putNull("cir_status")
+                    put("cir_notes", cleanNotes)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                deliveryId,
+                null,
+                "DELIVERY_CIR_UPDATED",
+                "Uzupełniono raport C.I.R. dla ${existing.reference}: ${cleanStatus ?: "BRAK"}${cleanNotes.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()}$bySuffix",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać przesyłki.")
+        return GateResult.Success(updated)
+    }
+
+    @Synchronized
+    fun sendDeliveryAdminReport(
+        deliveryId: String,
+        operatorName: String,
+        reportNote: String = ""
+    ): GateResult<GateDelivery> {
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono przesyłki.")
+        val cleanOp = operatorName.trim().ifBlank { "Operator" }.take(120)
+        val now = System.currentTimeMillis()
+        val mergedNotes = if (reportNote.trim().isNotBlank()) {
+            listOf(existing.notes.trim(), "Raport: ${reportNote.trim()}").filter { it.isNotBlank() }.joinToString(" • ").take(1200)
+        } else {
+            existing.notes
+        }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    put("report_sent_at", now)
+                    put("report_sent_by", cleanOp)
+                    put("notes", mergedNotes)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                deliveryId,
+                null,
+                "DELIVERY_ADMIN_REPORT_SENT",
+                "Przekazano raport 100% do administracji / klienta dla ${existing.reference} (${existing.actualUnits}/${existing.plannedUnits} szt.) • $cleanOp",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać przesyłki.")
+        return GateResult.Success(updated)
+    }
+
+    @Synchronized
+    fun relocateDeliveryAndUnits(
+        deliveryId: String,
+        newLocation: String,
+        applyToStagingUnits: Boolean = true,
+        operatorName: String = ""
+    ): GateResult<GateDelivery> {
+        val cleanLoc = newLocation.trim().uppercase().take(80)
+        if (cleanLoc.isBlank()) return GateResult.Error("Wybierz lub wpisz nową lokację magazynową (np. ML-10).")
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono przesyłki.")
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    put("alley", cleanLoc)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+
+            var movedUnitsCount = 0
+            if (applyToStagingUnits) {
+                val unitIds = db.rawQuery(
+                    "SELECT id FROM gate_units WHERE delivery_id=? AND state=?",
+                    arrayOf(deliveryId, GateUnitState.IN_STAGING.name)
+                ).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getString(0)) }
+                }
+                unitIds.forEach { uId ->
+                    db.update(
+                        "gate_units",
+                        ContentValues().apply {
+                            put("location", cleanLoc)
+                            put("updated_at", now)
+                        },
+                        "id=?",
+                        arrayOf(uId)
+                    )
+                    enqueueOutbox(db, ENTITY_UNIT, uId, OP_UPSERT, now)
+                }
+                movedUnitsCount = unitIds.size
+            }
+            writeAudit(
+                db,
+                deliveryId,
+                null,
+                "DELIVERY_RELOCATED",
+                "Zmieniono lokację przesyłki ${existing.reference} z ${existing.alley} na $cleanLoc (przemieszczone palety: $movedUnitsCount)$bySuffix",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać przesyłki.")
+        return GateResult.Success(updated)
+    }
+
+    @Synchronized
+    fun updateUnitSealAndLocation(
+        unitId: String,
+        sealNumber: String?,
+        location: String,
+        packageCount: Int,
+        grossWeightKg: Double?,
+        origin: String,
+        operatorName: String = ""
+    ): GateResult<GateUnit> {
+        if (packageCount < 0) return GateResult.Error("Ilość opakowań nie może być ujemna.")
+        if (grossWeightKg != null && grossWeightKg < 0.0) return GateResult.Error("Waga rzeczywista nie może być ujemna.")
+        val existing = getUnitById(unitId) ?: return GateResult.Error("Nie znaleziono jednostki.")
+        val cleanSeal = sealNumber?.trim()?.take(80)?.takeIf { it.isNotBlank() }
+        val cleanLocation = location.trim().uppercase().take(80)
+        val cleanOrigin = origin.trim().uppercase().takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: existing.origin
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_units",
+                ContentValues().apply {
+                    if (cleanSeal != null) put("seal_number", cleanSeal) else putNull("seal_number")
+                    put("location", cleanLocation)
+                    put("package_count", packageCount)
+                    if (grossWeightKg != null) put("gross_weight_kg", grossWeightKg) else putNull("gross_weight_kg")
+                    put("origin", cleanOrigin)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(unitId)
+            )
+            enqueueOutbox(db, ENTITY_UNIT, unitId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                existing.deliveryId,
+                existing.externalCode,
+                "UNIT_SEAL_UPDATED",
+                "Zaktualizowano paletę ${existing.externalCode} (Plomba: ${cleanSeal ?: "brak"}, Lokacja: ${cleanLocation.ifBlank { "—" }})$bySuffix",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getUnitById(unitId) ?: return GateResult.Error("Nie udało się odczytać jednostki.")
+        return GateResult.Success(updated)
     }
 
     @Synchronized
@@ -410,7 +817,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         lengthCm: Double?,
         widthCm: Double?,
         heightCm: Double?,
-        operatorName: String = ""
+        operatorName: String = "",
+        origin: String = "OBCE",
+        packageCount: Int = 1,
+        grossWeightKg: Double? = null,
+        location: String = "",
+        sealNumber: String? = null
     ): GateResult<GateUnit> {
         val code = scannedExternalCode.trim()
         if (code.isBlank()) return GateResult.Error("Zeskanuj istniejący kod E-Bramy.")
@@ -418,22 +830,31 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         if (listOf(lengthCm, widthCm, heightCm).any { it != null && it <= 0.0 }) {
             return GateResult.Error("Wymiary muszą być większe od zera.")
         }
+        if (packageCount < 0) return GateResult.Error("Ilość opakowań nie może być ujemna.")
+        if (grossWeightKg != null && grossWeightKg < 0.0) return GateResult.Error("Waga rzeczywista nie może być ujemna.")
+        val cleanOrigin = origin.trim().uppercase().takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: "OBCE"
+        val cleanSeal = sealNumber?.trim()?.take(80)?.takeIf { it.isNotBlank() }
+        val cleanCreator = operatorName.trim().take(120)
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val bySuffix = cleanCreator.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
+            var effectiveLoc = location.trim().uppercase().take(80)
             db.beginTransaction()
             try {
-                val arrived = db.rawQuery(
-                    "SELECT closed_at,arrival_at FROM gate_deliveries WHERE id=?",
+                val row = db.rawQuery(
+                    "SELECT closed_at,arrival_at,alley FROM gate_deliveries WHERE id=?",
                     arrayOf(deliveryId)
                 ).use { c ->
                     if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono dostawy.")
                     if (!c.isNull(0)) return GateResult.Error("Dostawa jest zamknięta.")
-                    !c.isNull(1)
+                    (!c.isNull(1)) to c.getString(2)
                 }
-                if (!arrived) return GateResult.Error("Najpierw potwierdź przyjazd i przypisz rampę.")
+                if (!row.first) return GateResult.Error("Najpierw potwierdź przyjazd i przypisz rampę.")
+                if (effectiveLoc.isBlank()) {
+                    effectiveLoc = row.second.trim().uppercase().take(80)
+                }
                 db.insertOrThrow("gate_units", null, ContentValues().apply {
                     put("id", id)
                     put("delivery_id", deliveryId)
@@ -444,16 +865,42 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     if (heightCm != null) put("height_cm", heightCm)
                     put("state", GateUnitState.IN_STAGING.name)
                     put("created_at", now)
+                    put("origin", cleanOrigin)
+                    put("package_count", packageCount)
+                    if (grossWeightKg != null) put("gross_weight_kg", grossWeightKg)
+                    put("location", effectiveLoc)
+                    if (cleanSeal != null) put("seal_number", cleanSeal)
+                    put("created_by", cleanCreator)
                     put("updated_at", now)
                 })
                 enqueueOutbox(db, ENTITY_UNIT, id, OP_UPSERT, now)
-                writeAudit(db, deliveryId, code, "UNIT_REGISTERED", "Zarejestrowano jednostkę $code (${unitType.trim()})$bySuffix", now)
+                writeAudit(db, deliveryId, code, "UNIT_REGISTERED", "Zarejestrowano jednostkę $code (${unitType.trim()}, lokacja: ${effectiveLoc.ifBlank { "—" }})$bySuffix", now)
                 db.setTransactionSuccessful()
             } finally {
                 if (db.inTransaction()) db.endTransaction()
             }
             GateResult.Success(
-                GateUnit(id, deliveryId, code, unitType.trim(), lengthCm, widthCm, heightCm, GateUnitState.IN_STAGING, null, now, null, null, now)
+                GateUnit(
+                    id = id,
+                    deliveryId = deliveryId,
+                    externalCode = code,
+                    unitType = unitType.trim(),
+                    lengthCm = lengthCm,
+                    widthCm = widthCm,
+                    heightCm = heightCm,
+                    state = GateUnitState.IN_STAGING,
+                    dispatchId = null,
+                    createdAt = now,
+                    blockedReason = null,
+                    blockedAt = null,
+                    updatedAt = now,
+                    origin = cleanOrigin,
+                    packageCount = packageCount,
+                    grossWeightKg = grossWeightKg,
+                    location = effectiveLoc,
+                    sealNumber = cleanSeal,
+                    createdBy = cleanCreator
+                )
             )
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
             GateResult.Error("Kod E-Bramy jest już zarejestrowany. Duplikat odrzucony.")
@@ -629,9 +1076,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     fun listDeliveries(): List<GateDelivery> {
         val result = mutableListOf<GateDelivery>()
         readableDatabase.rawQuery(
-            """SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,
-               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at,d.slot_start_time,d.slot_end_time
-               FROM gate_deliveries d ORDER BY d.created_at DESC""",
+            "SELECT $DELIVERY_SELECT_COLS_ALIASED FROM gate_deliveries d ORDER BY d.created_at DESC",
             null
         ).use { c ->
             while (c.moveToNext()) result += c.toGateDelivery()
@@ -641,9 +1086,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
     fun getDeliveryById(deliveryId: String): GateDelivery? {
         return readableDatabase.rawQuery(
-            """SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,
-               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at,d.slot_start_time,d.slot_end_time
-               FROM gate_deliveries d WHERE d.id=?""",
+            "SELECT $DELIVERY_SELECT_COLS_ALIASED FROM gate_deliveries d WHERE d.id=?",
             arrayOf(deliveryId)
         ).use { c -> if (c.moveToFirst()) c.toGateDelivery() else null }
     }
@@ -691,8 +1134,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     fun listDispatchUnits(dispatchId: String): List<GateDispatchUnitItem> {
         val result = mutableListOf<GateDispatchUnitItem>()
         readableDatabase.rawQuery(
-            """SELECT u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,
-                      u.blocked_reason,u.blocked_at,u.updated_at,du.loaded_at
+            """SELECT $UNIT_SELECT_COLS_ALIASED, du.loaded_at
                FROM gate_dispatch_units du
                JOIN gate_units u ON u.id=du.unit_id
                WHERE du.dispatch_id=?
@@ -701,7 +1143,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         ).use { c ->
             while (c.moveToNext()) {
                 val unit = c.toGateUnit()
-                val loadedAt = if (c.isNull(13)) null else c.getLong(13)
+                val loadedAt = if (c.isNull(19)) null else c.getLong(19)
                 result += GateDispatchUnitItem(unit = unit, loadedAt = loadedAt)
             }
         }
@@ -720,8 +1162,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
     fun getUnitTrace(unitId: String): GateUnitTrace? {
         val row = readableDatabase.rawQuery(
-            """SELECT u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,
-                      u.blocked_reason,u.blocked_at,u.updated_at,
+            """SELECT $UNIT_SELECT_COLS_ALIASED,
                       d.reference,d.kind,d.supplier,d.alley,d.ramp,d.arrival_at,
                       disp.reference,disp.vehicle,du.loaded_at,d.planned_at
                FROM gate_units u
@@ -735,18 +1176,18 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             val unit = c.toGateUnit()
             GateUnitTrace(
                 unit = unit,
-                deliveryReference = c.getString(13),
-                deliveryKind = GateDeliveryKind.valueOf(c.getString(14)),
-                supplier = c.getString(15),
-                alley = c.getString(16),
-                ramp = if (c.isNull(17)) null else c.getString(17),
-                arrivedAt = if (c.isNull(18)) null else c.getLong(18),
-                dispatchReference = if (c.isNull(19)) null else c.getString(19),
-                vehicle = if (c.isNull(20)) null else c.getString(20),
-                loadedAt = if (c.isNull(21)) null else c.getLong(21),
+                deliveryReference = c.getString(19),
+                deliveryKind = GateDeliveryKind.valueOf(c.getString(20)),
+                supplier = c.getString(21),
+                alley = c.getString(22),
+                ramp = if (c.isNull(23)) null else c.getString(23),
+                arrivedAt = if (c.isNull(24)) null else c.getLong(24),
+                dispatchReference = if (c.isNull(25)) null else c.getString(25),
+                vehicle = if (c.isNull(26)) null else c.getString(26),
+                loadedAt = if (c.isNull(27)) null else c.getLong(27),
                 history = emptyList(),
                 photos = emptyList(),
-                plannedAt = if (c.isNull(22)) null else c.getLong(22)
+                plannedAt = if (c.isNull(28)) null else c.getLong(28)
             )
         }
         val history = readableDatabase.rawQuery(
@@ -881,8 +1322,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         return try {
             val db = writableDatabase
             val unit = db.rawQuery(
-                """SELECT u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,
-                          u.blocked_reason,u.blocked_at,u.updated_at
+                """SELECT $UNIT_SELECT_COLS_ALIASED
                    FROM gate_units u JOIN gate_dispatch_units du ON du.unit_id=u.id WHERE du.dispatch_id=? AND u.external_code=?""",
                 arrayOf(dispatchId, code)
             ).use { c ->
@@ -1138,7 +1578,13 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     }
 
     @Synchronized
-    fun addDeliveryPhoto(deliveryId: String, relativePath: String, displayName: String, operatorName: String = ""): GateResult<GatePhoto> {
+    fun addDeliveryPhoto(
+        deliveryId: String,
+        relativePath: String,
+        displayName: String,
+        operatorName: String = "",
+        category: GatePhotoCategory = GatePhotoCategory.OTHER
+    ): GateResult<GatePhoto> {
         if (relativePath.isBlank()) return GateResult.Error("Brak ścieżki zdjęcia.")
         val exists = readableDatabase.rawQuery("SELECT closed_at FROM gate_deliveries WHERE id=?", arrayOf(deliveryId)).use { c ->
             if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono dostawy.")
@@ -1152,12 +1598,13 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             id = photoId,
             deliveryId = deliveryId,
             relativePath = relativePath,
-            displayName = displayName.ifBlank { "Zdjęcie dostawy" },
+            displayName = displayName.ifBlank { category.label },
             createdAt = now,
             storagePath = buildGateStoragePath(deliveryId, photoId),
             remoteUrl = null,
             syncStatus = GateSyncStatus.PENDING,
-            updatedAt = now
+            updatedAt = now,
+            category = category
         )
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
@@ -1172,10 +1619,11 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("created_at", photo.createdAt)
                     put("storage_path", photo.storagePath)
                     put("sync_status", photo.syncStatus.name)
+                    put("category", photo.category.name)
                     put("updated_at", now)
                 })
                 enqueueOutbox(db, ENTITY_PHOTO, photo.id, OP_UPSERT, now)
-                writeAudit(db, deliveryId, null, "PHOTO_ADDED", "Dodano dokumentację: ${photo.displayName}$bySuffix", now)
+                writeAudit(db, deliveryId, null, "PHOTO_ADDED", "Dodano dokumentację (${category.label}): ${photo.displayName}$bySuffix", now)
                 db.setTransactionSuccessful()
             } finally {
                 if (db.inTransaction()) db.endTransaction()
@@ -1194,13 +1642,13 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         db.beginTransaction()
         try {
             val photo = db.rawQuery(
-                """SELECT p.id,p.delivery_id,p.relative_path,p.display_name,p.created_at,p.storage_path,p.remote_url,p.sync_status,p.updated_at,d.closed_at
+                """SELECT p.id,p.delivery_id,p.relative_path,p.display_name,p.created_at,p.storage_path,p.remote_url,p.sync_status,p.updated_at,p.category,d.closed_at
                    FROM gate_photos p JOIN gate_deliveries d ON d.id=p.delivery_id
                    WHERE p.id=?""",
                 arrayOf(photoId)
             ).use { c ->
                 if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono zdjęcia.")
-                if (!c.isNull(9)) return GateResult.Error("Dostawa jest zamknięta — nie można usunąć zdjęcia.")
+                if (!c.isNull(10)) return GateResult.Error("Dostawa jest zamknięta — nie można usunąć zdjęcia.")
                 c.toGatePhoto()
             }
             val deleted = db.delete("gate_photos", "id=?", arrayOf(photoId))
@@ -1288,8 +1736,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val whereClauses = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (hasQuery) {
-            whereClauses += "(u.external_code LIKE ? OR u.unit_type LIKE ? OR u.delivery_id IN (SELECT id FROM gate_deliveries WHERE reference LIKE ? OR supplier LIKE ? OR alley LIKE ?))"
-            repeat(5) { args += "%$term%" }
+            whereClauses += "(u.external_code LIKE ? OR u.unit_type LIKE ? OR u.location LIKE ? OR u.seal_number LIKE ? OR u.delivery_id IN (SELECT id FROM gate_deliveries WHERE reference LIKE ? OR supplier LIKE ? OR alley LIKE ? OR booking_ref LIKE ? OR file_hbl LIKE ? OR principal LIKE ? OR adr_un_code LIKE ?))"
+            repeat(11) { args += "%$term%" }
         }
         if (stateFilter != null) {
             whereClauses += "u.state=?"
@@ -1491,6 +1939,22 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     if (remote.plannedAt != null) put("planned_at", remote.plannedAt) else putNull("planned_at")
                     if (remote.slotStartTime != null) put("slot_start_time", remote.slotStartTime) else putNull("slot_start_time")
                     if (remote.slotEndTime != null) put("slot_end_time", remote.slotEndTime) else putNull("slot_end_time")
+                    put("principal", remote.principal)
+                    put("booking_ref", remote.bookingRef)
+                    put("file_hbl", remote.fileHbl)
+                    put("shipper", remote.shipper)
+                    put("consignee", remote.consignee)
+                    put("etd", remote.etd)
+                    put("origin_kind", remote.originKind.ifBlank { "PIERWOTNE" })
+                    if (!remote.adrUnCode.isNullOrBlank()) put("adr_un_code", remote.adrUnCode) else putNull("adr_un_code")
+                    if (!remote.adrClass.isNullOrBlank()) put("adr_class", remote.adrClass) else putNull("adr_class")
+                    if (!remote.adrPackingGroup.isNullOrBlank()) put("adr_packing_group", remote.adrPackingGroup) else putNull("adr_packing_group")
+                    put("adr_notes", remote.adrNotes)
+                    put("seal_numbers", remote.sealNumbers)
+                    if (!remote.cirStatus.isNullOrBlank()) put("cir_status", remote.cirStatus) else putNull("cir_status")
+                    put("cir_notes", remote.cirNotes)
+                    if (remote.reportSentAt != null) put("report_sent_at", remote.reportSentAt) else putNull("report_sent_at")
+                    if (!remote.reportSentBy.isNullOrBlank()) put("report_sent_by", remote.reportSentBy) else putNull("report_sent_by")
                     put("updated_at", remote.updatedAt)
                 }
                 if (localUpdatedAt == null) {
@@ -1535,6 +1999,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("created_at", remote.createdAt)
                     if (remote.blockedReason != null) put("blocked_reason", remote.blockedReason) else putNull("blocked_reason")
                     if (remote.blockedAt != null) put("blocked_at", remote.blockedAt) else putNull("blocked_at")
+                    put("origin", remote.origin.ifBlank { "OBCE" })
+                    put("package_count", remote.packageCount.coerceAtLeast(0))
+                    if (remote.grossWeightKg != null) put("gross_weight_kg", remote.grossWeightKg) else putNull("gross_weight_kg")
+                    put("location", remote.location)
+                    if (!remote.sealNumber.isNullOrBlank()) put("seal_number", remote.sealNumber) else putNull("seal_number")
+                    put("created_by", remote.createdBy)
                     put("updated_at", remote.updatedAt)
                 }
                 if (localUpdatedAt == null) {
@@ -1644,6 +2114,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     if (!remote.storagePath.isNullOrBlank()) put("storage_path", remote.storagePath)
                     if (!remote.remoteUrl.isNullOrBlank()) put("remote_url", remote.remoteUrl)
                     put("sync_status", remote.syncStatus.name)
+                    put("category", remote.category.name)
                     put("updated_at", remote.updatedAt)
                 }
                 if (existing == null) {
@@ -1823,7 +2294,23 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         plannedAt = if (isNull(13)) null else getLong(13),
         slotStartTime = if (isNull(15)) null else getLong(15),
         slotEndTime = if (isNull(16)) null else getLong(16),
-        updatedAt = getLong(14)
+        updatedAt = getLong(14),
+        principal = if (isNull(17)) "" else getString(17),
+        bookingRef = if (isNull(18)) "" else getString(18),
+        fileHbl = if (isNull(19)) "" else getString(19),
+        shipper = if (isNull(20)) "" else getString(20),
+        consignee = if (isNull(21)) "" else getString(21),
+        etd = if (isNull(22)) "" else getString(22),
+        originKind = if (isNull(23)) "PIERWOTNE" else getString(23).ifBlank { "PIERWOTNE" },
+        adrUnCode = if (isNull(24)) null else getString(24),
+        adrClass = if (isNull(25)) null else getString(25),
+        adrPackingGroup = if (isNull(26)) null else getString(26),
+        adrNotes = if (isNull(27)) "" else getString(27),
+        sealNumbers = if (isNull(28)) "" else getString(28),
+        cirStatus = if (isNull(29)) null else getString(29),
+        cirNotes = if (isNull(30)) "" else getString(30),
+        reportSentAt = if (isNull(31)) null else getLong(31),
+        reportSentBy = if (isNull(32)) null else getString(32)
     )
 
     private fun android.database.Cursor.toGateUnit(): GateUnit = GateUnit(
@@ -1839,12 +2326,20 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         createdAt = getLong(9),
         blockedReason = if (isNull(10)) null else getString(10),
         blockedAt = if (isNull(11)) null else getLong(11),
-        updatedAt = getLong(12)
+        updatedAt = getLong(12),
+        origin = if (isNull(13)) "OBCE" else getString(13).ifBlank { "OBCE" },
+        packageCount = if (isNull(14)) 1 else getInt(14),
+        grossWeightKg = if (isNull(15)) null else getDouble(15),
+        location = if (isNull(16)) "" else getString(16),
+        sealNumber = if (isNull(17)) null else getString(17),
+        createdBy = if (isNull(18)) "" else getString(18)
     )
 
     private fun android.database.Cursor.toGatePhoto(): GatePhoto {
         val syncRaw = if (isNull(7)) GateSyncStatus.PENDING.name else getString(7)
         val syncStatus = runCatching { GateSyncStatus.valueOf(syncRaw) }.getOrDefault(GateSyncStatus.PENDING)
+        val catRaw = if (isNull(9)) GatePhotoCategory.OTHER.name else getString(9)
+        val category = runCatching { GatePhotoCategory.valueOf(catRaw) }.getOrDefault(GatePhotoCategory.OTHER)
         return GatePhoto(
             id = getString(0),
             deliveryId = getString(1),
@@ -1854,7 +2349,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             storagePath = if (isNull(5)) null else getString(5),
             remoteUrl = if (isNull(6)) null else getString(6),
             syncStatus = syncStatus,
-            updatedAt = getLong(8)
+            updatedAt = getLong(8),
+            category = category
         )
     }
 
@@ -2174,12 +2670,14 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
         fun assignmentDocId(dispatchId: String, unitId: String): String = "${dispatchId}_${unitId}"
 
+        private const val DELIVERY_SELECT_COLS_ALIASED =
+            "d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,(SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at,d.slot_start_time,d.slot_end_time,d.principal,d.booking_ref,d.file_hbl,d.shipper,d.consignee,d.etd,d.origin_kind,d.adr_un_code,d.adr_class,d.adr_packing_group,d.adr_notes,d.seal_numbers,d.cir_status,d.cir_notes,d.report_sent_at,d.report_sent_by"
         private const val UNIT_SELECT_COLS =
-            "id,delivery_id,external_code,unit_type,length_cm,width_cm,height_cm,state,dispatch_id,created_at,blocked_reason,blocked_at,updated_at"
+            "id,delivery_id,external_code,unit_type,length_cm,width_cm,height_cm,state,dispatch_id,created_at,blocked_reason,blocked_at,updated_at,origin,package_count,gross_weight_kg,location,seal_number,created_by"
         private const val UNIT_SELECT_COLS_ALIASED =
-            "u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,u.blocked_reason,u.blocked_at,u.updated_at"
+            "u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,u.blocked_reason,u.blocked_at,u.updated_at,u.origin,u.package_count,u.gross_weight_kg,u.location,u.seal_number,u.created_by"
         private const val PHOTO_SELECT_COLS =
-            "id,delivery_id,relative_path,display_name,created_at,storage_path,remote_url,sync_status,updated_at"
+            "id,delivery_id,relative_path,display_name,created_at,storage_path,remote_url,sync_status,updated_at,category"
         private const val DRIVER_SELECT_COLS =
             "id,name,company,license_plate,phone,badge_number,delivery_id,dispatch_id,check_in_time,check_out_time,status,notes,updated_at"
     }

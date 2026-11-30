@@ -12,7 +12,7 @@ object GateCsvExporter {
     fun exportReportCsv(context: Context, store: GateStore): File {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(exportDir, "kapikluska_gate_raport_$stamp.csv")
+        val file = File(exportDir, "kapikluska_global_raport_$stamp.csv")
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
         val deliveries = store.listDeliveries()
@@ -26,20 +26,33 @@ object GateCsvExporter {
         val sb = StringBuilder()
         sb.append('\uFEFF') // UTF-8 BOM for Polish characters in Excel
 
-        sb.appendLine("# SEKCJA: DOSTAWY GATE")
-        sb.appendLine("id;referencja;typ;dostawca;planowane_szt;rzeczywiste_szt;waga_kg;alejka;rampa;slot_od;slot_do;przyjazd;zamkniecie;utworzono;uwagi")
+        sb.appendLine("# SEKCJA: PRZESYLKI KAPIKLUSKA GLOBAL (CFS / GATE)")
+        sb.appendLine("id;referencja;typ;zleceniodawca;dostawca;booking;file_hbl;nadawca;odbiorca;etd;pochodzenie;planowane_szt;rzeczywiste_szt;waga_deklarowana_kg;lokacja;rampa;adr_un;adr_klasa;adr_pakowanie;plomby;cir_status;raport_wyslano;slot_od;slot_do;przyjazd;zamkniecie;utworzono;uwagi")
         deliveries.forEach { d ->
             sb.appendLine(
                 listOf(
                     d.id,
                     d.reference,
                     d.kind.name,
+                    d.principal,
                     d.supplier,
+                    d.bookingRef,
+                    d.fileHbl,
+                    d.shipper,
+                    d.consignee,
+                    d.etd,
+                    d.originKind,
                     d.plannedUnits.toString(),
                     d.actualUnits.toString(),
                     d.grossWeightKg?.toString().orEmpty(),
                     d.alley,
                     d.ramp.orEmpty(),
+                    d.adrUnCode.orEmpty(),
+                    d.adrClass.orEmpty(),
+                    d.adrPackingGroup.orEmpty(),
+                    d.sealNumbers,
+                    d.cirStatus.orEmpty(),
+                    d.reportSentAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     d.slotStartTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     d.slotEndTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     d.arrivedAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
@@ -51,14 +64,20 @@ object GateCsvExporter {
         }
 
         sb.appendLine()
-        sb.appendLine("# SEKCJA: JEDNOSTKI E-BRAMY")
-        sb.appendLine("id;kod_ebrama;typ;status;referencja_dostawy;id_wydania;dlugosc_cm;szerokosc_cm;wysokosc_cm;utworzono")
+        sb.appendLine("# SEKCJA: PALETY I OPAKOWANIA E-BRAMY")
+        sb.appendLine("id;kod_ebrama;typ;pochodzenie;ilosc_opakowan;waga_brutto_kg;lokacja;plomba;utworzone_przez;status;referencja_dostawy;id_wydania;dlugosc_cm;szerokosc_cm;wysokosc_cm;utworzono")
         allUnits.forEach { u ->
             sb.appendLine(
                 listOf(
                     u.id,
                     u.externalCode,
                     u.unitType,
+                    u.origin,
+                    u.packageCount.toString(),
+                    u.grossWeightKg?.toString().orEmpty(),
+                    u.location.ifBlank { deliveryById[u.deliveryId]?.alley.orEmpty() },
+                    u.sealNumber,
+                    u.createdBy,
                     u.state.name,
                     deliveryById[u.deliveryId]?.reference ?: u.deliveryId,
                     u.dispatchId.orEmpty(),
@@ -132,7 +151,7 @@ object GateCsvExporter {
         }
 
         sb.appendLine()
-        sb.appendLine("# SEKCJA: DZIENNIK OPERACYJNY GATE")
+        sb.appendLine("# SEKCJA: DZIENNIK OPERACYJNY KAPIKLUSKA GLOBAL")
         sb.appendLine("czas;akcja;kod_ebrama;id_dostawy;szczegoly")
         audit.forEach { ev ->
             sb.appendLine(
@@ -155,7 +174,7 @@ object GateCsvExporter {
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska GATE — Raport operacyjny (${file.name})")
+            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Global — Raport operacyjny (${file.name})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }

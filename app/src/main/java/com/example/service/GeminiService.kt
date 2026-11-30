@@ -2,27 +2,47 @@ package com.example.service
 
 import android.graphics.Bitmap
 import android.util.Base64
+import android.util.Log
 import com.example.BuildConfig
+import com.example.data.AwbValidator
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.example.data.AwbValidator
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
 import retrofit2.http.Path
-import retrofit2.http.Query
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
+
+private const val TAG = "GeminiService"
+private const val AI_TIMEOUT_MS = 60_000L
 
 @Serializable
 data class GenerateContentRequest(
@@ -89,7 +109,7 @@ object GeminiClient {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -101,6 +121,50 @@ object GeminiClient {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(GeminiApiService::class.java)
+    }
+}
+
+private object FirebaseGeminiModels {
+    private val packageItemSchema = Schema.obj(
+        properties = mapOf(
+            "carrier" to Schema.string(description = "FEDEX, DHL lub UNKNOWN"),
+            "trackingNumber" to Schema.string(description = "Numer AWB / TRK#", nullable = true),
+            "colli" to Schema.integer(description = "Liczba paczek / colli", nullable = true),
+            "weightKg" to Schema.double(description = "Waga w kilogramach (KG)", nullable = true),
+            "confidence" to Schema.double(description = "Ogólna pewność 0.0..1.0"),
+            "trackingConfidence" to Schema.double(description = "Pewność numeru listu 0.0..1.0", nullable = true),
+            "colliConfidence" to Schema.double(description = "Pewność ilości sztuk 0.0..1.0", nullable = true),
+            "weightConfidence" to Schema.double(description = "Pewność wagi 0.0..1.0", nullable = true),
+            "sector" to Schema.string(description = "Sektor magazynu lub BRAK"),
+            "evidence" to Schema.string(description = "Fragment etykiety potwierdzający odczyt", nullable = true)
+        ),
+        optionalProperties = listOf(
+            "trackingNumber",
+            "colli",
+            "weightKg",
+            "trackingConfidence",
+            "colliConfidence",
+            "weightConfidence",
+            "evidence"
+        )
+    )
+
+    val flashModel by lazy {
+        Firebase.ai.generativeModel("gemini-3.8-flash")
+    }
+
+    val flashLiteModel by lazy {
+        Firebase.ai.generativeModel("gemini-3.5-flash-lite")
+    }
+
+    val visionStructuredModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.8-flash",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = Schema.array(packageItemSchema)
+            }
+        )
     }
 }
 
@@ -120,11 +184,11 @@ fun Bitmap.toBase64(): String {
 
     val outputStream = ByteArrayOutputStream()
     scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 88, outputStream)
-    
+
     if (scaledBitmap != this && !scaledBitmap.isRecycled) {
         scaledBitmap.recycle()
     }
-    
+
     return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
 }
 
@@ -192,16 +256,105 @@ private fun extractGoogleErrorMessage(e: retrofit2.HttpException): String {
     return "HTTP $code: ${e.message()}"
 }
 
+private fun parseVisionJsonItems(
+    rawJsonText: String,
+    localOcrEntries: List<com.example.data.ParsedPackageEntry>
+): List<Map<String, String>> {
+    val jsonElement = Json.parseToJsonElement(rawJsonText.trim())
+    val jsonArray = if (jsonElement is JsonArray) jsonElement else buildJsonArray { add(jsonElement) }
+
+    return jsonArray.mapNotNull { element ->
+        val obj = element.jsonObject
+        val rawAwb = obj["trackingNumber"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?: obj["awb"]?.jsonPrimitive?.contentOrNull?.trim() ?: ""
+        val cleanAwb = AwbValidator.cleanAwb(rawAwb)
+        if (cleanAwb.isBlank()) return@mapNotNull null
+
+        val carrierDetected = obj["carrier"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase()
+            ?: if (cleanAwb.length == 10) "DHL" else "FEDEX"
+
+        val trkConfidence = obj["trackingConfidence"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+            ?: obj["confidence"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.90
+
+        val candidate = com.example.data.TrackingCandidate(
+            carrier = carrierDetected,
+            trackingNumber = cleanAwb,
+            confidence = trkConfidence,
+            score = (trkConfidence * 100).toInt(),
+            source = "VISION",
+            context = obj["evidence"]?.jsonPrimitive?.contentOrNull,
+            isValid = trkConfidence >= 0.50
+        )
+
+        val isCandidateValid = AwbValidator.validateTrackingCandidate(candidate)
+        val statusVal = if (isCandidateValid) "OCZEKIWANIE" else "WYMAGA POTWIERDZENIA"
+
+        val geminiColli = obj["colli"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        val geminiWeight = obj["weightKg"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+            ?: obj["weight"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+        var sectorVal = obj["sector"]?.jsonPrimitive?.contentOrNull?.trim() ?: "BRAK"
+
+        val localMatch = localOcrEntries.find { it.awb == cleanAwb }
+
+        val resolvedColli: Int? = localMatch?.colli ?: geminiColli
+        val colliSrc: String = if (localMatch?.colli != null) localMatch.colliSource.ifEmpty { "OCR" } else if (geminiColli != null) "GEMINI" else "NONE"
+
+        val resolvedWeight: Double? = localMatch?.weight ?: geminiWeight
+        val weightSrc: String = if (localMatch?.weight != null) localMatch.weightSource.ifEmpty { "OCR" } else if (geminiWeight != null) "GEMINI" else "NONE"
+
+        if ((sectorVal == "BRAK" || sectorVal.isBlank()) && localMatch != null && localMatch.dest != "BRAK") {
+            sectorVal = localMatch.dest
+        }
+
+        val awbSrc = localMatch?.awbSource ?: "VISION"
+        Log.d("AwbDataFlow", "Gemini Pipeline -> AWB: $cleanAwb (src: $awbSrc), CARRIER: $carrierDetected, COLLI: $resolvedColli, WEIGHT: $resolvedWeight, STATUS: $statusVal")
+
+        mapOf(
+            "awb" to cleanAwb,
+            "colli" to (resolvedColli?.toString() ?: ""),
+            "weight" to (resolvedWeight?.toString() ?: ""),
+            "sector" to sectorVal,
+            "status" to statusVal,
+            "carrier" to carrierDetected,
+            "confidence" to trkConfidence.toString(),
+            "score" to ((trkConfidence * 100).toInt()).toString(),
+            "awbSource" to awbSrc,
+            "colliSource" to colliSrc,
+            "weightSource" to weightSrc,
+            "rejectionReason" to (if (isCandidateValid) "" else "Wymaga weryfikacji operatora (niski wskaźnik dopasowania)")
+        )
+    }
+}
+
 suspend fun testGeminiApiKey(customApiKey: String = ""): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
     if (apiKey.isEmpty()) {
-        return@withContext Pair(false, "Brak klucza API! Wpisz klucz w polu powyżej lub w panelu Secrets w AI Studio.")
+        // Use provisioned Firebase AI Logic (no client API key required)
+        return@withContext try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                FirebaseGeminiModels.flashModel.generateContent("Odpowiedz jedno słowo: OK")
+            }
+            val reply = response.text?.trim().orEmpty()
+            if (reply.isNotBlank()) {
+                Pair(true, "FIREBASE AI LOGIC OK (gemini-3.8-flash — bez klucza API, odpowiedź: $reply)")
+            } else {
+                Pair(false, "Firebase AI Logic zwróciło pustą odpowiedź.")
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Firebase AI Logic test timed out", e)
+            Pair(false, "Przekroczono limit czasu połączenia z Firebase AI Logic (60s).")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase AI Logic test failed", e)
+            Pair(false, "Błąd Firebase AI Logic: ${e.localizedMessage ?: e.message ?: "sprawdź połączenie"}")
+        }
     }
 
     if (apiKey.startsWith("AQ.", ignoreCase = true) || apiKey.startsWith("AQ-", ignoreCase = true)) {
         return@withContext Pair(
             false,
-            "Podany klucz (zaczyna się od 'AQ.') to token OAuth lub konto usługi z błędem w GCP. Prawidłowy darmowy klucz Gemini z Google AI Studio zaczyna się od 'AIzaSy...'. Wygeneruj darmowy klucz na: aistudio.google.com/app/apikey"
+            "Podany klucz (zaczyna się od 'AQ.') to token OAuth lub konto usługi z błędem w GCP. Wyczyść pole klucza, aby użyć wbudowanego Firebase AI Logic (gemini-3.8-flash), lub podaj klucz 'AIzaSy...'."
         )
     }
 
@@ -211,36 +364,38 @@ suspend fun testGeminiApiKey(customApiKey: String = ""): Pair<Boolean, String> =
         )
     )
 
-    val modelsToTry = listOf("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     var lastErrorDetail = ""
 
     for (model in modelsToTry) {
         try {
-            val response = GeminiClient.service.generateContent(
-                model = model,
-                apiKey = apiKey,
-                request = request
-            )
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                GeminiClient.service.generateContent(
+                    model = model,
+                    apiKey = apiKey,
+                    request = request
+                )
+            }
             val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim() ?: ""
             if (reply.isNotBlank()) {
                 return@withContext Pair(true, "GEMINI API OK (Model: $model, Odpowiedź: $reply)")
             }
+        } catch (ce: CancellationException) {
+            if (ce !is TimeoutCancellationException) throw ce
+            lastErrorDetail = "Przekroczono limit czasu (60s)"
         } catch (e: retrofit2.HttpException) {
             val errorMsg = extractGoogleErrorMessage(e)
             lastErrorDetail = errorMsg
             val code = e.code()
             if (code == 404) {
-                // Try next model if 404
                 continue
             } else if (code == 401) {
-                val hint = if (!apiKey.startsWith("AIza")) {
-                    "\n(Wskazówka: Twój klucz nie zaczyna się od 'AIza'. Darmowy klucz z AI Studio pobierzesz na: https://aistudio.google.com/app/apikey)"
-                } else ""
-                return@withContext Pair(false, "Błąd z Google API: $errorMsg$hint")
+                return@withContext Pair(false, "Błąd z Google API: $errorMsg")
             } else {
                 return@withContext Pair(false, "Błąd z Google API: $errorMsg")
             }
         } catch (e: Exception) {
+            Log.e(TAG, "Custom API key test failed", e)
             lastErrorDetail = e.localizedMessage ?: e.message ?: "Błąd sieci"
         }
     }
@@ -253,7 +408,32 @@ data class ImageAnalysisResult(
     val debugReport: com.example.data.OcrParsingDebugReport? = null
 )
 
-// 1. Image Analysis using Gemini Vision, OpenAI GPT-4o Vision fallback & MLKit OCR
+private val VISION_LOGISTICS_PROMPT = """
+    Jesteś wyspecjalizowanym systemem OCR i Vision AI do logistyki magazynowej (FedEx, DHL, manifesty celne, etykiety kurierskie, arkusze Excel).
+
+    Przeanalizuj przesłane zdjęcie etykiety lub dokumentu.
+
+    ZASADY WYODRĘBNIANIA:
+    1. 'carrier': 'FEDEX', 'DHL' lub 'UNKNOWN'.
+    2. 'trackingNumber': Główny numer listu przewozowego / HAWB / TRK# (DHL = 10 cyfr, FedEx = 12, 15, 20 lub 22 cyfry).
+       - FedEx: preferuj 12 cyfr z nagłówka 'TRK#' (np. '7948 0175 0851' -> '794801750851').
+       - DHL: preferuj 10 cyfr z nagłówka 'WAYBILL' (np. '47 4503 5514' -> '4745035514').
+       - BEZWZGLĘDNIE ODRZUCAJ: numery telefonów (np. 501234567), kody pocztowe (np. 02-672, PL-WRO-GTO), numery referencyjne PO/Inv/CAD, daty (np. 15AUG26, 04JUN11), wymiary (10x10x10), oznaczenia ramp/lotnisk (YVR, Patton), kody kreskowe 2D/DataMatrix.
+       - Jeśli brak pewnego numeru przesyłki, zwróć null.
+    3. 'colli': Całkowita liczba paczek/opakowań (np. 'Piece 1 OF 3' -> 3, 'Pieces: 2' -> 2, 'Colli: 3' -> 3).
+       - JEŚLI BRAK WIDOCZNEJ INFORMACJI O ILOŚCI SZTUK, ZWRÓĆ null. NIGDY nie wpisuj 1 jako domyślnej wartości.
+    4. 'weightKg': Masa przesyłki wyłącznie w kilogramach (KG) jako liczba (np. '14.50 kg' -> 14.5, '12,5' -> 12.5, '2.5 kg' -> 2.5). ZAWSZE TYLKO W KILOGRAMACH (KG).
+       - JEŚLI BRAK WIDOCZNEJ INFORMACJI O WADZE, ZWRÓĆ null. NIGDY nie wpisuj 1.0 jako domyślnej wartości.
+    5. 'confidence': Twoja ogólna pewność odczytu (0.0 do 1.0).
+    6. 'trackingConfidence': Pewność numeru trackingowego (0.0 do 1.0).
+    7. 'colliConfidence': Pewność ilości colli (0.0 do 1.0).
+    8. 'weightConfidence': Pewność wagi (0.0 do 1.0).
+    9. 'sector': Sektor magazynu jeśli widoczny (np. 'PATON', 'B25', 'B10', 'WC'), w przeciwnym razie 'BRAK'.
+    10. 'evidence': Krótki fragment tekstu z etykiety potwierdzający numer listu.
+
+    Zwróć wynik jako tablicę JSON obiektów. Jeśli na zdjęciu jest jedna etykieta, zwróć tablicę z 1 obiektem.
+""".trimIndent()
+
 suspend fun analyzePackageImageWithDebug(
     bitmap: Bitmap,
     customApiKey: String = "",
@@ -291,37 +471,43 @@ suspend fun analyzePackageImageWithDebug(
             detectedAwbs = detectedBarcodeAwbs,
             defaultStatus = "OCZEKIWANIE"
         )
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e(TAG, "Local MLKit OCR failed", e)
     }
 
-    if (apiKey.isNotBlank()) {
-        val prompt = """
-            Jesteś wyspecjalizowanym systemem OCR i Vision AI do logistyki magazynowej (FedEx, DHL, manifesty celne, etykiety kurierskie, arkusze Excel).
-
-            Przeanalizuj przesłane zdjęcie etykiety lub dokumentu.
-
-            ZASADY WYODRĘBNIANIA:
-            1. 'carrier': 'FEDEX', 'DHL' lub 'UNKNOWN'.
-            2. 'trackingNumber': Główny numer listu przewozowego / HAWB / TRK# (DHL = 10 cyfr, FedEx = 12, 15, 20 lub 22 cyfry).
-               - FedEx: preferuj 12 cyfr z nagłówka 'TRK#' (np. '7948 0175 0851' -> '794801750851').
-               - DHL: preferuj 10 cyfr z nagłówka 'WAYBILL' (np. '47 4503 5514' -> '4745035514').
-               - BEZWZGLĘDNIE ODRZUCAJ: numery telefonów (np. 501234567), kody pocztowe (np. 02-672, PL-WRO-GTO), numery referencyjne PO/Inv/CAD, daty (np. 15AUG26, 04JUN11), wymiary (10x10x10), oznaczenia ramp/lotnisk (YVR, Patton), kody kreskowe 2D/DataMatrix.
-               - Jeśli brak pewnego numeru przesyłki, zwróć null.
-            3. 'colli': Całkowita liczba paczek/opakowań (np. 'Piece 1 OF 3' -> 3, 'Pieces: 2' -> 2, 'Colli: 3' -> 3).
-               - JEŚLI BRAK WIDOCZNEJ INFORMACJI O ILOŚCI SZTUK, ZWRÓĆ null. NIGDY nie wpisuj 1 jako domyślnej wartości.
-            4. 'weightKg': Masa przesyłki wyłącznie w kilogramach (KG) jako liczba (np. '14.50 kg' -> 14.5, '12,5' -> 12.5, '2.5 kg' -> 2.5). ZAWSZE TYLKO W KILOGRAMACH (KG).
-               - JEŚLI BRAK WIDOCZNEJ INFORMACJI O WADZE, ZWRÓĆ null. NIGDY nie wpisuj 1.0 jako domyślnej wartości.
-            5. 'confidence': Twoja ogólna pewność odczytu (0.0 do 1.0).
-            6. 'trackingConfidence': Pewność numeru trackingowego (0.0 do 1.0).
-            7. 'colliConfidence': Pewność ilości colli (0.0 do 1.0).
-            8. 'weightConfidence': Pewność wagi (0.0 do 1.0).
-            9. 'sector': Sektor magazynu jeśli widoczny (np. 'PATON', 'B25', 'B10', 'WC'), w przeciwnym razie 'BRAK'.
-            10. 'evidence': Krótki fragment tekstu z etykiety potwierdzający numer listu.
-
-            Zwróć wynik jako tablicę JSON obiektów. Jeśli na zdjęciu jest jedna etykieta, zwróć tablicę z 1 obiektem.
-        """.trimIndent()
-
+    if (apiKey.isEmpty()) {
+        // Primary Cloud AI path: Firebase AI Logic (gemini-3.8-flash structured JSON)
+        try {
+            val scaled = scaleBitmapForOcr(bitmap, 1600)
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                FirebaseGeminiModels.visionStructuredModel.generateContent(
+                    content {
+                        image(scaled)
+                        text(VISION_LOGISTICS_PROMPT)
+                    }
+                )
+            }
+            if (scaled !== bitmap && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+            val jsonText = response.text
+            if (!jsonText.isNullOrBlank()) {
+                val parsed = parseVisionJsonItems(jsonText, localOcrEntries)
+                if (parsed.isNotEmpty()) {
+                    return@withContext ImageAnalysisResult(items = parsed, debugReport = debugReport)
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Firebase AI Logic vision timed out", e)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase AI Logic vision failed", e)
+        }
+    } else {
+        // Backwards-compatible custom API key path
         val schema = buildJsonObject {
             put("type", "ARRAY")
             putJsonObject("items") {
@@ -345,7 +531,7 @@ suspend fun analyzePackageImageWithDebug(
             contents = listOf(
                 Content(
                     parts = listOf(
-                        Part(text = prompt),
+                        Part(text = VISION_LOGISTICS_PROMPT),
                         Part(inlineData = InlineData("image/jpeg", bitmap.toBase64()))
                     )
                 )
@@ -356,111 +542,48 @@ suspend fun analyzePackageImageWithDebug(
             )
         )
 
-        val modelsToTry = listOf("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
-
+        val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
         for (model in modelsToTry) {
             try {
-                val response = GeminiClient.service.generateContent(
-                    model = model,
-                    apiKey = apiKey,
-                    request = request
-                )
-                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: "[]"
-                val cleanText = text.replace(Regex("```json\\n?"), "").replace(Regex("```"), "").trim()
-                
-                val jsonElement = Json.parseToJsonElement(cleanText)
-                val jsonArray = if (jsonElement is JsonArray) jsonElement else buildJsonArray { add(jsonElement) }
-                
-                val parsed = jsonArray.mapNotNull { element ->
-                    val obj = element.jsonObject
-                    val rawAwb = obj["trackingNumber"]?.jsonPrimitive?.contentOrNull?.trim()
-                        ?: obj["awb"]?.jsonPrimitive?.contentOrNull?.trim() ?: ""
-                    val cleanAwb = AwbValidator.cleanAwb(rawAwb)
-                    if (cleanAwb.isBlank()) return@mapNotNull null
-
-                    val carrierDetected = obj["carrier"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase()
-                        ?: if (cleanAwb.length == 10) "DHL" else "FEDEX"
-
-                    val trkConfidence = obj["trackingConfidence"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
-                        ?: obj["confidence"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.90
-
-                    // Construct and validate candidate through central AwbValidator
-                    val candidate = com.example.data.TrackingCandidate(
-                        carrier = carrierDetected,
-                        trackingNumber = cleanAwb,
-                        confidence = trkConfidence,
-                        score = (trkConfidence * 100).toInt(),
-                        source = "VISION",
-                        context = obj["evidence"]?.jsonPrimitive?.contentOrNull,
-                        isValid = trkConfidence >= 0.50
-                    )
-                    
-                    val isCandidateValid = AwbValidator.validateTrackingCandidate(candidate)
-                    val statusVal = if (isCandidateValid) "OCZEKIWANIE" else "WYMAGA POTWIERDZENIA"
-
-                    val geminiColli = obj["colli"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                    val geminiWeight = obj["weightKg"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
-                        ?: obj["weight"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
-                    var sectorVal = obj["sector"]?.jsonPrimitive?.contentOrNull?.trim() ?: "BRAK"
-
-                    val localMatch = localOcrEntries.find { it.awb == cleanAwb }
-
-                    val resolvedColli: Int? = localMatch?.colli ?: geminiColli
-                    val colliSrc: String = if (localMatch?.colli != null) localMatch.colliSource.ifEmpty { "OCR" } else if (geminiColli != null) "GEMINI" else "NONE"
-
-                    val resolvedWeight: Double? = localMatch?.weight ?: geminiWeight
-                    val weightSrc: String = if (localMatch?.weight != null) localMatch.weightSource.ifEmpty { "OCR" } else if (geminiWeight != null) "GEMINI" else "NONE"
-
-                    if ((sectorVal == "BRAK" || sectorVal.isBlank()) && localMatch != null && localMatch.dest != "BRAK") {
-                        sectorVal = localMatch.dest
-                    }
-
-                    val awbSrc = localMatch?.awbSource ?: "VISION"
-                    android.util.Log.d("AwbDataFlow", "Gemini Pipeline -> AWB: $cleanAwb (src: $awbSrc), CARRIER: $carrierDetected, COLLI: $resolvedColli, WEIGHT: $resolvedWeight, STATUS: $statusVal")
-
-                    mapOf(
-                        "awb" to cleanAwb,
-                        "colli" to (resolvedColli?.toString() ?: ""),
-                        "weight" to (resolvedWeight?.toString() ?: ""),
-                        "sector" to sectorVal,
-                        "status" to statusVal,
-                        "carrier" to carrierDetected,
-                        "confidence" to trkConfidence.toString(),
-                        "score" to ((trkConfidence * 100).toInt()).toString(),
-                        "awbSource" to awbSrc,
-                        "colliSource" to colliSrc,
-                        "weightSource" to weightSrc,
-                        "rejectionReason" to (if (isCandidateValid) "" else "Wymaga weryfikacji operatora (niski wskaźnik dopasowania)")
+                val response = withTimeout(AI_TIMEOUT_MS) {
+                    GeminiClient.service.generateContent(
+                        model = model,
+                        apiKey = apiKey,
+                        request = request
                     )
                 }
-
+                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: "[]"
+                val parsed = parseVisionJsonItems(text, localOcrEntries)
                 if (parsed.isNotEmpty()) {
                     return@withContext ImageAnalysisResult(items = parsed, debugReport = debugReport)
                 }
+            } catch (ce: CancellationException) {
+                if (ce !is TimeoutCancellationException) throw ce
+                Log.e(TAG, "Custom API key vision timed out", ce)
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.e(TAG, "Custom API key vision failed for model=$model", e)
             }
         }
     }
 
-    // Secondary AI Collaboration: If Gemini returned empty or failed, seamlessly try OpenAI GPT-4o-mini Vision
     val effectiveOpenAiKey = OpenAiService.getEffectiveOpenAiKey(customOpenAiKey)
     if (effectiveOpenAiKey.isNotBlank()) {
         try {
             val openAiItems = OpenAiService.analyzePackageImageWithOpenAi(bitmap, effectiveOpenAiKey)
             if (openAiItems.isNotEmpty()) {
-                android.util.Log.d("AwbDataFlow", "Dual-AI Collaboration: OpenAI Vision processed ${openAiItems.size} entries")
+                Log.d("AwbDataFlow", "Dual-AI Collaboration: OpenAI Vision processed ${openAiItems.size} entries")
                 return@withContext ImageAnalysisResult(items = openAiItems, debugReport = debugReport)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "OpenAI fallback failed", e)
         }
     }
 
-    // Fallback: If both Cloud AIs were unavailable, return local on-device MLKit entries
     if (localOcrEntries.isNotEmpty()) {
         val items = localOcrEntries.map { entry ->
-            android.util.Log.d("AwbDataFlow", "Local OCR Fallback -> AWB: ${entry.awb} (src: ${entry.awbSource}), COLLI: ${entry.colli} (src: ${entry.colliSource}), WEIGHT: ${entry.weight} (src: ${entry.weightSource})")
+            Log.d("AwbDataFlow", "Local OCR Fallback -> AWB: ${entry.awb} (src: ${entry.awbSource}), COLLI: ${entry.colli} (src: ${entry.colliSource}), WEIGHT: ${entry.weight} (src: ${entry.weightSource})")
             mapOf(
                 "awb" to entry.awb,
                 "colli" to (entry.colli?.toString() ?: ""),
@@ -490,75 +613,133 @@ suspend fun analyzePackageImage(
     return analyzePackageImageWithDebug(bitmap, customApiKey, customOpenAiKey).items
 }
 
-// 2. Search Grounding
 suspend fun queryWithSearchGrounding(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
+    if (apiKey.isEmpty()) {
+        return@withContext try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                FirebaseGeminiModels.flashModel.generateContent(prompt)
+            }
+            response.text?.takeIf { it.isNotBlank() } ?: "Brak wyników zapytania AI."
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "queryWithSearchGrounding timed out", e)
+            "Przekroczono limit czasu zapytania (60s)."
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "queryWithSearchGrounding failed", e)
+            "Błąd AI: ${e.localizedMessage ?: "nie udało się wykonać zapytania."}"
+        }
+    }
+
     val request = GenerateContentRequest(
         contents = listOf(Content(parts = listOf(Part(text = prompt)))),
         tools = listOf(Tool(googleSearch = buildJsonObject {}))
     )
-    val modelsToTry = listOf("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-1.5-flash", "gemini-2.0-flash")
+    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     for (model in modelsToTry) {
         try {
-            val response = GeminiClient.service.generateContent(
-                model = model,
-                apiKey = apiKey,
-                request = request
-            )
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                GeminiClient.service.generateContent(
+                    model = model,
+                    apiKey = apiKey,
+                    request = request
+                )
+            }
             val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (!text.isNullOrBlank()) return@withContext text
+        } catch (ce: CancellationException) {
+            if (ce !is TimeoutCancellationException) throw ce
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "queryWithSearchGrounding custom key failed", e)
         }
     }
     "Brak wyników wyszukiwania."
 }
 
-// 3. High Thinking Mode
 suspend fun deepAnalyzeWithHighThinking(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
+    if (apiKey.isEmpty()) {
+        return@withContext try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                FirebaseGeminiModels.flashModel.generateContent(prompt)
+            }
+            response.text?.takeIf { it.isNotBlank() } ?: "Model zwrócił pustą odpowiedź."
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "deepAnalyzeWithHighThinking timed out", e)
+            "Przekroczono limit czasu głębokiej analizy (60s)."
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "deepAnalyzeWithHighThinking failed", e)
+            "Błąd analizy AI: ${e.localizedMessage ?: "spróbuj ponownie."}"
+        }
+    }
+
     val request = GenerateContentRequest(
         contents = listOf(Content(parts = listOf(Part(text = prompt)))),
         thinkingConfig = ThinkingConfig(thinkingLevel = "HIGH")
     )
-    val modelsToTry = listOf("gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro")
+    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     for (model in modelsToTry) {
         try {
-            val response = GeminiClient.service.generateContent(
-                model = model,
-                apiKey = apiKey,
-                request = request
-            )
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                GeminiClient.service.generateContent(
+                    model = model,
+                    apiKey = apiKey,
+                    request = request
+                )
+            }
             val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (!text.isNullOrBlank()) return@withContext text
+        } catch (ce: CancellationException) {
+            if (ce !is TimeoutCancellationException) throw ce
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "deepAnalyzeWithHighThinking custom key failed", e)
         }
     }
-    "Nie udało się wykonać głębokiej analizy z trybem Thinking."
+    "Nie udało się wykonać głębokiej analizy."
 }
 
-// 4. Fast Task Classification
 suspend fun fastClassifyText(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
+    if (apiKey.isEmpty()) {
+        return@withContext try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                FirebaseGeminiModels.flashLiteModel.generateContent(prompt)
+            }
+            response.text?.takeIf { it.isNotBlank() } ?: "Brak klasyfikacji."
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "fastClassifyText timed out", e)
+            "Przekroczono limit czasu klasyfikacji (60s)."
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "fastClassifyText failed", e)
+            "Błąd klasyfikacji: ${e.localizedMessage ?: "spróbuj ponownie."}"
+        }
+    }
+
     val request = GenerateContentRequest(
         contents = listOf(Content(parts = listOf(Part(text = prompt))))
     )
-    val modelsToTry = listOf("gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite")
+    val modelsToTry = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
     for (model in modelsToTry) {
         try {
-            val response = GeminiClient.service.generateContent(
-                model = model,
-                apiKey = apiKey,
-                request = request
-            )
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                GeminiClient.service.generateContent(
+                    model = model,
+                    apiKey = apiKey,
+                    request = request
+                )
+            }
             val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (!text.isNullOrBlank()) return@withContext text
+        } catch (ce: CancellationException) {
+            if (ce !is TimeoutCancellationException) throw ce
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "fastClassifyText custom key failed", e)
         }
     }
     "Nie udało się przetworzyć zadania."
 }
-
-

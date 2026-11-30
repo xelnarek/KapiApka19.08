@@ -499,6 +499,133 @@ class GateStoreTest {
         assertEquals(1, kpis.totalDeliveries)
         assertTrue(kpis.peakSlotLabel.contains("SZCZYT"))
     }
+
+    @Test
+    fun `verify KapiKluska Global CFS dossier ADR CIR admin report relocation seals and dashboard alerts`() {
+        val exp1 = (store.createDelivery(
+            reference = "EX-2026-901",
+            kind = GateDeliveryKind.EXPORT,
+            supplier = "DTA Trans",
+            plannedUnits = 2,
+            grossWeightKg = 320.0,
+            alley = "ML-10",
+            notes = "Konsolidacja morska",
+            operatorName = "Piotr Goździecki",
+            principal = "Global Spedycja",
+            bookingRef = "BK-778899",
+            fileHbl = "HBL-GDN-01",
+            shipper = "Nadawca Alfa",
+            consignee = "Odbiorca Beta",
+            etd = "2026-12-10",
+            originKind = "PIERWOTNE",
+            adrUnCode = "3481",
+            adrClass = "9",
+            adrPackingGroup = "II",
+            sealNumbers = "PL-100"
+        ) as GateResult.Success).value
+
+        assertTrue(exp1.hasAdr)
+        assertEquals("UN:3481, C:9, P:II", exp1.formatAdrBadge())
+
+        // Duplicate booking detection with second EXPORT sharing BK-778899
+        val exp2 = (store.createDelivery(
+            reference = "EX-2026-902",
+            kind = GateDeliveryKind.EXPORT,
+            supplier = "DTA Trans",
+            plannedUnits = 1,
+            grossWeightKg = 110.0,
+            alley = "ML-11",
+            notes = "",
+            operatorName = "Piotr Goździecki",
+            principal = "Global Spedycja",
+            bookingRef = "bk-778899"
+        ) as GateResult.Success).value
+        assertNotNull(exp2)
+
+        store.confirmArrival(exp1.id, "R-01", "Piotr Goździecki")
+        val u1 = (store.addUnit(
+            deliveryId = exp1.id,
+            scannedExternalCode = "0001596257",
+            unitType = "Brak",
+            lengthCm = 33.0,
+            widthCm = 24.0,
+            heightCm = 50.0,
+            operatorName = "Piotr Goździecki",
+            origin = "OBCE",
+            packageCount = 1,
+            grossWeightKg = 155.0,
+            location = "ML-10",
+            sealNumber = null
+        ) as GateResult.Success).value
+        assertEquals("33*24*50 cm", u1.formatDimensionsStar())
+        assertEquals("ML-10", u1.location)
+
+        val u2 = (store.addUnit(
+            deliveryId = exp1.id,
+            scannedExternalCode = "0001596256",
+            unitType = "Brak",
+            lengthCm = 40.0,
+            widthCm = 50.0,
+            heightCm = 40.0,
+            operatorName = "Piotr Goździecki",
+            origin = "OBCE",
+            packageCount = 1,
+            grossWeightKg = 165.0,
+            location = "ML-10",
+            sealNumber = "PL-200"
+        ) as GateResult.Success).value
+        assertEquals("40*50*40 cm", u2.formatDimensionsStar())
+
+        // Update seal on u1
+        val sealedU1 = (store.updateUnitSealAndLocation(u1.id, "PL-101", "ML-10", 2, 160.0, "OBCE", "Piotr") as GateResult.Success).value
+        assertEquals("PL-101", sealedU1.sealNumber)
+        assertEquals(2, sealedU1.packageCount)
+
+        // Relocate delivery and staging units to ML-12
+        val relocated = (store.relocateDeliveryAndUnits(exp1.id, "ML-12", true, "Piotr") as GateResult.Success).value
+        assertEquals("ML-12", relocated.alley)
+        assertTrue(store.listUnits(exp1.id).all { it.location == "ML-12" })
+
+        // C.I.R. validation: IRREGULARITY with < 3 chars must fail
+        assertTrue(store.updateDeliveryCir(exp1.id, "IRREGULARITY", "x", "Piotr") is GateResult.Error)
+        val cirUpdated = (store.updateDeliveryCir(exp1.id, "OK", "Opakowania nienaruszone", "Piotr") as GateResult.Success).value
+        assertEquals("OK", cirUpdated.cirStatus)
+
+        // Categorized photo
+        val dir = File(context.filesDir, "gate/photos").apply { mkdirs() }
+        val f = File(dir, "truck_cat.jpg").apply { writeText("jpeg") }
+        val catPhoto = (store.addDeliveryPhoto(
+            exp1.id,
+            "gate/photos/truck_cat.jpg",
+            "Auto",
+            "Piotr",
+            com.example.gate.GatePhotoCategory.ON_TRUCK
+        ) as GateResult.Success).value
+        assertEquals(com.example.gate.GatePhotoCategory.ON_TRUCK, catPhoto.category)
+        f.delete()
+
+        // Before admin report: exp1 has 2/2 units -> unreported export alert + duplicate booking alert
+        val summaryBefore = com.example.gate.computeGlobalDashboardSummary(
+            deliveries = store.listDeliveries(),
+            allUnits = store.listAllUnits(),
+            dispatches = store.listDispatches()
+        )
+        assertEquals(1, summaryBefore.duplicateBookingAlerts.size)
+        assertEquals(2, summaryBefore.duplicateBookingAlerts.first().occurrences)
+        assertEquals(1, summaryBefore.unreportedExportAlerts.size)
+        assertEquals(1, summaryBefore.adrDeliveries.size)
+
+        // Send 100% admin report -> clears unreported alert
+        val reported = (store.sendDeliveryAdminReport(exp1.id, "Piotr Goździecki", "Komplet na ML-12") as GateResult.Success).value
+        assertNotNull(reported.reportSentAt)
+
+        val summaryAfter = com.example.gate.computeGlobalDashboardSummary(
+            deliveries = store.listDeliveries(),
+            allUnits = store.listAllUnits(),
+            dispatches = store.listDispatches()
+        )
+        assertEquals(0, summaryAfter.unreportedExportAlerts.size)
+    }
 }
 
 

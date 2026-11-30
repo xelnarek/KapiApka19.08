@@ -358,6 +358,8 @@ class GateCloudSyncRepository(context: Context) {
             GateStore.ENTITY_DELIVERY -> {
                 val docRef = firestore.collection(COL_DELIVERIES).document(item.entityId)
                 val delivery = store.getDeliveryById(item.entityId) ?: return
+                val cleanOrigin = delivery.originKind.takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: "PIERWOTNE"
+                val cleanCir = delivery.cirStatus?.takeIf { it == "OK" || it == "IRREGULARITY" }
                 val existing = docRef.get().await()
                 if (!existing.exists()) {
                     val data = buildMap<String, Any> {
@@ -376,6 +378,22 @@ class GateCloudSyncRepository(context: Context) {
                         delivery.plannedAt?.let { put("plannedAt", it) }
                         delivery.slotStartTime?.let { put("slotStartTime", it) }
                         delivery.slotEndTime?.let { put("slotEndTime", it) }
+                        put("principal", delivery.principal)
+                        put("bookingRef", delivery.bookingRef)
+                        put("fileHbl", delivery.fileHbl)
+                        put("shipper", delivery.shipper)
+                        put("consignee", delivery.consignee)
+                        put("etd", delivery.etd)
+                        put("originKind", cleanOrigin)
+                        delivery.adrUnCode?.takeIf { it.isNotBlank() }?.let { put("adrUnCode", it) }
+                        delivery.adrClass?.takeIf { it.isNotBlank() }?.let { put("adrClass", it) }
+                        delivery.adrPackingGroup?.takeIf { it.isNotBlank() }?.let { put("adrPackingGroup", it) }
+                        put("adrNotes", delivery.adrNotes)
+                        put("sealNumbers", delivery.sealNumbers)
+                        cleanCir?.let { put("cirStatus", it) }
+                        put("cirNotes", delivery.cirNotes)
+                        delivery.reportSentAt?.let { put("reportSentAt", it) }
+                        delivery.reportSentBy?.takeIf { it.isNotBlank() }?.let { put("reportSentBy", it) }
                         put("createdByUid", uid)
                         put("updatedByUid", uid)
                         put("serverCreatedAt", FieldValue.serverTimestamp())
@@ -398,6 +416,22 @@ class GateCloudSyncRepository(context: Context) {
                         "plannedAt" to (delivery.plannedAt ?: FieldValue.delete()),
                         "slotStartTime" to (delivery.slotStartTime ?: FieldValue.delete()),
                         "slotEndTime" to (delivery.slotEndTime ?: FieldValue.delete()),
+                        "principal" to delivery.principal,
+                        "bookingRef" to delivery.bookingRef,
+                        "fileHbl" to delivery.fileHbl,
+                        "shipper" to delivery.shipper,
+                        "consignee" to delivery.consignee,
+                        "etd" to delivery.etd,
+                        "originKind" to cleanOrigin,
+                        "adrUnCode" to (delivery.adrUnCode?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
+                        "adrClass" to (delivery.adrClass?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
+                        "adrPackingGroup" to (delivery.adrPackingGroup?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
+                        "adrNotes" to delivery.adrNotes,
+                        "sealNumbers" to delivery.sealNumbers,
+                        "cirStatus" to (cleanCir ?: FieldValue.delete()),
+                        "cirNotes" to delivery.cirNotes,
+                        "reportSentAt" to (delivery.reportSentAt ?: FieldValue.delete()),
+                        "reportSentBy" to (delivery.reportSentBy?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
                         "updatedByUid" to uid,
                         "serverUpdatedAt" to FieldValue.serverTimestamp()
                     )
@@ -415,6 +449,7 @@ class GateCloudSyncRepository(context: Context) {
                     return
                 }
                 val unit = store.getUnitById(item.entityId) ?: return
+                val cleanOrigin = unit.origin.takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: "OBCE"
                 val existing = docRef.get().await()
                 if (!existing.exists()) {
                     val data = buildMap<String, Any> {
@@ -428,6 +463,12 @@ class GateCloudSyncRepository(context: Context) {
                         unit.dispatchId?.let { put("dispatchId", it) }
                         unit.blockedReason?.let { put("blockedReason", it) }
                         unit.blockedAt?.let { put("blockedAt", it) }
+                        put("origin", cleanOrigin)
+                        put("packageCount", unit.packageCount.coerceAtLeast(0))
+                        unit.grossWeightKg?.let { put("grossWeightKg", it) }
+                        put("location", unit.location)
+                        unit.sealNumber?.takeIf { it.isNotBlank() }?.let { put("sealNumber", it) }
+                        put("createdBy", unit.createdBy)
                         put("createdAt", unit.createdAt)
                         put("updatedAt", unit.updatedAt)
                         put("createdByUid", uid)
@@ -448,6 +489,12 @@ class GateCloudSyncRepository(context: Context) {
                         "dispatchId" to (unit.dispatchId ?: FieldValue.delete()),
                         "blockedReason" to (unit.blockedReason ?: FieldValue.delete()),
                         "blockedAt" to (unit.blockedAt ?: FieldValue.delete()),
+                        "origin" to cleanOrigin,
+                        "packageCount" to unit.packageCount.coerceAtLeast(0),
+                        "grossWeightKg" to (unit.grossWeightKg ?: FieldValue.delete()),
+                        "location" to unit.location,
+                        "sealNumber" to (unit.sealNumber?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
+                        "createdBy" to unit.createdBy,
                         "updatedAt" to unit.updatedAt,
                         "updatedByUid" to uid,
                         "serverUpdatedAt" to FieldValue.serverTimestamp()
@@ -553,6 +600,7 @@ class GateCloudSyncRepository(context: Context) {
                         photo.storagePath?.let { put("storagePath", it) }
                         photo.remoteUrl?.let { put("remoteUrl", it) }
                         put("syncStatus", photo.syncStatus.name)
+                        put("category", photo.category.name)
                         put("createdAt", photo.createdAt)
                         put("updatedAt", photo.updatedAt)
                         put("createdByUid", uid)
@@ -569,6 +617,7 @@ class GateCloudSyncRepository(context: Context) {
                         "storagePath" to (photo.storagePath ?: FieldValue.delete()),
                         "remoteUrl" to (photo.remoteUrl ?: FieldValue.delete()),
                         "syncStatus" to photo.syncStatus.name,
+                        "category" to photo.category.name,
                         "updatedAt" to photo.updatedAt,
                         "updatedByUid" to uid,
                         "serverUpdatedAt" to FieldValue.serverTimestamp()
@@ -679,6 +728,7 @@ class GateCloudSyncRepository(context: Context) {
                 put("storagePath", storagePath)
                 if (!downloadUrl.isNullOrBlank()) put("remoteUrl", downloadUrl)
                 put("syncStatus", GateSyncStatus.SYNCED.name)
+                put("category", photo.category.name)
                 put("createdAt", photo.createdAt)
                 put("updatedAt", now)
                 put("createdByUid", uid)
@@ -693,6 +743,7 @@ class GateCloudSyncRepository(context: Context) {
                     "storagePath" to storagePath,
                     "remoteUrl" to (downloadUrl ?: FieldValue.delete()),
                     "syncStatus" to GateSyncStatus.SYNCED.name,
+                    "category" to photo.category.name,
                     "updatedAt" to now,
                     "updatedByUid" to uid,
                     "serverUpdatedAt" to FieldValue.serverTimestamp()
@@ -724,7 +775,23 @@ class GateCloudSyncRepository(context: Context) {
             plannedAt = doc.getLong("plannedAt"),
             slotStartTime = doc.getLong("slotStartTime"),
             slotEndTime = doc.getLong("slotEndTime"),
-            updatedAt = doc.getLong("updatedAt") ?: createdAt
+            updatedAt = doc.getLong("updatedAt") ?: createdAt,
+            principal = doc.getString("principal").orEmpty(),
+            bookingRef = doc.getString("bookingRef").orEmpty(),
+            fileHbl = doc.getString("fileHbl").orEmpty(),
+            shipper = doc.getString("shipper").orEmpty(),
+            consignee = doc.getString("consignee").orEmpty(),
+            etd = doc.getString("etd").orEmpty(),
+            originKind = doc.getString("originKind")?.takeIf { it.isNotBlank() } ?: "PIERWOTNE",
+            adrUnCode = doc.getString("adrUnCode"),
+            adrClass = doc.getString("adrClass"),
+            adrPackingGroup = doc.getString("adrPackingGroup"),
+            adrNotes = doc.getString("adrNotes").orEmpty(),
+            sealNumbers = doc.getString("sealNumbers").orEmpty(),
+            cirStatus = doc.getString("cirStatus"),
+            cirNotes = doc.getString("cirNotes").orEmpty(),
+            reportSentAt = doc.getLong("reportSentAt"),
+            reportSentBy = doc.getString("reportSentBy")
         )
     }
 
@@ -749,7 +816,13 @@ class GateCloudSyncRepository(context: Context) {
             createdAt = createdAt,
             blockedReason = doc.getString("blockedReason"),
             blockedAt = doc.getLong("blockedAt"),
-            updatedAt = doc.getLong("updatedAt") ?: createdAt
+            updatedAt = doc.getLong("updatedAt") ?: createdAt,
+            origin = doc.getString("origin")?.takeIf { it.isNotBlank() } ?: "OBCE",
+            packageCount = (doc.getLong("packageCount") ?: 1L).toInt(),
+            grossWeightKg = doc.getDouble("grossWeightKg"),
+            location = doc.getString("location").orEmpty(),
+            sealNumber = doc.getString("sealNumber"),
+            createdBy = doc.getString("createdBy").orEmpty()
         )
     }
 
@@ -780,6 +853,8 @@ class GateCloudSyncRepository(context: Context) {
             ?: return null
         val syncStatus = runCatching { GateSyncStatus.valueOf(doc.getString("syncStatus") ?: "SYNCED") }
             .getOrDefault(GateSyncStatus.SYNCED)
+        val category = runCatching { GatePhotoCategory.valueOf(doc.getString("category") ?: "OTHER") }
+            .getOrDefault(GatePhotoCategory.OTHER)
         return GatePhoto(
             id = doc.id,
             deliveryId = deliveryId,
@@ -789,7 +864,8 @@ class GateCloudSyncRepository(context: Context) {
             storagePath = doc.getString("storagePath"),
             remoteUrl = doc.getString("remoteUrl"),
             syncStatus = syncStatus,
-            updatedAt = doc.getLong("updatedAt") ?: createdAt
+            updatedAt = doc.getLong("updatedAt") ?: createdAt,
+            category = category
         )
     }
 

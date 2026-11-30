@@ -25,7 +25,7 @@ object GatePdfExporter {
     ): File {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(exportDir, "kapikluska_gate_raport_$stamp.pdf")
+        val file = File(exportDir, "kapikluska_global_raport_$stamp.pdf")
         val now = System.currentTimeMillis()
         val dateFmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
 
@@ -41,9 +41,9 @@ object GatePdfExporter {
 
         val opLabel = operatorName.trim().ifBlank { "Operator" }
         val collectedLines = mutableListOf<String>()
-        collectedLines += "KAPIKLUSKA - RAPORT OPERACYJNY GATE"
+        collectedLines += "KAPIKLUSKA GLOBAL - RAPORT OPERACYJNY CFS / GATE"
         collectedLines += "Wygenerowano: ${dateFmt.format(Date(now))} | Operator: $opLabel"
-        collectedLines += "Dostawy: ${stats.openDeliveries}/${stats.closedDeliveries} | W strefie: ${stats.stagingUnits} | Kierowcy na terenie: ${stats.activeDrivers} | Zdjecia: ${stats.totalPhotos}"
+        collectedLines += "Dostawy: ${stats.openDeliveries}/${stats.closedDeliveries} | Na stanie: ${stats.stagingUnits} | Kierowcy: ${stats.activeDrivers} | Zdjecia: ${stats.totalPhotos}"
         collectedLines += "Wydania: ${stats.openDispatches} | Zablokowane: ${stats.blockedUnits} | Alerty strefy: ${stats.agingAlertUnits} | Opoznione SLA: ${stats.delayedDeliveries}"
 
         val agingUnits = stagingUnits.map { it to computeStagingAge(it, now) }
@@ -51,9 +51,11 @@ object GatePdfExporter {
 
         try {
             val document = PdfDocument()
+            var activePage: PdfDocument.Page? = null
             try {
                 var pageNumber = 1
                 var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+                activePage = page
                 var canvas = page.canvas
                 var y = 42f
 
@@ -97,11 +99,13 @@ object GatePdfExporter {
                 fun ensureSpace(neededHeight: Float) {
                     if (y + neededHeight > PAGE_HEIGHT - 36f) {
                         document.finishPage(page)
+                        activePage = null
                         pageNumber += 1
                         page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+                        activePage = page
                         canvas = page.canvas
                         y = 38f
-                        canvas.drawText("KapiKluska GATE — Raport operacyjny (str. $pageNumber)", MARGIN_X, y, subtitlePaint)
+                        canvas.drawText("KapiKluska Global — Raport operacyjny CFS / GATE (str. $pageNumber)", MARGIN_X, y, subtitlePaint)
                         y += 16f
                         canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, linePaint)
                         y += 14f
@@ -132,7 +136,7 @@ object GatePdfExporter {
                 }
 
                 // Cover Header
-                canvas.drawText("KAPIKLUSKA — RAPORT OPERACYJNY GATE", MARGIN_X, y, titlePaint)
+                canvas.drawText("KAPIKLUSKA GLOBAL — RAPORT OPERACYJNY CFS / GATE", MARGIN_X, y, titlePaint)
                 y += 15f
                 canvas.drawText("Wygenerowano: ${dateFmt.format(Date(now))}  |  Operator: $opLabel", MARGIN_X, y, subtitlePaint)
                 y += 12f
@@ -141,7 +145,7 @@ object GatePdfExporter {
                 ensureSpace(48f)
                 canvas.drawRoundRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 40f, 6f, 6f, boxPaint)
                 canvas.drawText(
-                    "Dostawy: ${stats.openDeliveries} otw. / ${stats.closedDeliveries} zamkn.  |  W strefie: ${stats.stagingUnits}  |  Kierowcy na terenie: ${stats.activeDrivers}  |  Zdjęcia: ${stats.totalPhotos}",
+                    "Dostawy: ${stats.openDeliveries} otw. / ${stats.closedDeliveries} zamkn.  |  Na stanie: ${stats.stagingUnits}  |  Kierowcy: ${stats.activeDrivers}  |  Zdjęcia: ${stats.totalPhotos}",
                     MARGIN_X + 10f,
                     y + 15f,
                     bodyPaint
@@ -154,38 +158,44 @@ object GatePdfExporter {
                 )
                 y += 50f
 
-                // Section 1: Deliveries & SLA Timeliness
-                drawSectionHeader("1. DOSTAWY I KONTROLA TERMINOWOŚCI SLA (${deliveries.size})")
+                // Section 1: Deliveries & CFS Dossier
+                drawSectionHeader("1. KARTOTEKI PRZESYŁEK CFS / ROZFORMOWANIA (${deliveries.size})")
                 if (deliveries.isEmpty()) {
-                    drawWrappedLine("Brak zarejestrowanych dostaw w module GATE.")
+                    drawWrappedLine("Brak zarejestrowanych przesyłek w KapiKluska Global.")
                 } else {
                     deliveries.take(80).forEach { d ->
                         val sla = computeDeliveryTimeliness(d, now)
                         val statusLabel = when {
+                            d.reportSentAt != null -> "RAPORT WYSŁANY 100%"
                             d.closedAt != null -> "ZAMKNIĘTA"
                             d.arrivedAt != null -> "RAMPA ${d.ramp ?: "—"}"
                             else -> "OCZEKUJE"
                         }
-                        val slotPart = if (d.slotStartTime != null) " • Slot: ${formatSlotRange(d.slotStartTime, d.slotEndTime)}" else ""
-                        val line = "${d.kind.name} ${d.reference} • ${d.supplier.ifBlank { "Brak dostawcy" }} • " +
-                            "Szt: ${d.actualUnits}/${d.plannedUnits} • Strefa: ${d.alley} • $statusLabel$slotPart • SLA: ${sla.label}"
-                        val p = when (sla.status) {
-                            GateSlaStatus.DELAYED, GateSlaStatus.OVERDUE_WAITING -> alertPaint
+                        val bookingPart = if (d.bookingRef.isNotBlank()) " • Booking: ${d.bookingRef}" else ""
+                        val hblPart = if (d.fileHbl.isNotBlank()) " • HBL: ${d.fileHbl}" else ""
+                        val adrPart = if (d.hasAdr) " • ADR(${d.formatAdrBadge()})" else ""
+                        val cirPart = if (!d.cirStatus.isNullOrBlank()) " • C.I.R.: ${d.cirStatus}" else ""
+                        val line = "${d.kind.name} ${d.reference}$bookingPart$hblPart • ${d.principal.ifBlank { d.supplier.ifBlank { "Brak zleceniodawcy" } }} • " +
+                            "Szt: ${d.actualUnits}/${d.plannedUnits} • Lokacja: ${d.alley}$adrPart$cirPart • $statusLabel • SLA: ${sla.label}"
+                        val p = when {
+                            sla.status == GateSlaStatus.DELAYED || sla.status == GateSlaStatus.OVERDUE_WAITING -> alertPaint
+                            d.hasAdr -> warnPaint
                             else -> bodyPaint
                         }
                         drawWrappedLine(line, p)
                     }
                 }
 
-                // Section 2: Staging Age Alerts (Same-Week Rule)
+                // Section 2: Staging Age Alerts
                 drawSectionHeader("2. ALERTY CZASU SKŁADOWANIA W STREFIE (${agingUnits.size})")
                 if (agingUnits.isEmpty()) {
-                    drawWrappedLine("Wszystkie jednostki w strefie mieszczą się w bieżącym oknie załadunku.")
+                    drawWrappedLine("Wszystkie jednostki na stanie mieszczą się w bieżącym oknie operacyjnym.")
                 } else {
                     agingUnits.forEach { (u, age) ->
                         val delRef = deliveryMap[u.deliveryId]?.reference ?: u.deliveryId.take(8)
                         val p = if (age.severity == GateStagingAgeSeverity.OVERDUE) alertPaint else warnPaint
-                        drawWrappedLine("${u.externalCode} (${u.unitType}) • Dostawa $delRef • ${age.label}", p)
+                        val loc = u.location.ifBlank { deliveryMap[u.deliveryId]?.alley.orEmpty() }
+                        drawWrappedLine("${u.externalCode} (${u.unitType}) • Lokacja: $loc • Przesyłka $delRef • ${age.label}", p)
                     }
                 }
 
@@ -209,7 +219,7 @@ object GatePdfExporter {
                 } else {
                     dispatches.take(60).forEach { disp ->
                         val status = if (disp.completedAt != null) "ZAMKNIĘTE (${dateFmt.format(Date(disp.completedAt))})" else "AKTYWNE"
-                        val rampPart = disp.ramp?.let { " • Rampa: $it" }.orEmpty()
+                        val rampPart = disp.ramp?.let { " • Slot: $it" }.orEmpty()
                         val slotPart = disp.slotStartTime?.let { " (${formatSlotRange(it, disp.slotEndTime)})" }.orEmpty()
                         drawWrappedLine(
                             "${disp.reference} • Pojazd: ${disp.vehicle} • Kierowca: ${disp.driver.ifBlank { "—" }}$rampPart$slotPart • Załadunek: ${disp.loadedCount}/${disp.unitCount} • $status"
@@ -242,17 +252,22 @@ object GatePdfExporter {
                 }
 
                 document.finishPage(page)
+                activePage = null
                 FileOutputStream(file).use { out ->
                     document.writeTo(out)
                 }
                 return file
             } finally {
+                activePage?.let { openPage ->
+                    runCatching { document.finishPage(openPage) }
+                    activePage = null
+                }
                 runCatching { document.close() }
             }
         } catch (_: Throwable) {
             deliveries.take(40).forEach { d ->
                 val sla = computeDeliveryTimeliness(d, now)
-                collectedLines += "${d.kind.name} ${d.reference} | ${d.actualUnits}/${d.plannedUnits} | ${d.alley} | ${sla.label}"
+                collectedLines += "${d.kind.name} ${d.reference} | Booking:${d.bookingRef} | ${d.actualUnits}/${d.plannedUnits} | ${d.alley} | ${sla.label}"
             }
             agingUnits.take(30).forEach { (u, age) ->
                 collectedLines += "ALERT ${u.externalCode}: ${age.label}"
@@ -328,7 +343,7 @@ object GatePdfExporter {
         return Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska GATE — Raport PDF (${file.name})")
+            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska Global — Raport PDF (${file.name})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }

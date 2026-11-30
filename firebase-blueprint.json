@@ -2,32 +2,53 @@
   "entities": {
     "GateDelivery": {
       "title": "GateDelivery",
-      "description": "Awizacja i przyjęcie dostawy w module GATE",
+      "description": "CFS Export / Import Devanning shipment dossier in KapiKluska Global.",
       "type": "object",
       "properties": {
-        "reference": { "type": "string", "description": "Numer awizacji / referencji" },
+        "reference": { "type": "string", "description": "Shipment ID / reference number" },
         "kind": { "type": "string", "enum": ["IMPORT", "EXPORT"] },
         "supplier": { "type": "string" },
+        "principal": { "type": "string", "description": "Zleceniodawca (e.g. Magazyn Wro)" },
+        "bookingRef": { "type": "string", "description": "Booking number" },
+        "fileHbl": { "type": "string", "description": "File / HBL number" },
+        "shipper": { "type": "string", "description": "Nadawca" },
+        "consignee": { "type": "string", "description": "Odbiorca" },
+        "etd": { "type": "string", "description": "ETD date" },
+        "originKind": { "type": "string", "enum": ["PIERWOTNE", "OBCE"] },
         "plannedUnits": { "type": "integer" },
         "grossWeightKg": { "type": "number" },
-        "alley": { "type": "string" },
+        "alley": { "type": "string", "description": "Primary warehouse location (e.g. ML-10)" },
         "notes": { "type": "string" },
+        "ramp": { "type": "string" },
+        "adrUnCode": { "type": "string", "description": "4-digit ADR UN code (e.g. 3481)" },
+        "adrClass": { "type": "string", "description": "ADR hazard class" },
+        "adrPackingGroup": { "type": "string", "description": "ADR packing group (I, II, III)" },
+        "adrNotes": { "type": "string" },
+        "sealNumbers": { "type": "string" },
+        "cirStatus": { "type": "string", "enum": ["OK", "IRREGULARITY"] },
+        "cirNotes": { "type": "string" },
+        "reportSentAt": { "type": "integer" },
+        "reportSentBy": { "type": "string" },
         "createdAt": { "type": "integer" },
         "updatedAt": { "type": "integer" },
         "closedAt": { "type": "integer" },
-        "ramp": { "type": "string" },
         "arrivedAt": { "type": "integer" },
         "plannedAt": { "type": "integer" },
+        "slotStartTime": { "type": "integer" },
+        "slotEndTime": { "type": "integer" },
         "createdByUid": { "type": "string" },
         "updatedByUid": { "type": "string" },
         "serverCreatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
         "serverUpdatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
-      "required": ["reference", "kind", "supplier", "plannedUnits", "alley", "notes", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+      "required": [
+        "reference", "kind", "supplier", "plannedUnits", "alley", "notes",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
     },
     "GateUnit": {
       "title": "GateUnit",
-      "description": "Jednostka logistyczna identyfikowana kodem E-Bramy",
+      "description": "Pallet or handling unit in KapiKluska Global with dimensions, weight, location, origin, and seal.",
       "type": "object",
       "properties": {
         "deliveryId": { "type": "string" },
@@ -36,6 +57,12 @@
         "lengthCm": { "type": "number" },
         "widthCm": { "type": "number" },
         "heightCm": { "type": "number" },
+        "origin": { "type": "string", "enum": ["OBCE", "PIERWOTNE"] },
+        "packageCount": { "type": "integer" },
+        "grossWeightKg": { "type": "number" },
+        "location": { "type": "string" },
+        "sealNumber": { "type": "string" },
+        "createdBy": { "type": "string" },
         "state": { "type": "string", "enum": ["IN_STAGING", "ASSIGNED_TO_LOAD", "LOADED", "BLOCKED"] },
         "dispatchId": { "type": "string" },
         "blockedReason": { "type": "string" },
@@ -44,32 +71,41 @@
         "updatedAt": { "type": "integer" },
         "createdByUid": { "type": "string" },
         "updatedByUid": { "type": "string" },
-        "serverCreatedAt": { "type": "string", "format": "date-time" },
-        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+        "serverCreatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
-      "required": ["deliveryId", "externalCode", "unitType", "state", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+      "required": [
+        "deliveryId", "externalCode", "unitType", "state",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
     },
     "GateDispatch": {
       "title": "GateDispatch",
-      "description": "Operacja wydania i załadunku",
+      "description": "Outbound loading / dispatch session in KapiKluska Global.",
       "type": "object",
       "properties": {
         "reference": { "type": "string" },
         "vehicle": { "type": "string" },
         "driver": { "type": "string" },
+        "ramp": { "type": "string" },
+        "slotStartTime": { "type": "integer" },
+        "slotEndTime": { "type": "integer" },
+        "completedAt": { "type": "integer" },
         "createdAt": { "type": "integer" },
         "updatedAt": { "type": "integer" },
-        "completedAt": { "type": "integer" },
         "createdByUid": { "type": "string" },
         "updatedByUid": { "type": "string" },
         "serverCreatedAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["reference", "vehicle", "driver", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+      "required": [
+        "reference", "vehicle", "driver",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
     },
     "GateDispatchUnit": {
       "title": "GateDispatchUnit",
-      "description": "Przypisanie jednostki do wydania i czas załadunku",
+      "description": "Assignment of a handling unit to an outbound dispatch.",
       "type": "object",
       "properties": {
         "dispatchId": { "type": "string" },
@@ -84,12 +120,13 @@
     },
     "GatePhoto": {
       "title": "GatePhoto",
-      "description": "Metadane zdjęcia dokumentacji dostawy zsynchronizowanego z Firebase Storage",
+      "description": "Categorized photo documentation (ON_TRUCK, IN_WAREHOUSE, MARKING_LABEL, OTHER) in KapiKluska Global.",
       "type": "object",
       "properties": {
         "deliveryId": { "type": "string" },
         "relativePath": { "type": "string" },
         "displayName": { "type": "string" },
+        "category": { "type": "string", "enum": ["ON_TRUCK", "IN_WAREHOUSE", "MARKING_LABEL", "OTHER"] },
         "storagePath": { "type": "string" },
         "remoteUrl": { "type": "string" },
         "syncStatus": { "type": "string", "enum": ["PENDING", "SYNCING", "SYNCED", "ERROR"] },
@@ -100,11 +137,14 @@
         "serverCreatedAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["deliveryId", "relativePath", "displayName", "syncStatus", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+      "required": [
+        "deliveryId", "relativePath", "displayName", "syncStatus",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
     },
     "GateAuditEvent": {
       "title": "GateAuditEvent",
-      "description": "Niezmienny wpis audytowy operacji GATE",
+      "description": "Immutable operational audit log entry.",
       "type": "object",
       "properties": {
         "deliveryId": { "type": "string" },
@@ -119,7 +159,7 @@
     },
     "GateDispatchReopenEvent": {
       "title": "GateDispatchReopenEvent",
-      "description": "Historia ponownego otwarcia zamkniętego wydania przez kierownika",
+      "description": "Immutable dispatch reopen record.",
       "type": "object",
       "properties": {
         "dispatchId": { "type": "string" },
@@ -131,36 +171,69 @@
         "serverCreatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["dispatchId", "reason", "reopenedBy", "previousCompletedAt", "reopenedAt", "createdByUid", "serverCreatedAt"]
+    },
+    "GateDriver": {
+      "title": "GateDriver",
+      "description": "Driver gate check-in / ramp / check-out record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "company": { "type": "string" },
+        "licensePlate": { "type": "string" },
+        "phone": { "type": "string" },
+        "badgeNumber": { "type": "string" },
+        "deliveryId": { "type": "string" },
+        "dispatchId": { "type": "string" },
+        "checkInTime": { "type": "integer" },
+        "checkOutTime": { "type": "integer" },
+        "status": { "type": "string", "enum": ["CHECKED_IN", "AT_RAMP", "CHECKED_OUT", "BLOCKED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "company", "licensePlate", "phone", "badgeNumber",
+        "checkInTime", "status", "notes", "createdAt", "updatedAt",
+        "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
     }
   },
   "firestore": {
     "/gate_deliveries/{deliveryId}": {
-      "schema": { "$ref": "#/entities/GateDelivery" },
-      "description": "Awizacje i dostawy modułu GATE"
+      "schema": "GateDelivery",
+      "description": "KapiKluska Global CFS deliveries and import devanning dossiers"
     },
     "/gate_units/{unitId}": {
-      "schema": { "$ref": "#/entities/GateUnit" },
-      "description": "Jednostki logistyczne E-Bramy w GATE"
+      "schema": "GateUnit",
+      "description": "KapiKluska Global pallets and packages"
     },
     "/gate_dispatches/{dispatchId}": {
-      "schema": { "$ref": "#/entities/GateDispatch" },
-      "description": "Wydania transportowe GATE"
+      "schema": "GateDispatch",
+      "description": "KapiKluska Global outbound dispatches"
     },
     "/gate_dispatch_units/{assignmentId}": {
-      "schema": { "$ref": "#/entities/GateDispatchUnit" },
-      "description": "Powiązania jednostek z wydaniami GATE"
+      "schema": "GateDispatchUnit",
+      "description": "KapiKluska Global dispatch-unit assignments"
     },
     "/gate_photos/{photoId}": {
-      "schema": { "$ref": "#/entities/GatePhoto" },
-      "description": "Metadane dokumentacji zdjęciowej GATE"
+      "schema": "GatePhoto",
+      "description": "KapiKluska Global categorized photo metadata"
     },
     "/gate_audit/{eventId}": {
-      "schema": { "$ref": "#/entities/GateAuditEvent" },
-      "description": "Niezmienny rejestr zdarzeń audytowych GATE"
+      "schema": "GateAuditEvent",
+      "description": "KapiKluska Global immutable audit trail"
     },
     "/gate_dispatch_reopen_history/{reopenId}": {
-      "schema": { "$ref": "#/entities/GateDispatchReopenEvent" },
-      "description": "Niezmienna historia ponownych otwarć wydań"
+      "schema": "GateDispatchReopenEvent",
+      "description": "KapiKluska Global dispatch reopen history"
+    },
+    "/gate_drivers/{driverId}": {
+      "schema": "GateDriver",
+      "description": "KapiKluska Global driver gate visits"
     }
   }
 }

@@ -11,14 +11,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
@@ -71,17 +75,22 @@ fun GateScreen(
     zebraIp: String = "",
     onOpenPrinterConfig: () -> Unit = {},
     onPrintUnitLabel: (code: String, unitType: String, sector: String, weightKg: Double?, note: String) -> Unit = { _, _, _, _, _ -> },
-    onPrintDispatchManifest: (dispatch: GateDispatch, units: List<GateDispatchUnitItem>) -> Unit = { _, _ -> }
+    onPrintDispatchManifest: (dispatch: GateDispatch, units: List<GateDispatchUnitItem>) -> Unit = { _, _ -> },
+    onCloudAccountConnected: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember(context) { GateStore(context) }
     val syncRepo = remember(context) { GateCloudSyncRepository(context) }
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableStateOf(GateTab.DELIVERIES) }
+    var selectedTab by remember { mutableStateOf(GateTab.DASHBOARD) }
+    var deliveryModeFilter by remember { mutableStateOf(GateDeliveryModeFilter.ALL) }
+    var registryViewMode by remember { mutableStateOf(GateRegistryViewMode.STOCK_TABLE) }
+
     var deliveries by remember { mutableStateOf(emptyList<GateDelivery>()) }
     var selectedDelivery by remember { mutableStateOf<GateDelivery?>(null) }
     var units by remember { mutableStateOf(emptyList<GateUnit>()) }
+    var allUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
     var photos by remember { mutableStateOf(emptyList<GatePhoto>()) }
     var photosByDelivery by remember { mutableStateOf<Map<String, List<GatePhoto>>>(emptyMap()) }
     var dispatches by remember { mutableStateOf(emptyList<GateDispatch>()) }
@@ -109,14 +118,14 @@ fun GateScreen(
 
     var message by remember {
         mutableStateOf(
-            if (syncRepo.isSignedInNonAnonymous()) "GATE ONLINE — łączenie synchronizacji w czasie rzeczywistym..."
-            else "GATE gotowy — połącz konto Google, aby włączyć tryb LIVE w czasie rzeczywistym."
+            if (syncRepo.isSignedInNonAnonymous()) "KapiKluska Global ONLINE — łączenie synchronizacji w czasie rzeczywistym..."
+            else "KapiKluska Global gotowy — połącz konto Google, aby włączyć chmurę LIVE."
         )
     }
     var isErrorMessage by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    // Camera scanner, photo preview, quarantine block & trace dialogs
+    // Camera scanner, categorized photo capture, quarantine block & trace dialogs
     var scannerTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
     var scannedReceiveCode by remember { mutableStateOf("") }
     var scannedDispatchCreateCode by remember { mutableStateOf("") }
@@ -124,6 +133,17 @@ fun GateScreen(
     var previewPhoto by remember { mutableStateOf<GatePhoto?>(null) }
     var inspectedTrace by remember { mutableStateOf<GateUnitTrace?>(null) }
     var blockDialogUnit by remember { mutableStateOf<GateUnit?>(null) }
+
+    var pendingPhotoCategory by remember { mutableStateOf(GatePhotoCategory.OTHER) }
+    var photoSourceDialogCategory by remember { mutableStateOf<GatePhotoCategory?>(null) }
+
+    // KapiKluska Global CFS Operational Dialogs
+    var editDossierDelivery by remember { mutableStateOf<GateDelivery?>(null) }
+    var adminReportDelivery by remember { mutableStateOf<GateDelivery?>(null) }
+    var cirDialogDelivery by remember { mutableStateOf<GateDelivery?>(null) }
+    var adrDialogDelivery by remember { mutableStateOf<GateDelivery?>(null) }
+    var relocateDialogDelivery by remember { mutableStateOf<GateDelivery?>(null) }
+    var sealDialogUnit by remember { mutableStateOf<GateUnit?>(null) }
 
     var pendingCameraAction by remember { mutableStateOf(GateCameraAction.NONE) }
     var pendingCameraTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
@@ -160,6 +180,7 @@ fun GateScreen(
             drivers = withContext(Dispatchers.IO) { store.listDrivers() }
             activeDispatchId = effectiveActiveDispatchId
             units = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(currentDelivery.id) }
+            allUnits = withContext(Dispatchers.IO) { store.listAllUnits(1500) }
             photos = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(currentDelivery.id) }
             photosByDelivery = withContext(Dispatchers.IO) { store.listPhotosByDeliveryMap() }
             availableStagingUnits = withContext(Dispatchers.IO) { store.listAvailableStagingUnits() }
@@ -173,11 +194,20 @@ fun GateScreen(
         }
     }
 
+    fun selectAndFocusDelivery(delivery: GateDelivery) {
+        selectedDelivery = delivery
+        selectedTab = GateTab.DELIVERIES
+        scope.launch {
+            units = withContext(Dispatchers.IO) { store.listUnits(delivery.id) }
+            photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
+        }
+    }
+
     fun syncCloudNow(silentIfNotSignedIn: Boolean = false) {
         if (isSyncingCloud) return
         if (!syncRepo.isSignedInNonAnonymous()) {
             if (!silentIfNotSignedIn) {
-                postStatus("Połącz konto Google, aby włączyć synchronizację chmurową GATE.", isError = true)
+                postStatus("Połącz konto Google, aby włączyć synchronizację chmurową KapiKluska Global.", isError = true)
             }
             return
         }
@@ -214,6 +244,7 @@ fun GateScreen(
                 context = context,
                 onSuccess = { _, email ->
                     isConnectingCloud = false
+                    if (!email.isNullOrBlank()) onCloudAccountConnected(email)
                     postStatus("Połączono konto Google LIVE: ${email ?: "aktywne"}")
                 },
                 onError = { err ->
@@ -230,6 +261,7 @@ fun GateScreen(
             attemptSilentGoogleSignIn(
                 context = context,
                 onSuccess = { _, email ->
+                    if (!email.isNullOrBlank()) onCloudAccountConnected(email)
                     postStatus("Automatycznie połączono z chmurą LIVE: ${email ?: "konto Google"}")
                 },
                 onUnauthenticated = { /* User can connect via 1-tap LIVE banner */ }
@@ -243,6 +275,7 @@ fun GateScreen(
             lastRealtimeEventAt = null
             return@LaunchedEffect
         }
+        onCloudAccountConnected(signedInCloudAccount)
 
         // 1. Flush any offline outbox changes and perform initial FK-ordered pull
         isSyncingCloud = true
@@ -271,7 +304,7 @@ fun GateScreen(
                 lastCloudSyncError = null
                 if (!announcedLive) {
                     announcedLive = true
-                    postStatus("GATE ONLINE • Synchronizacja LIVE w czasie rzeczywistym aktywna.")
+                    postStatus("KapiKluska Global ONLINE • Synchronizacja LIVE w czasie rzeczywistym aktywna.")
                 }
             } else if (!update.errorMessage.isNullOrBlank()) {
                 lastCloudSyncError = update.errorMessage
@@ -294,18 +327,19 @@ fun GateScreen(
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         val deliveryId = selectedDelivery?.id
+        val chosenCat = pendingPhotoCategory
         if (uri != null && deliveryId != null) {
             scope.launch {
                 busy = true
                 val result = withContext(Dispatchers.IO) {
                     val relativePath = copyGatePhotoToPrivateStorage(context, uri)
                     if (relativePath == null) GateResult.Error("Nie udało się zapisać skompresowanego zdjęcia.")
-                    else store.addDeliveryPhoto(deliveryId, relativePath, "Zdjęcie z galerii", activeUser)
+                    else store.addDeliveryPhoto(deliveryId, relativePath, chosenCat.label, activeUser, chosenCat)
                 }
                 busy = false
                 when (result) {
                     is GateResult.Success -> {
-                        postStatus("Dodano skompresowane zdjęcie do dokumentacji.")
+                        postStatus("Dodano dokumentację (${chosenCat.label}).")
                         refresh()
                         syncCloudNow(silentIfNotSignedIn = true)
                     }
@@ -320,6 +354,7 @@ fun GateScreen(
 
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val deliveryId = selectedDelivery?.id
+        val chosenCat = pendingPhotoCategory
         val capturedUri = pendingCameraPhotoUri
         val tempFile = pendingCameraPhotoFile
         pendingCameraPhotoUri = null
@@ -331,12 +366,12 @@ fun GateScreen(
                     val relativePath = copyGatePhotoToPrivateStorage(context, capturedUri)
                     runCatching { tempFile?.delete() }
                     if (relativePath == null) GateResult.Error("Nie udało się zapisać zdjęcia z aparatu.")
-                    else store.addDeliveryPhoto(deliveryId, relativePath, "Zdjęcie z aparatu", activeUser)
+                    else store.addDeliveryPhoto(deliveryId, relativePath, chosenCat.label, activeUser, chosenCat)
                 }
                 busy = false
                 when (result) {
                     is GateResult.Success -> {
-                        postStatus("Zapisano skompresowane zdjęcie JPEG z aparatu.")
+                        postStatus("Zapisano zdjęcie (${chosenCat.label}).")
                         refresh()
                         syncCloudNow(silentIfNotSignedIn = true)
                     }
@@ -368,7 +403,7 @@ fun GateScreen(
         pendingCameraAction = GateCameraAction.NONE
         pendingCameraTarget = null
         if (!granted) {
-            postStatus("Brak uprawnienia do aparatu — użyj wpisu ręcznego lub zezwól w ustawieniach.", isError = true)
+            postStatus("Brak uprawnienia do aparatu — użyj wpisu ręcznego lub galerii.", isError = true)
             return@rememberLauncherForActivityResult
         }
         when (action) {
@@ -389,7 +424,8 @@ fun GateScreen(
         }
     }
 
-    fun requestCameraPhotoCapture() {
+    fun requestCameraPhotoCapture(category: GatePhotoCategory = pendingPhotoCategory) {
+        pendingPhotoCategory = category
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             launchCameraPhotoInternal()
@@ -409,7 +445,7 @@ fun GateScreen(
     fun handleUnblockUnit(unit: GateUnit) {
         busy = true
         scope.launch {
-            val res = withContext(Dispatchers.IO) { store.unblockUnit(unit.id, "Odblokowano w GATE", activeUser) }
+            val res = withContext(Dispatchers.IO) { store.unblockUnit(unit.id, "Odblokowano w KapiKluska Global", activeUser) }
             busy = false
             when (res) {
                 is GateResult.Success -> {
@@ -427,11 +463,16 @@ fun GateScreen(
 
     fun triggerPrintUnit(unit: GateUnit, delivery: GateDelivery?) {
         val sector = buildString {
-            append(delivery?.alley?.ifBlank { "GATE" } ?: "GATE")
+            append(unit.location.ifBlank { delivery?.alley?.ifBlank { "GLOBAL" } ?: "GLOBAL" })
             delivery?.ramp?.takeIf { it.isNotBlank() }?.let { append(" R:$it") }
         }
-        val note = "Jednostka ${unit.unitType} • Dostawa ${delivery?.reference ?: unit.deliveryId.take(8)} • ${formatUnitDimensions(unit)}"
-        onPrintUnitLabel(unit.externalCode, unit.unitType, sector, delivery?.grossWeightKg, note)
+        val weightVal = unit.grossWeightKg ?: delivery?.grossWeightKg
+        val note = buildString {
+            append("Jednostka ${unit.unitType} • Przesyłka ${delivery?.reference ?: unit.deliveryId.take(8)}")
+            unit.formatDimensionsStar()?.let { append(" • $it") }
+            if (unit.sealNumber.isNotBlank()) append(" • Plomba:${unit.sealNumber}")
+        }
+        onPrintUnitLabel(unit.externalCode, unit.unitType, sector, weightVal, note)
     }
 
     fun triggerPrintDispatchManifest(dispatch: GateDispatch) {
@@ -470,9 +511,17 @@ fun GateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Black)
                     Text(
-                        text = "$activeUser • ${gateRoleLabel(isAdmin, canManage, canReceive, canDispatch)}",
+                        text = "KapiKluska Global",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$activeUser • ${gateRoleLabel(isAdmin, canManage, canReceive, canDispatch)} • CFS / E-BRAMA",
                         color = NeonZostaje,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -491,8 +540,9 @@ fun GateScreen(
                             if (signedInCloudAccount.isNullOrBlank()) triggerGoogleCloudConnect()
                             else syncCloudNow(silentIfNotSignedIn = false)
                         },
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, cloudAccent.copy(alpha = 0.65f)),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("gate_cloud_status_button")
@@ -511,7 +561,7 @@ fun GateScreen(
                                     signedInCloudAccount != null -> Icons.Filled.CloudDone
                                     else -> Icons.Filled.CloudOff
                                 },
-                                contentDescription = "Status synchronizacji GATE",
+                                contentDescription = "Status synchronizacji KapiKluska Global",
                                 tint = cloudAccent,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -531,6 +581,7 @@ fun GateScreen(
                     }
                     OutlinedButton(
                         onClick = onOpenPrinterConfig,
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, BorderDark),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier.height(48.dp)
@@ -541,6 +592,7 @@ fun GateScreen(
                     }
                     OutlinedButton(
                         onClick = onLogout,
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, NeonError.copy(alpha = 0.5f)),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -553,7 +605,7 @@ fun GateScreen(
             }
         }
 
-        // 1-Tap Online Cloud Connect Banner whenever GATE is running without Google Cloud session
+        // 1-Tap Online Cloud Connect Banner whenever KapiKluska Global is running without Google Cloud session
         if (signedInCloudAccount.isNullOrBlank()) {
             Row(
                 modifier = Modifier
@@ -579,7 +631,7 @@ fun GateScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Połącz konto Google, aby włączyć chmurę w czasie rzeczywistym.",
+                        text = "Połącz konto Google, aby włączyć chmurę KapiKluska Global w czasie rzeczywistym.",
                         color = TextSecondary,
                         fontSize = 10.5.sp,
                         maxLines = 2,
@@ -589,8 +641,9 @@ fun GateScreen(
                 Button(
                     enabled = !isConnectingCloud,
                     onClick = { triggerGoogleCloudConnect() },
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("gate_banner_connect_google")
@@ -610,8 +663,8 @@ fun GateScreen(
                 contentAlignment = Alignment.Center
             ) {
                 GateSectionCard(
-                    title = "BRAK UPRAWNIEŃ DO MODUŁU GATE",
-                    subtitle = "Konto $activeUser nie ma przypisanej roli bramowej.",
+                    title = "BRAK UPRAWNIEŃ DO KAPIKLUSKA GLOBAL",
+                    subtitle = "Konto $activeUser nie ma przypisanej roli operacyjnej.",
                     accent = NeonError
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -646,12 +699,12 @@ fun GateScreen(
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            GateStatChip("DOST.", stats.openDeliveries, NeonWc)
-            GateStatChip("W STREFIE", stats.stagingUnits, NeonZostaje)
+            GateStatChip("PRZES.", stats.openDeliveries, NeonWc)
+            GateStatChip("NA STANIE", stats.stagingUnits, NeonZostaje)
             GateStatChip("KIEROWCY", stats.activeDrivers, NeonPaton)
             GateStatChip("ALERTY", stats.agingAlertUnits + stats.delayedDeliveries, if (stats.agingAlertUnits + stats.delayedDeliveries > 0) NeonWc else TextMuted)
             GateStatChip("ZABLOK.", stats.blockedUnits, if (stats.blockedUnits > 0) NeonError else TextMuted)
-            GateStatChip("WYDANIA", stats.openDispatches, NeonB10)
+            GateStatChip("ZAŁAD.", stats.openDispatches, NeonB10)
         }
 
         // Status Feedback Banner
@@ -689,7 +742,7 @@ fun GateScreen(
             }
         }
 
-        // 4 Internal GATE Sub-Tabs
+        // 6 Internal KapiKluska Global Sub-Tabs (PULPIT, DOSTAWY, WYDANIA, STANY / SLOTY, KIEROWCY, LOG / ROLE)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -697,6 +750,7 @@ fun GateScreen(
                 .clip(RoundedCornerShape(12.dp))
                 .background(DarkBackgroundElevated)
                 .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                .horizontalScroll(rememberScrollState())
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -704,24 +758,25 @@ fun GateScreen(
                 val isSelected = selectedTab == tab
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .defaultMinSize(minWidth = 76.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (isSelected) SurfaceCardHighlight else Color.Transparent)
                         .border(
                             width = 1.dp,
-                            color = if (isSelected) BorderLight else Color.Transparent,
+                            color = if (isSelected) NeonZostaje.copy(alpha = 0.7f) else Color.Transparent,
                             shape = RoundedCornerShape(9.dp)
                         )
                         .clickable { selectedTab = tab }
+                        .padding(horizontal = 10.dp)
                         .testTag("gate_tab_${tab.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = tab.title,
-                        color = if (isSelected) TextPrimary else TextMuted,
+                        color = if (isSelected) NeonZostaje else TextMuted,
                         fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
@@ -730,6 +785,39 @@ fun GateScreen(
 
         Box(modifier = Modifier.weight(1f)) {
             when (selectedTab) {
+                GateTab.DASHBOARD -> GateDashboardTab(
+                    deliveries = deliveries,
+                    dispatches = dispatches,
+                    allUnits = allUnits,
+                    onOpenExportDeliveries = {
+                        deliveryModeFilter = GateDeliveryModeFilter.EXPORT_CFS
+                        selectedTab = GateTab.DELIVERIES
+                    },
+                    onOpenImportDevanning = {
+                        deliveryModeFilter = GateDeliveryModeFilter.IMPORT_DEVANNING
+                        selectedTab = GateTab.DELIVERIES
+                    },
+                    onOpenDispatches = {
+                        selectedTab = GateTab.DISPATCHES
+                    },
+                    onOpenStockTable = {
+                        registryViewMode = GateRegistryViewMode.STOCK_TABLE
+                        selectedTab = GateTab.REGISTRY
+                    },
+                    onOpenSchedule = {
+                        registryViewMode = GateRegistryViewMode.MOVEMENT_SCHEDULE
+                        selectedTab = GateTab.REGISTRY
+                    },
+                    onSelectDelivery = { delivery ->
+                        deliveryModeFilter = if (delivery.kind == GateDeliveryKind.EXPORT) {
+                            GateDeliveryModeFilter.EXPORT_CFS
+                        } else {
+                            GateDeliveryModeFilter.IMPORT_DEVANNING
+                        }
+                        selectAndFocusDelivery(delivery)
+                    }
+                )
+
                 GateTab.DELIVERIES -> GateDeliveriesTab(
                     deliveries = deliveries,
                     dispatches = dispatches,
@@ -737,6 +825,8 @@ fun GateScreen(
                     units = units,
                     photos = photos,
                     photosByDelivery = photosByDelivery,
+                    modeFilter = deliveryModeFilter,
+                    onModeFilterChange = { deliveryModeFilter = it },
                     canReceive = canReceive,
                     canModifyBlock = canModifyBlock,
                     busy = busy,
@@ -749,19 +839,40 @@ fun GateScreen(
                             photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
                         }
                     },
-                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, ramp, slotStart, slotEnd ->
+                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, ramp, slotStart, slotEnd,
+                                         principal, bookingRef, fileHbl, shipper, consignee, etd, originKind, adrUnCode, sealNumbers ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 store.createDelivery(
-                                    ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser, ramp, slotStart, slotEnd
+                                    reference = ref,
+                                    kind = kind,
+                                    supplier = supplier,
+                                    plannedUnits = plannedUnits,
+                                    grossWeightKg = weightKg,
+                                    alley = alley,
+                                    notes = notes,
+                                    plannedAt = plannedAt,
+                                    operatorName = activeUser,
+                                    ramp = ramp,
+                                    slotStartTime = slotStart,
+                                    slotEndTime = slotEnd,
+                                    principal = principal,
+                                    bookingRef = bookingRef,
+                                    fileHbl = fileHbl,
+                                    shipper = shipper,
+                                    consignee = consignee,
+                                    etd = etd,
+                                    originKind = originKind,
+                                    adrUnCode = adrUnCode,
+                                    sealNumbers = sealNumbers
                                 )
                             }
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
                                     selectedDelivery = result.value
-                                    postStatus("Zapisano awizację ${result.value.reference}.")
+                                    postStatus("Zapisano przesyłkę ${result.value.reference}.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -794,7 +905,7 @@ fun GateScreen(
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
-                                    postStatus("Potwierdzono przyjazd • Rampa: $ramp")
+                                    postStatus("Potwierdzono podstawienie • Rampa: $ramp")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -809,7 +920,7 @@ fun GateScreen(
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
-                                    postStatus("Zamknięto dostawę ${result.value.reference}.")
+                                    postStatus("Zakończono obsługę przesyłki ${result.value.reference}.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -817,16 +928,29 @@ fun GateScreen(
                             }
                         }
                     },
-                    onAddUnit = { deliveryId, code, type, len, wid, hei ->
+                    onAddUnit = { deliveryId, code, type, len, wid, hei, origin, pkgCount, grossKg, loc, seal ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                store.addUnit(deliveryId, code, type, len, wid, hei, activeUser)
+                                store.addUnit(
+                                    deliveryId = deliveryId,
+                                    scannedExternalCode = code,
+                                    unitType = type,
+                                    lengthCm = len,
+                                    widthCm = wid,
+                                    heightCm = hei,
+                                    operatorName = activeUser,
+                                    origin = origin,
+                                    packageCount = pkgCount,
+                                    grossWeightKg = grossKg,
+                                    location = loc,
+                                    sealNumber = seal
+                                )
                             }
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
-                                    postStatus("Dodano jednostkę ${result.value.externalCode}.")
+                                    postStatus("Zarejestrowano paletę ${result.value.externalCode} (${result.value.location.ifBlank { "—" }}).")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -841,7 +965,7 @@ fun GateScreen(
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
-                                    postStatus("Usunięto jednostkę z bufora dostawy.")
+                                    postStatus("Usunięto jednostkę z bufora przesyłki.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -852,10 +976,25 @@ fun GateScreen(
                     onBlockUnit = { unit -> blockDialogUnit = unit },
                     onUnblockUnit = { unit -> handleUnblockUnit(unit) },
                     onScanUnitCode = { requestCameraBarcodeScanner(GateScannerTarget.RECEIVE_UNIT) },
-                    onTakePhoto = { requestCameraPhotoCapture() },
-                    onPickPhoto = {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    onPhotoTileClick = { category ->
+                        val cur = selectedDelivery
+                        if (cur == null) return@GateDeliveriesTab
+                        if (cur.closedAt != null || !canReceive) {
+                            val existingPhoto = photos.firstOrNull { it.category == category }
+                            if (existingPhoto != null) previewPhoto = existingPhoto
+                            else postStatus("Przesyłka jest zamknięta lub brak uprawnień do dodawania zdjęć.", isError = true)
+                        } else if (cur.arrivedAt == null) {
+                            postStatus("Najpierw potwierdź podstawienie auta na rampę, aby dodać zdjęcie (${category.label}).", isError = true)
+                        } else {
+                            photoSourceDialogCategory = category
+                        }
                     },
+                    onOpenEditDossier = { editDossierDelivery = it },
+                    onOpenAdminReport = { adminReportDelivery = it },
+                    onOpenCirReport = { cirDialogDelivery = it },
+                    onOpenAdrDialog = { adrDialogDelivery = it },
+                    onOpenRelocateDialog = { relocateDialogDelivery = it },
+                    onOpenUnitSealDialog = { sealDialogUnit = it },
                     onPreviewPhoto = { previewPhoto = it },
                     onInspectUnit = { openUnitTrace(it) },
                     onPrintUnitLabel = { unit, delivery -> triggerPrintUnit(unit, delivery) }
@@ -955,7 +1094,11 @@ fun GateScreen(
                 )
 
                 GateTab.REGISTRY -> GateRegistryTab(
+                    viewMode = registryViewMode,
+                    onViewModeChange = { registryViewMode = it },
                     deliveries = deliveries,
+                    dispatches = dispatches,
+                    allUnits = allUnits,
                     units = registryUnits,
                     photosByDelivery = photosByDelivery,
                     searchQuery = registryQuery,
@@ -967,6 +1110,14 @@ fun GateScreen(
                     onUnitFilterChange = { registryFilter = it },
                     onScanForSearch = { requestCameraBarcodeScanner(GateScannerTarget.REGISTRY_SEARCH) },
                     onInspectUnit = { openUnitTrace(it) },
+                    onSelectDelivery = { selectAndFocusDelivery(it) },
+                    onSelectDispatch = { disp ->
+                        activeDispatchId = disp.id
+                        selectedTab = GateTab.DISPATCHES
+                        scope.launch {
+                            activeDispatchUnits = withContext(Dispatchers.IO) { store.listDispatchUnits(disp.id) }
+                        }
+                    },
                     onPreviewPhoto = { previewPhoto = it },
                     onBlockUnit = { unit -> blockDialogUnit = unit },
                     onUnblockUnit = { unit -> handleUnblockUnit(unit) },
@@ -982,7 +1133,7 @@ fun GateScreen(
                             exportResult.onSuccess { file ->
                                 val shareIntent = GateCsvExporter.buildShareIntent(context, file)
                                 runCatching {
-                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu GATE CSV"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu KapiKluska Global CSV"))
                                 }.onFailure {
                                     postStatus("Zapisano raport CSV w pamięci cache: ${file.name}")
                                 }
@@ -1002,7 +1153,7 @@ fun GateScreen(
                             exportResult.onSuccess { file ->
                                 val shareIntent = GatePdfExporter.buildShareIntent(context, file)
                                 runCatching {
-                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu GATE PDF"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu KapiKluska Global PDF"))
                                 }.onFailure {
                                     postStatus("Zapisano raport PDF w pamięci cache: ${file.name}")
                                 }
@@ -1102,7 +1253,7 @@ fun GateScreen(
                             performGoogleSignOut(context)
                             isRealtimeConnected = false
                             lastRealtimeEventAt = null
-                            postStatus("Rozłączono konto Google — GATE działa w trybie lokalnym.")
+                            postStatus("Rozłączono konto Google — KapiKluska Global działa w trybie lokalnym.")
                         }
                     },
                     onSyncCloudNow = { syncCloudNow(silentIfNotSignedIn = false) },
@@ -1113,12 +1264,266 @@ fun GateScreen(
         }
     }
 
+    // Categorized Photo Capture Chooser Dialog (Aparat vs Galeria)
+    val chosenPhotoCategory = photoSourceDialogCategory
+    if (chosenPhotoCategory != null) {
+        val existingInCategory = photos.firstOrNull { it.category == chosenPhotoCategory }
+        AlertDialog(
+            onDismissRequest = { photoSourceDialogCategory = null },
+            containerColor = SurfaceDark,
+            title = {
+                Text(chosenPhotoCategory.label.uppercase(), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Wybierz źródło zdjęcia dla przesyłki ${selectedDelivery?.reference.orEmpty()}:",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Button(
+                        onClick = {
+                            photoSourceDialogCategory = null
+                            requestCameraPhotoCapture(chosenPhotoCategory)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gate_take_photo_button")
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("ZRÓB ZDJĘCIE APARATEM", fontWeight = FontWeight.ExtraBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoSourceDialogCategory = null
+                            pendingPhotoCategory = chosenPhotoCategory
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gate_pick_photo_button")
+                    ) {
+                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("WYBIERZ Z GALERII", color = NeonB25, fontWeight = FontWeight.Bold)
+                    }
+                    if (existingInCategory != null) {
+                        TextButton(
+                            onClick = {
+                                photoSourceDialogCategory = null
+                                previewPhoto = existingInCategory
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text("PODGLĄD OSTATNIEGO ZDJĘCIA W TEJ KATEGORII", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { photoSourceDialogCategory = null }) { Text("ANULUJ", color = TextMuted) }
+            }
+        )
+    }
+
+    // KapiKluska Global Operational Dialogs
+    editDossierDelivery?.let { target ->
+        GateEditDossierDialog(
+            delivery = target,
+            onDismiss = { editDossierDelivery = null },
+            onSave = { principal, bookingRef, fileHbl, shipper, consignee, etd, originKind, sealNumbers, supplier, plannedUnits, grossWeightKg, notes ->
+                editDossierDelivery = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.updateDeliveryDossier(
+                            deliveryId = target.id,
+                            principal = principal,
+                            bookingRef = bookingRef,
+                            fileHbl = fileHbl,
+                            shipper = shipper,
+                            consignee = consignee,
+                            etd = etd,
+                            originKind = originKind,
+                            sealNumbers = sealNumbers,
+                            supplier = supplier,
+                            plannedUnits = plannedUnits,
+                            grossWeightKg = grossWeightKg,
+                            notes = notes,
+                            operatorName = activeUser
+                        )
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            selectedDelivery = res.value
+                            postStatus("Zaktualizowano kartotekę przesyłki ${res.value.reference}.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    adrDialogDelivery?.let { target ->
+        GateAdrDialog(
+            delivery = target,
+            onDismiss = { adrDialogDelivery = null },
+            onSaveAdr = { unCode, adrClass, packingGroup, adrNotes ->
+                adrDialogDelivery = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.updateDeliveryAdr(target.id, unCode, adrClass, packingGroup, adrNotes, activeUser)
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            selectedDelivery = res.value
+                            postStatus(if (res.value.hasAdr) "Zapisano dane ADR (${res.value.formatAdrBadge()})." else "Usunięto oznaczenie ADR.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    cirDialogDelivery?.let { target ->
+        GateCirReportDialog(
+            delivery = target,
+            onDismiss = { cirDialogDelivery = null },
+            onSaveCir = { cirStatus, cirNotes ->
+                cirDialogDelivery = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.updateDeliveryCir(target.id, cirStatus, cirNotes, activeUser)
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            selectedDelivery = res.value
+                            postStatus("Zapisano raport C.I.R. dla ${res.value.reference}.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    adminReportDelivery?.let { target ->
+        GateAdminReportDialog(
+            delivery = target,
+            units = units,
+            photos = photos,
+            onDismiss = { adminReportDelivery = null },
+            onConfirmSendReport = { reportNote ->
+                adminReportDelivery = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.sendDeliveryAdminReport(target.id, activeUser, reportNote)
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            selectedDelivery = res.value
+                            postStatus("Raport przekazany do administracji. 100.00 % (${res.value.reference})")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    relocateDialogDelivery?.let { target ->
+        val stagingCount = units.count { it.state == GateUnitState.IN_STAGING }
+        GateRelocateDeliveryDialog(
+            delivery = target,
+            stagingUnitsCount = stagingCount,
+            onDismiss = { relocateDialogDelivery = null },
+            onConfirmRelocate = { newLocation, applyToUnits ->
+                relocateDialogDelivery = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.relocateDeliveryAndUnits(target.id, newLocation, applyToUnits, activeUser)
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            selectedDelivery = res.value
+                            postStatus("Zmieniono lokację przesyłki ${res.value.reference} na ${res.value.alley}.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    sealDialogUnit?.let { targetUnit ->
+        GateUnitSealDialog(
+            unit = targetUnit,
+            defaultLocation = selectedDelivery?.alley.orEmpty(),
+            onDismiss = { sealDialogUnit = null },
+            onSave = { sealNumber, location, packageCount, grossWeightKg, origin ->
+                sealDialogUnit = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        store.updateUnitSealAndLocation(
+                            unitId = targetUnit.id,
+                            sealNumber = sealNumber,
+                            location = location,
+                            packageCount = packageCount,
+                            grossWeightKg = grossWeightKg,
+                            origin = origin,
+                            operatorName = activeUser
+                        )
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            postStatus("Zapisano plombę i parametry palety ${res.value.externalCode}.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
     val activeScannerTarget = scannerTarget
     if (activeScannerTarget != null) {
         GateScannerDialog(
             title = "SKANER KODU E-BRAMY",
             subtitle = when (activeScannerTarget) {
-                GateScannerTarget.RECEIVE_UNIT -> "Zeskanuj kod przyjmowanej jednostki"
+                GateScannerTarget.RECEIVE_UNIT -> "Zeskanuj kod przyjmowanej palety / opakowania"
                 GateScannerTarget.DISPATCH_CREATE -> "Dodaj kod do nowego wydania"
                 GateScannerTarget.DISPATCH_LOAD -> "Potwierdź fizyczny załadunek"
                 GateScannerTarget.REGISTRY_SEARCH -> "Wyszukaj jednostkę w rejestrze"
@@ -1195,12 +1600,7 @@ fun GateScreen(
             onOpenDelivery = {
                 inspectedTrace = null
                 if (deliveryForTrace != null) {
-                    selectedDelivery = deliveryForTrace
-                    selectedTab = GateTab.DELIVERIES
-                    scope.launch {
-                        units = withContext(Dispatchers.IO) { store.listUnits(deliveryForTrace.id) }
-                        photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(deliveryForTrace.id) }
-                    }
+                    selectAndFocusDelivery(deliveryForTrace)
                 }
             },
             onDismiss = { inspectedTrace = null }

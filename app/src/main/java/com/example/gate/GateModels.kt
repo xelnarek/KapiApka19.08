@@ -1,12 +1,14 @@
 package com.example.gate
 
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
 /**
- * GATE is an independent operational domain. IMPORT and EXPORT are company
- * delivery labels, not directions; both follow the same workflow.
+ * KapiKluska Global (CFS / Magazyn Czasowego Składowania / E-Brama) domain models.
+ * Isolated from KapiKluska courier AWB and T1/MRN collections.
  */
 enum class GateDeliveryKind { IMPORT, EXPORT }
 
@@ -20,24 +22,44 @@ enum class GateStagingAgeSeverity { NORMAL, WARNING, OVERDUE }
 
 enum class GateDriverStatus { CHECKED_IN, AT_RAMP, CHECKED_OUT, BLOCKED }
 
+enum class GatePhotoCategory(val label: String) {
+    ON_TRUCK("Zdjęcie na aucie"),
+    IN_WAREHOUSE("Zdjęcie na magazynie"),
+    MARKING_LABEL("Etykieta oznaczeń"),
+    OTHER("Inne zdjęcie")
+}
+
 enum class GateTab(val title: String) {
+    DASHBOARD("PULPIT"),
     DELIVERIES("DOSTAWY"),
     DISPATCHES("WYDANIA"),
-    REGISTRY("REJESTR"),
+    REGISTRY("STANY / SLOTY"),
     DRIVERS("KIEROWCY"),
     TEAM_AND_LOG("LOG / ROLE")
+}
+
+enum class GateDeliveryModeFilter(val label: String) {
+    ALL("Wszystkie"),
+    EXPORT_CFS("Eksport (CFS)"),
+    IMPORT_DEVANNING("Rozformowania Importowe")
+}
+
+enum class GateRegistryViewMode(val label: String) {
+    STOCK_TABLE("Stany magazynowe"),
+    MOVEMENT_SCHEDULE("Harmonogram ruchów"),
+    UNIT_CARDS("Kartoteka E-Bramy")
 }
 
 enum class GateDeliveryFilter(val label: String) {
     ALL("Wszystkie"),
     PENDING_ARRIVAL("Oczekujące"),
-    AT_RAMP("Na rampie"),
+    AT_RAMP("W trakcie"),
     CLOSED("Zamknięte")
 }
 
 enum class GateUnitFilter(val label: String) {
     ALL("Wszystkie"),
-    IN_STAGING("W strefie"),
+    IN_STAGING("Na stanie"),
     ASSIGNED_TO_LOAD("Do wydania"),
     LOADED("Załadowane"),
     BLOCKED("Zablokowane")
@@ -92,8 +114,44 @@ data class GateDelivery(
     val plannedAt: Long? = null,
     val slotStartTime: Long? = null,
     val slotEndTime: Long? = null,
-    val updatedAt: Long = createdAt
-)
+    val updatedAt: Long = createdAt,
+    val principal: String = "",
+    val bookingRef: String = "",
+    val fileHbl: String = "",
+    val shipper: String = "",
+    val consignee: String = "",
+    val etd: String = "",
+    val originKind: String = "PIERWOTNE",
+    val adrUnCode: String? = null,
+    val adrClass: String? = null,
+    val adrPackingGroup: String? = null,
+    val adrNotes: String = "",
+    val sealNumbers: String = "",
+    val cirStatus: String? = null,
+    val cirNotes: String = "",
+    val reportSentAt: Long? = null,
+    val reportSentBy: String? = null
+) {
+    val hasAdr: Boolean
+        get() = !adrUnCode.isNullOrBlank() || !adrClass.isNullOrBlank()
+
+    fun formatAdrBadge(): String {
+        if (!hasAdr) return "--"
+        val parts = mutableListOf<String>()
+        if (!adrUnCode.isNullOrBlank()) parts += "UN:${adrUnCode.trim()}"
+        if (!adrClass.isNullOrBlank()) parts += "C:${adrClass.trim()}"
+        if (!adrPackingGroup.isNullOrBlank()) parts += "P:${adrPackingGroup.trim()}"
+        return parts.joinToString(", ")
+    }
+
+    fun activeSealsList(units: List<GateUnit> = emptyList()): List<String> {
+        val fromDelivery = sealNumbers.split(',', ';', ' ')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val fromUnits = units.mapNotNull { it.sealNumber.trim().takeIf(String::isNotBlank) }
+        return (fromDelivery + fromUnits).distinct()
+    }
+}
 
 data class GateUnit(
     val id: String,
@@ -108,8 +166,20 @@ data class GateUnit(
     val createdAt: Long,
     val blockedReason: String? = null,
     val blockedAt: Long? = null,
-    val updatedAt: Long = createdAt
-)
+    val updatedAt: Long = createdAt,
+    val origin: String = "OBCE",
+    val packageCount: Int = 1,
+    val grossWeightKg: Double? = null,
+    val location: String = "",
+    val sealNumber: String = "",
+    val createdBy: String = ""
+) {
+    fun formatDimensionsStar(): String? {
+        if (lengthCm == null || widthCm == null || heightCm == null) return null
+        fun fmt(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
+        return "${fmt(lengthCm)}*${fmt(widthCm)}*${fmt(heightCm)} cm"
+    }
+}
 
 data class GateUnitTrace(
     val unit: GateUnit,
@@ -173,6 +243,45 @@ data class GateKpiMetrics(
     val peakSlotLabel: String = "Brak danych"
 )
 
+data class GateDuplicateBookingAlert(
+    val bookingRef: String,
+    val occurrences: Int,
+    val principalOrSupplier: String,
+    val deliveryIds: List<String>
+)
+
+data class GateUnreportedExportAlert(
+    val deliveryId: String,
+    val reference: String,
+    val bookingRef: String,
+    val principalOrSupplier: String,
+    val completedDateLabel: String,
+    val completedTimeLabel: String
+)
+
+data class GateGlobalDashboardSummary(
+    // Załadunki (Outbound Dispatches)
+    val loadingsPending: Int = 0,
+    val loadingsInProgress: Int = 0,
+    val loadingsPlanned: Int = 0,
+    val loadingsCompleted: Int = 0,
+    // Eksport (CFS Export Deliveries)
+    val exportToReceive: Int = 0,
+    val exportToReport: Int = 0,
+    val exportReceivedToday: Int = 0,
+    val exportInStock: Int = 0,
+    // Rozformowania (Import Devanning)
+    val devanningPercent: Int = 0,
+    val devanningCompletedCount: Int = 0,
+    val devanningTotalCount: Int = 0,
+    // Obsługa ADR
+    val adrDeliveries: List<GateDelivery> = emptyList(),
+    // Informacje i alerty (OUT / EX)
+    val remainingAdvisedDispatches: Int = 0,
+    val duplicateBookingAlerts: List<GateDuplicateBookingAlert> = emptyList(),
+    val unreportedExportAlerts: List<GateUnreportedExportAlert> = emptyList()
+)
+
 data class GateUnitPreset(
     val label: String,
     val unitType: String,
@@ -205,7 +314,19 @@ data class GateSlotOccupancy(
 
 val GATE_STANDARD_RAMPS = listOf("R-01", "R-02", "R-03", "R-04", "R-05", "R-06")
 
-val GATE_STANDARD_ALLEYS = listOf("AL-01", "AL-02", "AL-03", "EXP-KONTENER", "BUF-RAMPA")
+val GATE_SCHEDULE_COLUMNS = listOf(
+    "KURIER",
+    "Outbound Slot 1",
+    "Outbound Slot 2",
+    "R-01",
+    "R-02",
+    "R-03",
+    "R-04",
+    "R-05",
+    "R-06"
+)
+
+val GATE_STANDARD_ALLEYS = listOf("ML-10", "ML-11", "ML-12", "AL-01", "AL-02", "AL-03", "EXP-KONTENER", "BUF-RAMPA")
 
 val GATE_SLOT_WINDOWS = listOf(
     GateSlotWindow(6, 8),
@@ -221,8 +342,8 @@ val GATE_UNIT_PRESETS = listOf(
     GateUnitPreset("EUR 120×80×140", "PALETA", 120.0, 80.0, 140.0),
     GateUnitPreset("ISO 120×100×160", "PALETA", 120.0, 100.0, 160.0),
     GateUnitPreset("Półpaleta 80×60×120", "PALETA", 80.0, 60.0, 120.0),
-    GateUnitPreset("Karton 60×40×40", "KARTON", 60.0, 40.0, 40.0),
-    GateUnitPreset("Karton M 40×30×30", "KARTON", 40.0, 30.0, 30.0)
+    GateUnitPreset("Karton 40×50×40", "Brak", 40.0, 50.0, 40.0),
+    GateUnitPreset("Karton 33×24×50", "Brak", 33.0, 24.0, 50.0)
 )
 
 sealed class GateResult<out T> {
@@ -239,7 +360,8 @@ data class GatePhoto(
     val storagePath: String? = null,
     val remoteUrl: String? = null,
     val syncStatus: GateSyncStatus = GateSyncStatus.PENDING,
-    val updatedAt: Long = createdAt
+    val updatedAt: Long = createdAt,
+    val category: GatePhotoCategory = GatePhotoCategory.OTHER
 )
 
 data class GateAuditEvent(
@@ -306,6 +428,125 @@ private const val SLA_GRACE_MINUTES = 5L
 private const val MILLIS_PER_MINUTE = 60_000L
 private const val MILLIS_PER_DAY = 86_400_000L
 
+fun formatHandlingDuration(arrivedAt: Long?, closedAt: Long?, nowMillis: Long = System.currentTimeMillis()): String {
+    val start = arrivedAt ?: return "—"
+    val end = closedAt ?: nowMillis
+    val totalSec = ((end - start).coerceAtLeast(0L)) / 1000L
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+    }
+}
+
+fun isSameLocalDay(t1: Long, t2: Long): Boolean {
+    val c1 = Calendar.getInstance().apply { timeInMillis = t1 }
+    val c2 = Calendar.getInstance().apply { timeInMillis = t2 }
+    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+        c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+}
+
+fun computeGlobalDashboardSummary(
+    deliveries: List<GateDelivery>,
+    allUnits: List<GateUnit>,
+    dispatches: List<GateDispatch>,
+    nowMillis: Long = System.currentTimeMillis()
+): GateGlobalDashboardSummary {
+    val loadingsCompleted = dispatches.count { it.completedAt != null }
+    val openDispatches = dispatches.filter { it.completedAt == null }
+    val loadingsInProgress = openDispatches.count { it.loadedCount > 0 }
+    val loadingsPlanned = openDispatches.count { it.loadedCount == 0 && (it.slotStartTime != null || !it.ramp.isNullOrBlank()) }
+    val loadingsPending = openDispatches.count { it.loadedCount == 0 && it.slotStartTime == null && it.ramp.isNullOrBlank() }
+
+    val exportDeliveries = deliveries.filter { it.kind == GateDeliveryKind.EXPORT }
+    val exportToReceive = exportDeliveries.count { it.closedAt == null && it.arrivedAt == null }
+    val exportReceivedToday = exportDeliveries.count { d ->
+        val ts = d.arrivedAt ?: d.closedAt ?: d.createdAt
+        (d.arrivedAt != null || d.closedAt != null || d.actualUnits > 0) && isSameLocalDay(ts, nowMillis)
+    }
+
+    val deliveryKindById = deliveries.associate { it.id to it.kind }
+    val exportInStock = allUnits.count { u ->
+        u.state == GateUnitState.IN_STAGING && deliveryKindById[u.deliveryId] == GateDeliveryKind.EXPORT
+    }
+
+    // Export completed (either closedAt != null OR actualUnits >= plannedUnits && plannedUnits > 0) without admin report
+    val unreportedExports = exportDeliveries.filter { d ->
+        val isFormingDone = d.closedAt != null || (d.plannedUnits > 0 && d.actualUnits >= d.plannedUnits)
+        isFormingDone && d.reportSentAt == null
+    }
+    val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+    val unreportedAlerts = unreportedExports.map { d ->
+        val doneTs = d.closedAt ?: d.updatedAt
+        val party = d.principal.ifBlank { d.supplier.ifBlank { "Zleceniodawca" } }
+        val bRef = d.bookingRef.ifBlank { d.reference }
+        GateUnreportedExportAlert(
+            deliveryId = d.id,
+            reference = d.reference,
+            bookingRef = bRef,
+            principalOrSupplier = party,
+            completedDateLabel = dateFmt.format(Date(doneTs)),
+            completedTimeLabel = timeFmt.format(Date(doneTs))
+        )
+    }
+
+    // Duplicate Export Bookings (>= 2 EXPORT deliveries sharing a non-blank normalized bookingRef)
+    val duplicateBookingAlerts = exportDeliveries
+        .filter { it.bookingRef.trim().isNotBlank() }
+        .groupBy { it.bookingRef.trim().uppercase(Locale.ROOT) }
+        .filter { (_, group) -> group.size >= 2 }
+        .map { (_, group) ->
+            val first = group.first()
+            val party = first.principal.ifBlank { first.supplier.ifBlank { "Magazyn" } }
+            GateDuplicateBookingAlert(
+                bookingRef = first.bookingRef.trim(),
+                occurrences = group.size,
+                principalOrSupplier = party,
+                deliveryIds = group.map { it.id }
+            )
+        }
+        .sortedByDescending { it.occurrences }
+
+    // Import Devanning (Rozformowania)
+    val importDeliveries = deliveries.filter { it.kind == GateDeliveryKind.IMPORT }
+    val devanningTotal = importDeliveries.size
+    val devanningDone = importDeliveries.count { it.closedAt != null || it.reportSentAt != null }
+    val devanningPercent = if (devanningTotal == 0) {
+        0
+    } else {
+        val plannedSum = importDeliveries.sumOf { it.plannedUnits.coerceAtLeast(1) }
+        val actualSum = importDeliveries.sumOf { d ->
+            if (d.closedAt != null) d.plannedUnits.coerceAtLeast(d.actualUnits.coerceAtLeast(1))
+            else d.actualUnits.coerceAtMost(d.plannedUnits.coerceAtLeast(1))
+        }
+        ((actualSum * 100) / plannedSum.coerceAtLeast(1)).coerceIn(0, 100)
+    }
+
+    val adrDeliveries = deliveries.filter { it.hasAdr }
+
+    return GateGlobalDashboardSummary(
+        loadingsPending = loadingsPending,
+        loadingsInProgress = loadingsInProgress,
+        loadingsPlanned = loadingsPlanned,
+        loadingsCompleted = loadingsCompleted,
+        exportToReceive = exportToReceive,
+        exportToReport = unreportedExports.size,
+        exportReceivedToday = exportReceivedToday,
+        exportInStock = exportInStock,
+        devanningPercent = devanningPercent,
+        devanningCompletedCount = devanningDone,
+        devanningTotalCount = devanningTotal,
+        adrDeliveries = adrDeliveries,
+        remainingAdvisedDispatches = openDispatches.size,
+        duplicateBookingAlerts = duplicateBookingAlerts,
+        unreportedExportAlerts = unreportedAlerts
+    )
+}
+
 fun slotBoundsForDay(dayOffset: Int, window: GateSlotWindow, nowMillis: Long = System.currentTimeMillis()): Pair<Long, Long> {
     val cal = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
         timeInMillis = nowMillis
@@ -317,6 +558,21 @@ fun slotBoundsForDay(dayOffset: Int, window: GateSlotWindow, nowMillis: Long = S
     }
     val start = cal.timeInMillis
     cal.set(Calendar.HOUR_OF_DAY, window.endHour)
+    val end = cal.timeInMillis
+    return start to end
+}
+
+fun hourSlotBoundsForDay(dayOffset: Int, hour: Int, nowMillis: Long = System.currentTimeMillis()): Pair<Long, Long> {
+    val cal = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+        timeInMillis = nowMillis
+        add(Calendar.DAY_OF_YEAR, dayOffset)
+        set(Calendar.HOUR_OF_DAY, hour)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val start = cal.timeInMillis
+    cal.set(Calendar.HOUR_OF_DAY, hour + 1)
     val end = cal.timeInMillis
     return start to end
 }
@@ -364,7 +620,6 @@ fun computeForecastSlots(
         }
         val windowTotalBookings = matchingDeliveries.size + matchingDispatches.size
         val totalWindowUnits = matchingDeliveries.sumOf { it.plannedUnits } + matchingDispatches.sumOf { it.unitCount }
-        // Dynamic peak-hour heuristic per E-Brama: >= 3 ramps busy OR >= 40 planned units in window
         val isPeak = windowTotalBookings >= 3 || totalWindowUnits >= 40
 
         for (ramp in GATE_STANDARD_RAMPS) {
