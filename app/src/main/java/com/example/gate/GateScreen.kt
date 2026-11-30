@@ -71,6 +71,7 @@ fun GateScreen(
     var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
     var reopenReason by remember { mutableStateOf("") }
     var reopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
+    var allReopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
     var roleAssignmentsLocal by remember { mutableStateOf(roleAssignments) }
     var roleUser by remember(users) { mutableStateOf(users.firstOrNull().orEmpty()) }
     var roleReceive by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("RECEIVING" in roleAssignmentsLocal[roleUser].orEmpty()) }
@@ -106,6 +107,7 @@ fun GateScreen(
             photos = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(current.id) }
             auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
             dispatches = withContext(Dispatchers.IO) { store.listDispatches() }
+            allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
             selected = current?.let { old -> deliveries.firstOrNull { it.id == old.id } }
         }
     }
@@ -333,6 +335,18 @@ fun GateScreen(
                             reopenHistory.forEach { event ->
                                 Text(
                                     event.reopenedBy + " • " + event.reason + " • " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.reopenedAt)),
+                                    color = GATE_MUTED,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        if (allReopenHistory.isNotEmpty()) {
+                            Divider(color = Color(0xFF405064))
+                            Text("HISTORIA PONOWNYCH OTWARĆ", color = GATE_ACCENT, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                            allReopenHistory.forEach { event ->
+                                Text(
+                                    "Wydanie " + event.dispatchId.take(8) + " • " + event.reopenedBy + " • " + event.reason + " • " +
+                                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.reopenedAt)),
                                     color = GATE_MUTED,
                                     style = MaterialTheme.typography.bodySmall
                                 )
