@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Print
@@ -52,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.PrinterStatusKind
+import com.example.gate.GateScreen
 import com.example.ui.components.AuditLogDialog
 import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.SectorRingGauge
@@ -68,6 +70,7 @@ sealed class Screen(val route: String, val title: String, val icon: androidx.com
     data object Database : Screen("db", "BAZA", Icons.AutoMirrored.Filled.List)
     data object Summary : Screen("summary", "RAPORT", Icons.Filled.Summarize)
     data object WebAdmin : Screen("web", "WEB", Icons.Filled.Language)
+    data object Gate : Screen("gate", "GATE", Icons.Filled.LocalShipping)
 }
 
 @Composable
@@ -230,6 +233,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
         Screen.Scan,
         Screen.Import,
         Screen.Atypical,
+        Screen.Gate,
         Screen.Database,
         Screen.Summary,
         Screen.WebAdmin
@@ -677,6 +681,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     composable(Screen.Scan.route) { ScanTab(viewModel) }
                     composable(Screen.Import.route) { ImportTab(viewModel) }
                     composable(Screen.Atypical.route) { AtypicalTab(viewModel) }
+                    composable(Screen.Gate.route) { GateScreen() }
                     composable(Screen.Database.route) { DatabaseTab(viewModel) }
                     composable(Screen.Summary.route) { SummaryTab(viewModel) }
                     composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }

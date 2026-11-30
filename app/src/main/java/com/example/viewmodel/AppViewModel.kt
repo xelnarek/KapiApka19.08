@@ -531,6 +531,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return isAdminState.value
     }
 
+    private fun gateRoleAssignments(): JSONObject {
+        return runCatching { JSONObject(prefs.getString("gate_user_roles", "{}") ?: "{}") }
+            .getOrElse { JSONObject() }
+    }
+
+    fun gateRolesFor(username: String = activeUser.value): Set<String> {
+        if (username.equals("Admin Piotr", ignoreCase = true) || username.equals("Piotr (ADMIN)", ignoreCase = true)) {
+            return setOf("RECEIVING", "DISPATCH", "MANAGER")
+        }
+        val roles = gateRoleAssignments().optJSONArray(username) ?: return emptySet()
+        return buildSet {
+            for (index in 0 until roles.length()) {
+                roles.optString(index).takeIf { it in setOf("RECEIVING", "DISPATCH", "MANAGER") }?.let(::add)
+            }
+        }
+    }
+
+    fun hasGateAccess(username: String = activeUser.value): Boolean = gateRolesFor(username).isNotEmpty()
+    fun canReceiveGate(username: String = activeUser.value): Boolean {
+        val roles = gateRolesFor(username)
+        return "RECEIVING" in roles || "MANAGER" in roles
+    }
+    fun canDispatchGate(username: String = activeUser.value): Boolean {
+        val roles = gateRolesFor(username)
+        return "DISPATCH" in roles || "MANAGER" in roles
+    }
+    fun canManageGate(username: String = activeUser.value): Boolean = "MANAGER" in gateRolesFor(username)
+
+    fun assignGateRoles(username: String, roles: Set<String>): Boolean {
+        if (!isAdmin()) return false
+        val cleanName = username.trim()
+        if (cleanName.isBlank()) return false
+        val validRoles = roles.intersect(setOf("RECEIVING", "DISPATCH", "MANAGER"))
+        val assignments = gateRoleAssignments()
+        if (validRoles.isEmpty()) assignments.remove(cleanName)
+        else assignments.put(cleanName, JSONArray(validRoles.sorted()))
+        prefs.edit().putString("gate_user_roles", assignments.toString()).apply()
+        addAuditLog("GATE_ROLE_CHANGE", "Zmieniono uprawnienia GATE użytkownika: $cleanName", validRoles.sorted().joinToString(","))
+        return true
+    }
+
     fun addAuditLog(type: String, message: String, details: String = "") {
         val entry = WarehouseLogEntry(
             timestamp = currentTimeString(),
