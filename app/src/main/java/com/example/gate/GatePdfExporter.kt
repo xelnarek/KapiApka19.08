@@ -34,6 +34,7 @@ object GatePdfExporter {
         val stagingUnits = store.listAvailableStagingUnits()
         val blockedUnits = allUnits.filter { it.state == GateUnitState.BLOCKED }
         val dispatches = store.listDispatches()
+        val drivers = store.listDrivers()
         val stats = store.getStats()
         val audit = store.listAudit(50)
         val deliveryMap = deliveries.associateBy { it.id }
@@ -42,8 +43,8 @@ object GatePdfExporter {
         val collectedLines = mutableListOf<String>()
         collectedLines += "KAPIKLUSKA - RAPORT OPERACYJNY GATE"
         collectedLines += "Wygenerowano: ${dateFmt.format(Date(now))} | Operator: $opLabel"
-        collectedLines += "Dostawy otwarte: ${stats.openDeliveries} | Zamkniete: ${stats.closedDeliveries} | W strefie: ${stats.stagingUnits} | Zdjecia: ${stats.totalPhotos}"
-        collectedLines += "Otwarte wydania: ${stats.openDispatches} | Zablokowane: ${stats.blockedUnits} | Alerty strefy: ${stats.agingAlertUnits} | Opoznione SLA: ${stats.delayedDeliveries}"
+        collectedLines += "Dostawy: ${stats.openDeliveries}/${stats.closedDeliveries} | W strefie: ${stats.stagingUnits} | Kierowcy na terenie: ${stats.activeDrivers} | Zdjecia: ${stats.totalPhotos}"
+        collectedLines += "Wydania: ${stats.openDispatches} | Zablokowane: ${stats.blockedUnits} | Alerty strefy: ${stats.agingAlertUnits} | Opoznione SLA: ${stats.delayedDeliveries}"
 
         val agingUnits = stagingUnits.map { it to computeStagingAge(it, now) }
             .filter { it.second.severity != GateStagingAgeSeverity.NORMAL }
@@ -140,7 +141,7 @@ object GatePdfExporter {
                 ensureSpace(48f)
                 canvas.drawRoundRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 40f, 6f, 6f, boxPaint)
                 canvas.drawText(
-                    "Dostawy otwarte: ${stats.openDeliveries}  |  Zamknięte: ${stats.closedDeliveries}  |  W strefie: ${stats.stagingUnits}  |  Zdjęcia: ${stats.totalPhotos}",
+                    "Dostawy: ${stats.openDeliveries} otw. / ${stats.closedDeliveries} zamkn.  |  W strefie: ${stats.stagingUnits}  |  Kierowcy na terenie: ${stats.activeDrivers}  |  Zdjęcia: ${stats.totalPhotos}",
                     MARGIN_X + 10f,
                     y + 15f,
                     bodyPaint
@@ -165,8 +166,9 @@ object GatePdfExporter {
                             d.arrivedAt != null -> "RAMPA ${d.ramp ?: "—"}"
                             else -> "OCZEKUJE"
                         }
+                        val slotPart = if (d.slotStartTime != null) " • Slot: ${formatSlotRange(d.slotStartTime, d.slotEndTime)}" else ""
                         val line = "${d.kind.name} ${d.reference} • ${d.supplier.ifBlank { "Brak dostawcy" }} • " +
-                            "Szt: ${d.actualUnits}/${d.plannedUnits} • Strefa: ${d.alley} • $statusLabel • SLA: ${sla.label}"
+                            "Szt: ${d.actualUnits}/${d.plannedUnits} • Strefa: ${d.alley} • $statusLabel$slotPart • SLA: ${sla.label}"
                         val p = when (sla.status) {
                             GateSlaStatus.DELAYED, GateSlaStatus.OVERDUE_WAITING -> alertPaint
                             else -> bodyPaint
@@ -207,14 +209,30 @@ object GatePdfExporter {
                 } else {
                     dispatches.take(60).forEach { disp ->
                         val status = if (disp.completedAt != null) "ZAMKNIĘTE (${dateFmt.format(Date(disp.completedAt))})" else "AKTYWNE"
+                        val rampPart = disp.ramp?.let { " • Rampa: $it" }.orEmpty()
+                        val slotPart = disp.slotStartTime?.let { " (${formatSlotRange(it, disp.slotEndTime)})" }.orEmpty()
                         drawWrappedLine(
-                            "${disp.reference} • Pojazd: ${disp.vehicle} • Kierowca: ${disp.driver.ifBlank { "—" }} • Załadunek: ${disp.loadedCount}/${disp.unitCount} • $status"
+                            "${disp.reference} • Pojazd: ${disp.vehicle} • Kierowca: ${disp.driver.ifBlank { "—" }}$rampPart$slotPart • Załadunek: ${disp.loadedCount}/${disp.unitCount} • $status"
                         )
                     }
                 }
 
-                // Section 5: Audit Log
-                drawSectionHeader("5. OSTATNIE ZDARZENIA AUDYTOWE (${audit.size})")
+                // Section 5: Driver visits
+                drawSectionHeader("5. REJESTR KIEROWCÓW I WIZYTY BRAMOWE (${drivers.size})")
+                if (drivers.isEmpty()) {
+                    drawWrappedLine("Brak wizyt kierowców na bramie.")
+                } else {
+                    drivers.take(50).forEach { drv ->
+                        val inTime = dateFmt.format(Date(drv.checkInTime))
+                        val outTime = drv.checkOutTime?.let { " -> ${dateFmt.format(Date(it))}" } ?: " (na terenie)"
+                        drawWrappedLine(
+                            "${drv.name} • ${drv.licensePlate} (${drv.company.ifBlank { "—" }}) • Status: ${drv.status.name} • Czas: $inTime$outTime"
+                        )
+                    }
+                }
+
+                // Section 6: Audit Log
+                drawSectionHeader("6. OSTATNIE ZDARZENIA AUDYTOWE (${audit.size})")
                 if (audit.isEmpty()) {
                     drawWrappedLine("Brak wpisów w dzienniku audytowym.")
                 } else {

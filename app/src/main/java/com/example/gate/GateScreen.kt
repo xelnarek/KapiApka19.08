@@ -90,6 +90,7 @@ fun GateScreen(
     var allReopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
     var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
     var stats by remember { mutableStateOf(GateStats()) }
+    var kpiMetrics by remember { mutableStateOf(GateKpiMetrics()) }
 
     val signedInCloudAccount by syncRepo.authStateFlow().collectAsState(initial = syncRepo.currentSignedInEmail())
     var isSyncingCloud by remember { mutableStateOf(false) }
@@ -152,9 +153,11 @@ fun GateScreen(
             photosByDelivery = withContext(Dispatchers.IO) { store.listPhotosByDeliveryMap() }
             availableStagingUnits = withContext(Dispatchers.IO) { store.listAvailableStagingUnits() }
             activeDispatchUnits = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(effectiveActiveDispatchId) }
+            reopenHistory = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchReopenHistory(effectiveActiveDispatchId) }
             allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
             auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
             stats = withContext(Dispatchers.IO) { store.getStats() }
+            kpiMetrics = withContext(Dispatchers.IO) { store.getKpiMetrics() }
             registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
         }
     }
@@ -482,10 +485,10 @@ fun GateScreen(
         ) {
             GateStatChip("DOST.", stats.openDeliveries, NeonWc)
             GateStatChip("W STREFIE", stats.stagingUnits, NeonZostaje)
+            GateStatChip("KIEROWCY", stats.activeDrivers, NeonPaton)
             GateStatChip("ALERTY", stats.agingAlertUnits + stats.delayedDeliveries, if (stats.agingAlertUnits + stats.delayedDeliveries > 0) NeonWc else TextMuted)
             GateStatChip("ZABLOK.", stats.blockedUnits, if (stats.blockedUnits > 0) NeonError else TextMuted)
             GateStatChip("WYDANIA", stats.openDispatches, NeonB10)
-            GateStatChip("ZDJĘCIA", stats.totalPhotos, NeonB25)
         }
 
         // Status Feedback Banner
@@ -566,6 +569,7 @@ fun GateScreen(
             when (selectedTab) {
                 GateTab.DELIVERIES -> GateDeliveriesTab(
                     deliveries = deliveries,
+                    dispatches = dispatches,
                     selectedDelivery = selectedDelivery,
                     units = units,
                     photos = photos,
@@ -582,11 +586,13 @@ fun GateScreen(
                             photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
                         }
                     },
-                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt ->
+                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, ramp, slotStart, slotEnd ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                store.createDelivery(ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser)
+                                store.createDelivery(
+                                    ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser, ramp, slotStart, slotEnd
+                                )
                             }
                             busy = false
                             when (result) {
@@ -597,6 +603,24 @@ fun GateScreen(
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onAssignDeliverySlot = { deliveryId, ramp, slotStart, slotEnd ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.assignDeliverySlot(deliveryId, ramp, slotStart, slotEnd, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    selectedDelivery = res.value
+                                    postStatus("Zarezerwowano slot na rampie $ramp.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
                             }
                         }
                     },
@@ -676,6 +700,7 @@ fun GateScreen(
 
                 GateTab.DISPATCHES -> GateDispatchesTab(
                     dispatches = dispatches,
+                    deliveries = deliveries,
                     availableStagingUnits = availableStagingUnits,
                     activeDispatchId = activeDispatchId,
                     activeDispatchUnits = activeDispatchUnits,
@@ -694,11 +719,11 @@ fun GateScreen(
                             activeDispatchUnits = if (id == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(id) }
                         }
                     },
-                    onCreateDispatch = { ref, vehicle, driver, codes ->
+                    onCreateDispatch = { ref, vehicle, driver, codes, ramp, slotStart, slotEnd ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                store.createDispatch(ref, vehicle, driver, codes, activeUser)
+                                store.createDispatch(ref, vehicle, driver, codes, activeUser, ramp, slotStart, slotEnd)
                             }
                             busy = false
                             when (result) {
@@ -849,6 +874,40 @@ fun GateScreen(
                             }
                         }
                     },
+                    onAssignDriverToRamp = { driverId, ramp, delId ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.assignDriverToRamp(driverId, ramp, delId, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Kierowca skierowany na rampę $ramp.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
+                    onBlockDriver = { driverId, reason ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.blockDriver(driverId, reason, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Zablokowano kierowcę.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
                     onCheckOutDriver = { driverId ->
                         busy = true
                         scope.launch {
@@ -872,6 +931,7 @@ fun GateScreen(
                     users = users,
                     roleAssignments = roleAssignments,
                     auditEvents = auditEvents,
+                    kpiMetrics = kpiMetrics,
                     cloudSyncSummary = cloudSyncSummary,
                     onConnectGoogleAccount = {
                         scope.launch {
@@ -1018,10 +1078,10 @@ fun GateScreen(
 }
 
 @Composable
-private fun GateStatChip(label: String, count: Int, color: Color) {
+internal fun GateStatChip(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = count.toString(),
+            text = value,
             color = color,
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 14.sp,
@@ -1029,6 +1089,11 @@ private fun GateStatChip(label: String, count: Int, color: Color) {
         )
         Text(label, color = TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+@Composable
+internal fun GateStatChip(label: String, count: Int, color: Color) {
+    GateStatChip(label = label, value = count.toString(), color = color)
 }
 
 private fun gateRoleLabel(

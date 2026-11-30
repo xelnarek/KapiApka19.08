@@ -18,6 +18,7 @@ object GateCsvExporter {
         val deliveries = store.listDeliveries()
         val allUnits = store.listAllUnits()
         val dispatches = store.listDispatches()
+        val drivers = store.listDrivers()
         val reopenHistory = store.listRecentDispatchReopenHistory(200)
         val audit = store.listAudit(500)
         val deliveryById = deliveries.associateBy { it.id }
@@ -26,7 +27,7 @@ object GateCsvExporter {
         sb.append('\uFEFF') // UTF-8 BOM for Polish characters in Excel
 
         sb.appendLine("# SEKCJA: DOSTAWY GATE")
-        sb.appendLine("id;referencja;typ;dostawca;planowane_szt;rzeczywiste_szt;waga_kg;alejka;rampa;przyjazd;zamkniecie;utworzono;uwagi")
+        sb.appendLine("id;referencja;typ;dostawca;planowane_szt;rzeczywiste_szt;waga_kg;alejka;rampa;slot_od;slot_do;przyjazd;zamkniecie;utworzono;uwagi")
         deliveries.forEach { d ->
             sb.appendLine(
                 listOf(
@@ -39,6 +40,8 @@ object GateCsvExporter {
                     d.grossWeightKg?.toString().orEmpty(),
                     d.alley,
                     d.ramp.orEmpty(),
+                    d.slotStartTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    d.slotEndTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     d.arrivedAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     d.closedAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     dateFmt.format(Date(d.createdAt)),
@@ -69,7 +72,7 @@ object GateCsvExporter {
 
         sb.appendLine()
         sb.appendLine("# SEKCJA: WYDANIA I ZALADUNEK")
-        sb.appendLine("id;referencja;pojazd;kierowca;liczba_jednostek;zaladowano;utworzono;zamknieto")
+        sb.appendLine("id;referencja;pojazd;kierowca;rampa;slot_od;slot_do;liczba_jednostek;zaladowano;utworzono;zamknieto")
         dispatches.forEach { disp ->
             sb.appendLine(
                 listOf(
@@ -77,10 +80,35 @@ object GateCsvExporter {
                     disp.reference,
                     disp.vehicle,
                     disp.driver,
+                    disp.ramp.orEmpty(),
+                    disp.slotStartTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    disp.slotEndTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     disp.unitCount.toString(),
                     disp.loadedCount.toString(),
                     dateFmt.format(Date(disp.createdAt)),
                     disp.completedAt?.let { dateFmt.format(Date(it)) }.orEmpty()
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        sb.appendLine()
+        sb.appendLine("# SEKCJA: KIEROWCY I WIZYTY BRAMOWE")
+        sb.appendLine("id;imie_nazwisko;firma;tablica_rejestracyjna;telefon;przepustka;status;wejscie;wyjscie;dostawa;wydanie;uwagi")
+        drivers.forEach { drv ->
+            sb.appendLine(
+                listOf(
+                    drv.id,
+                    drv.name,
+                    drv.company,
+                    drv.licensePlate,
+                    drv.phone,
+                    drv.badgeNumber,
+                    drv.status.name,
+                    dateFmt.format(Date(drv.checkInTime)),
+                    drv.checkOutTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    drv.deliveryId.orEmpty(),
+                    drv.dispatchId.orEmpty(),
+                    drv.notes
                 ).joinToString(";") { escapeCsv(it) }
             )
         }

@@ -16,6 +16,11 @@ import com.example.gate.computeDeliveryTimeliness
 import com.example.gate.computeStagingAge
 import com.example.gate.resolveGatePhotoFile
 import com.example.gate.saveDownloadedGatePhotoBytes
+import com.example.gate.GateDriverStatus
+import com.example.gate.GATE_SLOT_WINDOWS
+import com.example.gate.computeForecastSlots
+import com.example.gate.findNearestFreeSlot
+import com.example.gate.slotBoundsForDay
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -320,5 +325,180 @@ class GateStoreTest {
         store.mergeRemoteDeliveries(listOf(d.copy(alley = "REMOTE-ALLEY", updatedAt = d.updatedAt + 60_000L)))
         assertEquals("REMOTE-ALLEY", store.getDeliveryById(d.id)?.alley)
     }
+
+    @Test
+    fun `verify driver visit registration duplicate plate rejection ramp assignment blocking and checkout`() {
+        val checkInRes = store.checkInDriver(
+            name = "Tomasz Nowak",
+            company = "TransLogistyka",
+            licensePlate = "DW 12345",
+            phone = "+48600123456",
+            badgeNumber = "B-42",
+            deliveryId = null,
+            dispatchId = null,
+            notes = "Kierowca z naczepą",
+            operatorName = "Jan"
+        )
+        assertTrue(checkInRes is GateResult.Success)
+        val driver = (checkInRes as GateResult.Success).value
+        assertEquals("DW 12345", driver.licensePlate)
+        assertEquals(GateDriverStatus.CHECKED_IN, driver.status)
+        assertEquals(1, store.getStats().activeDrivers)
+
+        // Duplicate active license plate must be rejected
+        val dupPlateRes = store.checkInDriver(
+            name = "Inny Kierowca",
+            company = "TransLogistyka",
+            licensePlate = "DW 12345",
+            phone = "",
+            badgeNumber = "",
+            deliveryId = null,
+            dispatchId = null,
+            notes = "",
+            operatorName = "Jan"
+        )
+        assertTrue(dupPlateRes is GateResult.Error)
+
+        // Assign driver to ramp
+        val assignRes = store.assignDriverToRamp(driver.id, "R-02", null, "Jan")
+        assertTrue(assignRes is GateResult.Success)
+        val atRampDriver = (assignRes as GateResult.Success).value
+        assertEquals(GateDriverStatus.AT_RAMP, atRampDriver.status)
+        assertTrue(atRampDriver.notes.contains("R-02"))
+
+        // Check out driver
+        val checkOutRes = store.checkOutDriver(driver.id, "Jan")
+        assertTrue(checkOutRes is GateResult.Success)
+        val checkedOutDriver = (checkOutRes as GateResult.Success).value
+        assertEquals(GateDriverStatus.CHECKED_OUT, checkedOutDriver.status)
+        assertNotNull(checkedOutDriver.checkOutTime)
+        assertEquals(0, store.getStats().activeDrivers)
+
+        // After checkout, the same license plate can enter again
+        val reEnterRes = store.checkInDriver(
+            name = "Tomasz Nowak",
+            company = "TransLogistyka",
+            licensePlate = "DW 12345",
+            phone = "",
+            badgeNumber = "",
+            deliveryId = null,
+            dispatchId = null,
+            notes = "Kolejny kurs",
+            operatorName = "Jan"
+        )
+        assertTrue(reEnterRes is GateResult.Success)
+        val secondVisitId = (reEnterRes as GateResult.Success).value.id
+
+        // Block driver entry
+        val blockRes = store.blockDriver(secondVisitId, "Brak uprawnień ADR", "Jan")
+        assertTrue(blockRes is GateResult.Success)
+        assertEquals(GateDriverStatus.BLOCKED, (blockRes as GateResult.Success).value.status)
+    }
+
+    @Test
+    fun `verify ramp time slot reservations and conflict rejection on overlapping windows`() {
+        val (slotStart, slotEnd) = slotBoundsForDay(0, GATE_SLOT_WINDOWS[1])
+
+        val del1 = store.createDelivery(
+            reference = "AWZ-SLOT-01",
+            kind = GateDeliveryKind.IMPORT,
+            supplier = "Dostawca A",
+            plannedUnits = 10,
+            grossWeightKg = 200.0,
+            alley = "AL-01",
+            notes = "",
+            plannedAt = slotStart,
+            operatorName = "Jan",
+            ramp = "R-01",
+            slotStartTime = slotStart,
+            slotEndTime = slotEnd
+        )
+        assertTrue(del1 is GateResult.Success)
+        val createdDel = (del1 as GateResult.Success).value
+        assertEquals("R-01", createdDel.ramp)
+        assertEquals(slotStart, createdDel.slotStartTime)
+        assertEquals(slotEnd, createdDel.slotEndTime)
+
+        // Overlapping reservation on the same ramp R-01 must be rejected
+        val delConflict = store.createDelivery(
+            reference = "AWZ-SLOT-02",
+            kind = GateDeliveryKind.IMPORT,
+            supplier = "Dostawca B",
+            plannedUnits = 5,
+            grossWeightKg = 100.0,
+            alley = "AL-01",
+            notes = "",
+            plannedAt = slotStart,
+            operatorName = "Jan",
+            ramp = "R-01",
+            slotStartTime = slotStart,
+            slotEndTime = slotEnd
+        )
+        assertTrue(delConflict is GateResult.Error)
+
+        // Same slot on a different ramp R-03 succeeds
+        val delDifferentRamp = store.createDelivery(
+            reference = "AWZ-SLOT-03",
+            kind = GateDeliveryKind.IMPORT,
+            supplier = "Dostawca C",
+            plannedUnits = 8,
+            grossWeightKg = 150.0,
+            alley = "AL-02",
+            notes = "",
+            plannedAt = slotStart,
+            operatorName = "Jan",
+            ramp = "R-03",
+            slotStartTime = slotStart,
+            slotEndTime = slotEnd
+        )
+        assertTrue(delDifferentRamp is GateResult.Success)
+
+        // Reschedule delivery slot to free ramp R-04
+        val reassignRes = store.assignDeliverySlot((delDifferentRamp as GateResult.Success).value.id, "R-04", slotStart, slotEnd, "Jan")
+        assertTrue(reassignRes is GateResult.Success)
+        assertEquals("R-04", (reassignRes as GateResult.Success).value.ramp)
+    }
+
+    @Test
+    fun `verify forecast calculation peak hour detection and nearest free slot`() {
+        val now = System.currentTimeMillis()
+        val (wStart, wEnd) = slotBoundsForDay(0, GATE_SLOT_WINDOWS[2], now)
+
+        val del = (store.createDelivery(
+            reference = "PEAK-DEL-1",
+            kind = GateDeliveryKind.IMPORT,
+            supplier = "MegaTrans",
+            plannedUnits = 45, // >= 40 triggers dynamic peak-hour heuristic
+            grossWeightKg = 2500.0,
+            alley = "AL-03",
+            notes = "",
+            plannedAt = wStart,
+            operatorName = "Jan",
+            ramp = "R-01",
+            slotStartTime = wStart,
+            slotEndTime = wEnd
+        ) as GateResult.Success).value
+
+        val deliveries = store.listDeliveries()
+        val dispatches = store.listDispatches()
+        val slots = computeForecastSlots(0, deliveries, dispatches, now)
+
+        val r1Slot = slots.firstOrNull { it.ramp == "R-01" && it.startTime == wStart }
+        assertNotNull(r1Slot)
+        assertFalse(r1Slot!!.isFree)
+        assertEquals("PEAK-DEL-1", r1Slot.occupiedByRef)
+        assertTrue(r1Slot.isPeakHour)
+
+        // Nearest free slot suggestion
+        val nearest = findNearestFreeSlot(deliveries, dispatches, now)
+        assertNotNull(nearest)
+        assertTrue(nearest!!.isFree)
+
+        // KPI metrics
+        val kpis = store.getKpiMetrics(now)
+        assertEquals(1, kpis.totalDeliveries)
+        assertTrue(kpis.peakSlotLabel.contains("SZCZYT"))
+    }
 }
+
 
