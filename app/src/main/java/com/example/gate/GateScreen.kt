@@ -25,7 +25,8 @@ private val GATE_MUTED = Color(0xFF9BAAB8)
 
 @Composable
 fun GateScreen() {
-    val store = remember { GateStore(LocalContext.current) }
+    val context = LocalContext.current
+    val store = remember(context) { GateStore(context) }
     val scope = rememberCoroutineScope()
     var deliveries by remember { mutableStateOf(emptyList<GateDelivery>()) }
     var selected by remember { mutableStateOf<GateDelivery?>(null) }
