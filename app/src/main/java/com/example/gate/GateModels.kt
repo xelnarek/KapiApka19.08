@@ -1,0 +1,52 @@
+package com.example.gate
+
+/**
+ * GATE is an independent operational domain. IMPORT and EXPORT are company
+ * delivery labels, not directions; both follow the same workflow.
+ */
+enum class GateDeliveryKind { IMPORT, EXPORT }
+
+enum class GateUnitState { IN_STAGING, ASSIGNED_TO_LOAD, LOADED, BLOCKED }
+
+data class GateDelivery(
+    val id: String,
+    val reference: String,
+    val kind: GateDeliveryKind,
+    val supplier: String,
+    val plannedUnits: Int,
+    val grossWeightKg: Double?,
+    val alley: String,
+    val notes: String,
+    val createdAt: Long,
+    val closedAt: Long? = null,
+    val actualUnits: Int = 0
+)
+
+data class GateUnit(
+    val id: String,
+    val deliveryId: String,
+    val externalCode: String,
+    val unitType: String,
+    val lengthCm: Double?,
+    val widthCm: Double?,
+    val heightCm: Double?,
+    val state: GateUnitState,
+    val dispatchId: String?,
+    val createdAt: Long
+)
+
+data class GateDispatch(
+    val id: String,
+    val reference: String,
+    val vehicle: String,
+    val driver: String,
+    val createdAt: Long,
+    val completedAt: Long? = null,
+    val unitCount: Int = 0,
+    val loadedCount: Int = 0
+)
+
+sealed class GateResult<out T> {
+    data class Success<T>(val value: T) : GateResult<T>()
+    data class Error(val message: String) : GateResult<Nothing>()
+}
