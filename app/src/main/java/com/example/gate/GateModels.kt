@@ -19,7 +19,9 @@ data class GateDelivery(
     val notes: String,
     val createdAt: Long,
     val closedAt: Long? = null,
-    val actualUnits: Int = 0
+    val actualUnits: Int = 0,
+    val ramp: String? = null,
+    val arrivedAt: Long? = null
 )
 
 data class GateUnit(
@@ -50,3 +52,21 @@ sealed class GateResult<out T> {
     data class Success<T>(val value: T) : GateResult<T>()
     data class Error(val message: String) : GateResult<Nothing>()
 }
+
+
+data class GatePhoto(
+    val id: String,
+    val deliveryId: String,
+    val relativePath: String,
+    val displayName: String,
+    val createdAt: Long
+)
+
+data class GateAuditEvent(
+    val id: String,
+    val deliveryId: String?,
+    val unitCode: String?,
+    val action: String,
+    val details: String,
+    val createdAt: Long
+)
