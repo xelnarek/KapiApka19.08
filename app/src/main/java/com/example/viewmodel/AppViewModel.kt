@@ -315,6 +315,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun readStoredSecret(key: String): String {
         val encryptedValue = credentialVault.get(key)
         if (!encryptedValue.isNullOrBlank()) {
+            // The encrypted value is authoritative. Retry cleanup of any legacy plaintext copy.
             prefs.edit().remove(key).commit()
             return encryptedValue
         }
@@ -331,8 +332,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun storeSecret(key: String, value: String): Boolean {
         val stored = credentialVault.put(key, value)
-        if (stored) prefs.edit().remove(key).commit()
-        return stored
+        if (!stored) return false
+        // Do not report a complete migration if the plaintext preference could not be removed.
+        return prefs.edit().remove(key).commit()
     }
 
     private fun migrateLegacyCredentialFile() {
