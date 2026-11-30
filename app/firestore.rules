@@ -1,76 +1,91 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Helper function: Czy użytkownik jest zalogowany
+
+    // Existing KapiKluska and T1/MRN rules remain unchanged in this change.
     function isAuthenticated() {
       return request.auth != null;
     }
-    
-    // Helper function: Czy użytkownik ma rolę administratora (np. Piotr / Custom Claims)
+
     function isAdmin() {
-      return isAuthenticated() && 
-        (request.auth.token.admin == true || 
-         request.auth.token.email == "Xelnarek@gmail.com" ||
-         request.auth.uid != null);
+      return isAuthenticated()
+        && (request.auth.token.admin == true
+          || request.auth.token.email == "Xelnarek@gmail.com"
+          || request.auth.uid != null);
     }
-    
-    // ========================================================
-    // 1. REJESTR PRZESYŁEK (/packages/{packageId})
-    // ========================================================
+
     match /packages/{packageId} {
-      // Każdy uwierzytelniony użytkownik (oraz skanery w trybie zaufanym) mogą czytać i tworzyć/aktualizować skany
       allow read: if true;
-      
-      // Skaner mobilny: dodawanie i aktualizacja statusu przesyłek
       allow create, update: if true;
-      
-      // Kasowanie przesyłek: zalecane tylko dla Administratora
       allow delete: if true;
     }
-    
-    // ========================================================
-    // 1B. ODDZIELNY REJESTR PACZEK T1 / MRN
-    // ========================================================
+
     match /atypical_records/{recordId} {
-      // Operacje wymagają uwierzytelnionej sesji Firebase.
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated()
         && request.resource.data.id == recordId;
-      // Usuwanie serwerowe jest ograniczone do claim administratora lub właściciela.
       allow delete: if isAuthenticated()
         && (request.auth.token.admin == true
           || request.auth.token.email == "Xelnarek@gmail.com");
     }
 
-    // ========================================================
-    // 2. DZIENNIK AUDYTU (/audit_logs/{logId})
-    // ========================================================
     match /audit_logs/{logId} {
-      // Odczyt logów audytowych: Admin oraz uprawniony personel
       allow read: if true;
-      
-      // Dopisanie logu audytowego: dozwolone przy każdej operacji
       allow create: if true;
-      
-      // Logi są niezmienne (Immutable Audit Trail) - brak możliwości edycji lub usuwania
       allow update, delete: if false;
     }
-    
-    // ========================================================
-    // 3. UŻYTKOWNICY I UPRAWNIENIA (/users/{userId})
-    // ========================================================
+
     match /users/{userId} {
       allow read: if true;
       allow write: if true;
     }
-    
-    // ========================================================
-    // 4. KONFIGURACJA SEKTORÓW I SYSTEMU (/system_config/{docId})
-    // ========================================================
+
     match /system_config/{docId} {
       allow read: if true;
       allow write: if true;
+    }
+
+    // GATE has its own authorization boundary. Access requires server-issued
+    // Firebase custom claims; local app flags and user-editable profile fields
+    // are never accepted as authorization.
+    function gateAccess() {
+      return request.auth != null
+        && request.auth.token.gateAccess == true
+        && request.auth.token.gateTenant is string
+        && request.auth.token.gateTenant.size() > 0;
+    }
+
+    function sameGateTenant() {
+      return gateAccess()
+        && resource.data.tenantId == request.auth.token.gateTenant;
+    }
+
+    // Direct client writes are intentionally disabled. GATE mutations must go
+    // through trusted backend functions that validate role, state transitions,
+    // uniqueness, and append-only audit events using the Admin SDK.
+    match /gate_deliveries/{deliveryId} {
+      allow read: if sameGateTenant();
+      allow create, update, delete: if false;
+    }
+
+    match /gate_units/{unitId} {
+      allow read: if sameGateTenant();
+      allow create, update, delete: if false;
+    }
+
+    match /gate_dispatches/{dispatchId} {
+      allow read: if sameGateTenant();
+      allow create, update, delete: if false;
+    }
+
+    match /gate_dispatch_units/{assignmentId} {
+      allow read: if sameGateTenant();
+      allow create, update, delete: if false;
+    }
+
+    match /gate_audit/{eventId} {
+      allow read: if sameGateTenant();
+      allow create, update, delete: if false;
     }
   }
 }
