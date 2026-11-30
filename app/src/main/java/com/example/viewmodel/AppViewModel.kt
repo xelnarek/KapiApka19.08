@@ -237,6 +237,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val geminiApiKey = MutableStateFlow("")
     val isTestingGeminiKey = MutableStateFlow(false)
     val geminiTestResult = MutableStateFlow<String?>(null)
+    val isTestingOpenAiKey = MutableStateFlow(false)
+    val openAiTestResult = MutableStateFlow<String?>(null)
 
     // IMAP Mailbox Automated Sync Settings
     val imapHost = MutableStateFlow("imap.gmail.com")
@@ -277,6 +279,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isTestingGeminiKey.value = false
             geminiTestResult.value = if (success) "🟢 $message" else "🔴 $message"
             speak(if (success) "Połączenie z Gemini API działa prawidłowo" else "Błąd połączenia z Gemini API")
+        }
+    }
+
+    fun testOpenAiKey() {
+        viewModelScope.launch {
+            isTestingOpenAiKey.value = true
+            openAiTestResult.value = null
+            val (success, message) = com.example.service.testOpenAiApiKey(openAiKey.value)
+            isTestingOpenAiKey.value = false
+            openAiTestResult.value = if (success) "🟢 $message" else "🔴 $message"
+            speak(if (success) "Połączenie z OpenAI API działa prawidłowo" else "Błąd połączenia z OpenAI API")
         }
     }
 

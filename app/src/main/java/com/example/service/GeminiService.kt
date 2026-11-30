@@ -198,6 +198,13 @@ suspend fun testGeminiApiKey(customApiKey: String = ""): Pair<Boolean, String> =
         return@withContext Pair(false, "Brak klucza API! Wpisz klucz w polu powyżej lub w panelu Secrets w AI Studio.")
     }
 
+    if (apiKey.startsWith("AQ.", ignoreCase = true) || apiKey.startsWith("AQ-", ignoreCase = true)) {
+        return@withContext Pair(
+            false,
+            "Podany klucz (zaczyna się od 'AQ.') to token OAuth lub konto usługi z błędem w GCP. Prawidłowy darmowy klucz Gemini z Google AI Studio zaczyna się od 'AIzaSy...'. Wygeneruj darmowy klucz na: aistudio.google.com/app/apikey"
+        )
+    }
+
     val request = GenerateContentRequest(
         contents = listOf(
             Content(parts = listOf(Part(text = "Odpowiedz jedno słowo: OK")))
@@ -225,6 +232,11 @@ suspend fun testGeminiApiKey(customApiKey: String = ""): Pair<Boolean, String> =
             if (code == 404) {
                 // Try next model if 404
                 continue
+            } else if (code == 401) {
+                val hint = if (!apiKey.startsWith("AIza")) {
+                    "\n(Wskazówka: Twój klucz nie zaczyna się od 'AIza'. Darmowy klucz z AI Studio pobierzesz na: https://aistudio.google.com/app/apikey)"
+                } else ""
+                return@withContext Pair(false, "Błąd z Google API: $errorMsg$hint")
             } else {
                 return@withContext Pair(false, "Błąd z Google API: $errorMsg")
             }
@@ -241,8 +253,12 @@ data class ImageAnalysisResult(
     val debugReport: com.example.data.OcrParsingDebugReport? = null
 )
 
-// 1. Image Analysis using Gemini Vision & MLKit OCR with Strict Local Validation & Debug Reporting
-suspend fun analyzePackageImageWithDebug(bitmap: Bitmap, customApiKey: String = ""): ImageAnalysisResult = withContext(Dispatchers.IO) {
+// 1. Image Analysis using Gemini Vision, OpenAI GPT-4o Vision fallback & MLKit OCR
+suspend fun analyzePackageImageWithDebug(
+    bitmap: Bitmap,
+    customApiKey: String = "",
+    customOpenAiKey: String = ""
+): ImageAnalysisResult = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
 
     var localOcrEntries = emptyList<com.example.data.ParsedPackageEntry>()
@@ -427,7 +443,21 @@ suspend fun analyzePackageImageWithDebug(bitmap: Bitmap, customApiKey: String = 
         }
     }
 
-    // Fallback: If Gemini API was unavailable or returned empty, return local MLKit entries
+    // Secondary AI Collaboration: If Gemini returned empty or failed, seamlessly try OpenAI GPT-4o-mini Vision
+    val effectiveOpenAiKey = OpenAiService.getEffectiveOpenAiKey(customOpenAiKey)
+    if (effectiveOpenAiKey.isNotBlank()) {
+        try {
+            val openAiItems = OpenAiService.analyzePackageImageWithOpenAi(bitmap, effectiveOpenAiKey)
+            if (openAiItems.isNotEmpty()) {
+                android.util.Log.d("AwbDataFlow", "Dual-AI Collaboration: OpenAI Vision processed ${openAiItems.size} entries")
+                return@withContext ImageAnalysisResult(items = openAiItems, debugReport = debugReport)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // Fallback: If both Cloud AIs were unavailable, return local on-device MLKit entries
     if (localOcrEntries.isNotEmpty()) {
         val items = localOcrEntries.map { entry ->
             android.util.Log.d("AwbDataFlow", "Local OCR Fallback -> AWB: ${entry.awb} (src: ${entry.awbSource}), COLLI: ${entry.colli} (src: ${entry.colliSource}), WEIGHT: ${entry.weight} (src: ${entry.weightSource})")
@@ -452,8 +482,12 @@ suspend fun analyzePackageImageWithDebug(bitmap: Bitmap, customApiKey: String = 
     ImageAnalysisResult(items = emptyList(), debugReport = debugReport)
 }
 
-suspend fun analyzePackageImage(bitmap: Bitmap, customApiKey: String = ""): List<Map<String, String>> {
-    return analyzePackageImageWithDebug(bitmap, customApiKey).items
+suspend fun analyzePackageImage(
+    bitmap: Bitmap,
+    customApiKey: String = "",
+    customOpenAiKey: String = ""
+): List<Map<String, String>> {
+    return analyzePackageImageWithDebug(bitmap, customApiKey, customOpenAiKey).items
 }
 
 // 2. Search Grounding

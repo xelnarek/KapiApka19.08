@@ -125,6 +125,7 @@ fun decodeSampledBitmapFromUri(context: android.content.Context, uri: Uri, maxDi
 fun ImportTab(viewModel: AppViewModel) {
     val context = LocalContext.current
     val geminiKey by viewModel.geminiApiKey.collectAsState()
+    val openAiKey by viewModel.openAiKey.collectAsState()
     var isAnalyzing by remember { mutableStateOf(false) }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
@@ -203,7 +204,7 @@ fun ImportTab(viewModel: AppViewModel) {
                     }
                     recentBitmaps.add(0, bitmap)
                     coroutineScope.launch {
-                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey)
+                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey)
                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                         isAnalyzing = false
@@ -233,7 +234,7 @@ fun ImportTab(viewModel: AppViewModel) {
                     }
                     recentBitmaps.add(0, bitmap)
                     coroutineScope.launch {
-                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey)
+                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey)
                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                         isAnalyzing = false
@@ -1358,7 +1359,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                                     isAnalyzing = true
                                                     lastAnalyzedBitmap = bmp
                                                     coroutineScope.launch {
-                                                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bmp, geminiKey)
+                                                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bmp, geminiKey, openAiKey)
                                                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                                                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                                                         isAnalyzing = false

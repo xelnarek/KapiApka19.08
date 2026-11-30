@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
@@ -87,6 +88,8 @@ fun SummaryTab(viewModel: AppViewModel) {
     val isTestingGeminiKey by viewModel.isTestingGeminiKey.collectAsState()
     val geminiTestResult by viewModel.geminiTestResult.collectAsState()
     val openAiKey by viewModel.openAiKey.collectAsState()
+    val isTestingOpenAiKey by viewModel.isTestingOpenAiKey.collectAsState()
+    val openAiTestResult by viewModel.openAiTestResult.collectAsState()
     val voiceMode by viewModel.voiceMode.collectAsState()
     val ttsMode by viewModel.ttsMode.collectAsState()
     val audioEnabled by viewModel.audioEnabled.collectAsState()
@@ -658,7 +661,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 OutlinedTextField(
                                     value = if (isAdmin) openAiKey else "••••••••••••••••••••",
                                     onValueChange = { if (isAdmin) viewModel.setOpenAiKey(it) else showAdminPinDialog = true },
-                                    label = { Text("Klucz OpenAI API (Synteza głosu TTS)", color = TextSecondary, fontSize = 11.sp) },
+                                    label = { Text("Klucz OpenAI API (GPT-4o Vision + Synteza głosu TTS)", color = TextSecondary, fontSize = 11.sp) },
                                     singleLine = true,
                                     enabled = isAdmin,
                                     modifier = Modifier.weight(1f),
@@ -671,20 +674,82 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         disabledBorderColor = BorderDark
                                     )
                                 )
+                            }
 
-                                Button(
-                                    onClick = { viewModel.speak("Test mowy silnika KapiKluska") },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
-                                    border = BorderStroke(1.dp, BorderSpecular),
-                                    shape = RoundedCornerShape(10.dp)
+                            if (isAdmin) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("TEST", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { viewModel.testOpenAiKey() },
+                                        enabled = !isTestingOpenAiKey,
+                                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                                        border = BorderStroke(1.dp, BorderSpecular),
+                                        modifier = Modifier.weight(1.3f).height(46.dp),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        if (isTestingOpenAiKey) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("TESTOWANIE...", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                        } else {
+                                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = NeonB10, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text("TESTUJ OPENAI API", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = { viewModel.speak("Połączenie z silnikiem mowy OpenAI działa prawidłowo") },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
+                                        border = BorderStroke(1.dp, BorderDark),
+                                        modifier = Modifier.weight(1f).height(46.dp),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("TEST GŁOSU", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
+
+                                if (openAiTestResult != null) {
+                                    Text(
+                                        text = openAiTestResult!!,
+                                        color = if (openAiTestResult!!.contains("🟢")) NeonZostaje else NeonError,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                                    )
+                                }
+                            }
+
+                            // Dual-Engine Collaboration Banner
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SurfaceInput)
+                                    .border(BorderStroke(1.dp, BorderDark), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "DUAL-AI: Gemini (Główny OCR & Vision) 🤝 OpenAI (Głos TTS & Zapasowy Vision)",
+                                    color = NeonB25,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
 
                             if (isAdmin) {
                                 Button(
-                                    onClick = { viewModel.saveSettings() },
+                                    onClick = {
+                                        viewModel.saveSettings()
+                                        Toast.makeText(context, "💾 Zapisano klucze Gemini i OpenAI w pamięci i skarbcu!", Toast.LENGTH_SHORT).show()
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                                     modifier = Modifier.fillMaxWidth().height(46.dp),
                                     shape = RoundedCornerShape(10.dp)
@@ -1768,7 +1833,7 @@ fun SummaryTab(viewModel: AppViewModel) {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Podaj PIN Administratora (Piotr), aby odblokować edycję kluczy API, opcji bazy i ustawień deweloperskich.", fontSize = 12.sp, color = TextPrimary)
+                    Text("Podaj PIN Administratora (domyślny: 1234), aby odblokować edycję kluczy API, opcji bazy i ustawień deweloperskich.", fontSize = 12.sp, color = TextPrimary)
                     OutlinedTextField(
                         value = adminPinInput,
                         onValueChange = { adminPinInput = it },
