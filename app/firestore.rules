@@ -30,6 +30,20 @@ service cloud.firestore {
     }
     
     // ========================================================
+    // 1B. ODDZIELNY REJESTR PACZEK T1 / MRN
+    // ========================================================
+    match /atypical_records/{recordId} {
+      // Operacje wymagają uwierzytelnionej sesji Firebase.
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && request.resource.data.id == recordId;
+      // Usuwanie serwerowe jest ograniczone do claim administratora lub właściciela.
+      allow delete: if isAuthenticated()
+        && (request.auth.token.admin == true
+          || request.auth.token.email == "Xelnarek@gmail.com");
+    }
+
+    // ========================================================
     // 2. DZIENNIK AUDYTU (/audit_logs/{logId})
     // ========================================================
     match /audit_logs/{logId} {

@@ -52,3 +52,7 @@ Kod źródłowy jest rozwijany w tym repozytorium. Sam dostęp do repozytorium n
 - [Załącznik technologiczny — audyt APK](docs/ZAŁĄCZNIK_TECHNOLOGICZNY_AUDYT_APK.md)
 - [Miesięczna karta metryk CSV](docs/KARTA_METRYK_MIESIECZNYCH.csv)
 
+
+## Moduł T1 / MRN
+
+Rejestr paczek nietypowych jest odseparowany od standardowego skanowania AWB. Każda fizyczna paczka otrzymuje numer KK-NST; dokument może grupować wiele paczek. Rejestr ma własną kolejkę offline/online i kolekcję Firestore `atypical_records`. Szczegóły procesu, synchronizacji i reguł wdrożenia: [Moduł T1 / MRN](docs/MODUL_NIETYPOWE_T1.md).

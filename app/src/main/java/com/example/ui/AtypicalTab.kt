@@ -1,0 +1,658 @@
+package com.example.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.example.data.AtypicalRecord
+import com.example.viewmodel.AppViewModel
+import com.example.viewmodel.AtypicalViewModel
+
+private val T1Panel = Color(0xFF151D27)
+private val T1PanelRaised = Color(0xFF1B2632)
+private val T1Border = Color(0xFF344354)
+private val T1Text = Color(0xFFEAF0F6)
+private val T1Muted = Color(0xFF91A0B1)
+private val T1Accent = Color(0xFF65B9F4)
+private val T1Green = Color(0xFF72D7A2)
+private val T1Red = Color(0xFFFF7777)
+
+private data class T1GroupUi(
+    val groupId: String,
+    val all: List<AtypicalRecord>,
+    val visible: List<AtypicalRecord>
+)
+
+@Composable
+fun AtypicalTab(appViewModel: AppViewModel) {
+    val t1ViewModel: AtypicalViewModel = viewModel()
+    val records by t1ViewModel.records.collectAsState()
+    val pendingCount by t1ViewModel.pendingCount.collectAsState()
+    val isSyncing by t1ViewModel.isSyncing.collectAsState()
+    val syncState by t1ViewModel.syncState.collectAsState()
+    val syncError by t1ViewModel.syncError.collectAsState()
+    val cloudEnabled by appViewModel.isCloudOnline.collectAsState()
+    val isAdmin by appViewModel.isAdminState.collectAsState()
+    val activeUser by appViewModel.activeUser.collectAsState()
+
+    var documentNumber by remember { mutableStateOf("") }
+    var packageCountText by remember { mutableStateOf("1") }
+    var documentType by remember { mutableStateOf("T1") }
+    var carrierSide by remember { mutableStateOf("DHL") }
+    var notes by remember { mutableStateOf("") }
+    var advancedOptionsExpanded by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("WSZYSTKIE") }
+    var expandedGroupId by remember { mutableStateOf<String?>(null) }
+    var editingGroupId by remember { mutableStateOf<String?>(null) }
+    var editDocumentNumber by remember { mutableStateOf("") }
+    var editDocumentType by remember { mutableStateOf("T1") }
+    var editCarrierSide by remember { mutableStateOf("DHL") }
+    var editNotes by remember { mutableStateOf("") }
+    var deleteTargetId by remember { mutableStateOf<String?>(null) }
+    var photoTargetId by remember { mutableStateOf<String?>(null) }
+    var formError by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val targetId = photoTargetId
+        if (uri != null && targetId != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            t1ViewModel.attachPhoto(targetId, uri.toString())
+        }
+        photoTargetId = null
+    }
+
+    LaunchedEffect(cloudEnabled) {
+        t1ViewModel.setCloudEnabled(cloudEnabled)
+    }
+
+    val packageCount = packageCountText.toIntOrNull() ?: 0
+    val canAddDocument = documentNumber.isNotBlank() &&
+        packageCount in 1..AtypicalViewModel.MAX_PACKAGES_PER_DOCUMENT
+
+    val filteredGroups = remember(records, searchText, statusFilter) {
+        val query = searchText.trim().uppercase()
+        records
+            .groupBy { it.documentGroupId.ifBlank { it.id } }
+            .mapNotNull { (groupId, groupRecords) ->
+                val ordered = groupRecords.sortedBy { it.packageIndex }
+                val matching = ordered.filter { record ->
+                    val matchesQuery = query.isBlank() ||
+                        record.documentNumber.uppercase().contains(query) ||
+                        record.id.uppercase().contains(query) ||
+                        record.notes.uppercase().contains(query)
+                    val matchesStatus = when (statusFilter) {
+                        "W MAGAZYNIE" -> record.status == AtypicalViewModel.STATUS_IN_WAREHOUSE
+                        "WYDANA" -> record.status == AtypicalViewModel.STATUS_RELEASED
+                        else -> true
+                    }
+                    matchesQuery && matchesStatus
+                }
+                if (matching.isEmpty()) null else T1GroupUi(groupId, ordered, matching)
+            }
+            .sortedByDescending { group -> group.all.maxOfOrNull { it.createdAt } ?: 0L }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "t1_header") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = T1Panel),
+                border = BorderStroke(1.dp, T1Border)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("REJESTR T1 / MRN", color = T1Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Osobny rejestr paczek nietypowych", color = T1Muted, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { t1ViewModel.synchronizeNow() }) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Synchronizuj T1", tint = T1Accent)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(T1PanelRaised)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (syncState == "ONLINE" && pendingCount == 0) Icons.Filled.CloudDone else Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = if (syncState == "ONLINE" && pendingCount == 0) T1Green else T1Accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = syncState,
+                            color = T1Text,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text("KOLEJKA $pendingCount", color = if (pendingCount > 0) T1Accent else T1Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        if (isSyncing) Text("...", color = T1Accent, fontWeight = FontWeight.Bold)
+                    }
+                    if (syncError.isNotBlank()) Text(syncError, color = T1Red, fontSize = 10.sp)
+                    Text(
+                        "Każda fizyczna paczka otrzymuje własny numer KK-NST. Jeden dokument może grupować wiele paczek.",
+                        color = T1Muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+        }
+
+        item(key = "t1_new_document") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = T1Panel),
+                border = BorderStroke(1.dp, T1Border)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("DODAJ DOKUMENT", color = T1Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = documentNumber,
+                        onValueChange = { documentNumber = it; formError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Numer T1 / MRN") },
+                        colors = t1TextFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = packageCountText,
+                        onValueChange = { packageCountText = it.filter(Char::isDigit).take(3); formError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("Liczba colli / paczek") },
+                        colors = t1TextFieldColors()
+                    )
+
+                    TextButton(onClick = { advancedOptionsExpanded = !advancedOptionsExpanded }) {
+                        Text(
+                            if (advancedOptionsExpanded) "UKRYJ OPCJE DODATKOWE" else "OPCJE DODATKOWE",
+                            color = T1Muted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (advancedOptionsExpanded) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            T1ChoiceField(
+                                label = "TYP DOKUMENTU",
+                                value = documentType,
+                                options = listOf("T1", "MRN"),
+                                modifier = Modifier.weight(1f),
+                                onValueChange = { documentType = it }
+                            )
+                            T1ChoiceField(
+                                label = "STRONA",
+                                value = carrierSide,
+                                options = listOf("DHL", "FEDEX", "INNE"),
+                                modifier = Modifier.weight(1f),
+                                onValueChange = { carrierSide = it }
+                            )
+                        }
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Uwagi (opcjonalnie)") },
+                            minLines = 2,
+                            colors = t1TextFieldColors()
+                        )
+                    }
+
+                    if (formError.isNotBlank()) Text(formError, color = T1Red, fontSize = 10.sp)
+
+                    Button(
+                        onClick = {
+                            val saved = t1ViewModel.addDocument(
+                                documentNumber,
+                                packageCount,
+                                documentType,
+                                carrierSide,
+                                notes,
+                                activeUser
+                            )
+                            if (saved) {
+                                documentNumber = ""
+                                packageCountText = "1"
+                                notes = ""
+                                documentType = "T1"
+                                carrierSide = "DHL"
+                                advancedOptionsExpanded = false
+                                formError = ""
+                            } else {
+                                formError = "Wpisz numer dokumentu i liczbę paczek od 1 do 999."
+                            }
+                        },
+                        enabled = canAddDocument,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = T1Accent,
+                            contentColor = Color(0xFF08131E),
+                            disabledContainerColor = T1Border,
+                            disabledContentColor = T1Muted
+                        )
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("ZAPISZ DOKUMENT I UTWÓRZ PACZKI", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        item(key = "t1_search") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Szukaj: T1 / MRN / KK-NST") },
+                    colors = t1TextFieldColors()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf("WSZYSTKIE", "W MAGAZYNIE", "WYDANA").forEach { filter ->
+                        FilterChip(
+                            selected = statusFilter == filter,
+                            onClick = { statusFilter = filter },
+                            label = {
+                                Text(
+                                    when (filter) {
+                                        "W MAGAZYNIE" -> "W MAGAZYNIE"
+                                        "WYDANA" -> "WYDANE"
+                                        else -> "WSZYSTKIE"
+                                    },
+                                    fontSize = 10.sp
+                                )
+                            }
+                        )
+                    }
+                }
+                Text(
+                    "DOKUMENTY: ${filteredGroups.size}   •   PACZKI: ${filteredGroups.sumOf { it.visible.size }}",
+                    color = T1Muted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (filteredGroups.isEmpty()) {
+            item(key = "t1_empty") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = T1Panel),
+                    border = BorderStroke(1.dp, T1Border)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("BRAK WYNIKÓW", color = T1Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Dodaj dokument lub zmień kryteria wyszukiwania.", color = T1Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        } else {
+            items(filteredGroups, key = { it.groupId }) { group ->
+                T1DocumentCard(
+                    group = group,
+                    expanded = expandedGroupId == group.groupId,
+                    isAdmin = isAdmin,
+                    onToggleExpanded = {
+                        expandedGroupId = if (expandedGroupId == group.groupId) null else group.groupId
+                    },
+                    onEditGroup = {
+                        val first = group.all.first()
+                        editDocumentNumber = first.documentNumber
+                        editDocumentType = first.documentType
+                        editCarrierSide = first.carrierSide
+                        editNotes = first.notes
+                        editingGroupId = group.groupId
+                    },
+                    onStatusChange = { record, status ->
+                        t1ViewModel.updatePackageStatus(record.id, status)
+                    },
+                    onPickPhoto = { recordId ->
+                        photoTargetId = recordId
+                        photoPicker.launch(arrayOf("image/*"))
+                    },
+                    onDelete = { recordId -> deleteTargetId = recordId }
+                )
+            }
+        }
+    }
+
+    val editingGroup = editingGroupId
+    if (editingGroup != null) {
+        AlertDialog(
+            onDismissRequest = { editingGroupId = null },
+            title = { Text("EDYTUJ DOKUMENT", color = T1Text, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Zmiana obejmie wszystkie paczki należące do tego dokumentu.", color = T1Muted, fontSize = 11.sp)
+                    OutlinedTextField(
+                        value = editDocumentNumber,
+                        onValueChange = { editDocumentNumber = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Numer T1 / MRN") },
+                        colors = t1TextFieldColors()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        T1ChoiceField("TYP", editDocumentType, listOf("T1", "MRN"), Modifier.weight(1f)) { editDocumentType = it }
+                        T1ChoiceField("STRONA", editCarrierSide, listOf("DHL", "FEDEX", "INNE"), Modifier.weight(1f)) { editCarrierSide = it }
+                    }
+                    OutlinedTextField(
+                        value = editNotes,
+                        onValueChange = { editNotes = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Uwagi") },
+                        minLines = 2,
+                        colors = t1TextFieldColors()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        t1ViewModel.updateDocumentGroup(
+                            editingGroup,
+                            editDocumentNumber,
+                            editDocumentType,
+                            editCarrierSide,
+                            editNotes
+                        )
+                        editingGroupId = null
+                    }
+                ) { Text("ZAPISZ ZMIANY") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingGroupId = null }) { Text("ANULUJ", color = T1Muted) }
+            },
+            containerColor = T1Panel
+        )
+    }
+
+    val deleteId = deleteTargetId
+    if (deleteId != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTargetId = null },
+            title = { Text("USUNĄĆ PACZKĘ?", color = T1Text, fontWeight = FontWeight.Bold) },
+            text = { Text("Operacja zostanie zapisana w kolejce i usunięcie zostanie wysłane do Firestore po połączeniu.", color = T1Muted) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        t1ViewModel.deletePackage(deleteId, isAdmin)
+                        deleteTargetId = null
+                    },
+                    enabled = isAdmin,
+                    colors = ButtonDefaults.buttonColors(containerColor = T1Red, contentColor = Color.Black)
+                ) { Text("USUŃ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTargetId = null }) { Text("ANULUJ", color = T1Muted) }
+            },
+            containerColor = T1Panel
+        )
+    }
+}
+
+@Composable
+private fun T1DocumentCard(
+    group: T1GroupUi,
+    expanded: Boolean,
+    isAdmin: Boolean,
+    onToggleExpanded: () -> Unit,
+    onEditGroup: () -> Unit,
+    onStatusChange: (AtypicalRecord, String) -> Unit,
+    onPickPhoto: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val first = group.all.first()
+    val inWarehouse = group.all.count { it.status == AtypicalViewModel.STATUS_IN_WAREHOUSE }
+    val released = group.all.count { it.status == AtypicalViewModel.STATUS_RELEASED }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = T1Panel),
+        border = BorderStroke(1.dp, T1Border)
+    ) {
+        Column {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(first.documentNumber, color = T1Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (expanded) "ZWIŃ  ▴" else "ROZWIŃ  ▾", color = T1Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("${first.documentType}  •  ${first.carrierSide}", color = T1Muted, fontSize = 10.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("PACZKI: ${group.all.size}", color = T1Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("NA STANIE: $inWarehouse", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("WYDANE: $released", color = T1Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                if (group.visible.size < group.all.size) {
+                    Text("FILTR POKAZUJE ${group.visible.size} Z ${group.all.size} PACZEK", color = T1Accent, fontSize = 9.sp)
+                }
+            }
+
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onEditGroup) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, tint = T1Accent, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("EDYTUJ DOKUMENT", color = T1Accent, fontSize = 9.sp)
+                    }
+                }
+
+                group.visible.forEach { record ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(T1PanelRaised)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(record.id, color = T1Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("PACZKA ${record.packageIndex} / ${record.packageTotal}", color = T1Muted, fontSize = 9.sp)
+                            }
+                            Text(
+                                record.status,
+                                color = if (record.status == AtypicalViewModel.STATUS_IN_WAREHOUSE) T1Green else T1Muted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (record.photoUri.isNotBlank()) {
+                            AsyncImage(
+                                model = Uri.parse(record.photoUri),
+                                contentDescription = "Zdjęcie paczki ${record.id}",
+                                modifier = Modifier.size(76.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    onStatusChange(
+                                        record,
+                                        if (record.status == AtypicalViewModel.STATUS_IN_WAREHOUSE) {
+                                            AtypicalViewModel.STATUS_RELEASED
+                                        } else {
+                                            AtypicalViewModel.STATUS_IN_WAREHOUSE
+                                        }
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    if (record.status == AtypicalViewModel.STATUS_IN_WAREHOUSE) "OZNACZ WYDANĄ" else "PRZYWRÓĆ",
+                                    color = T1Accent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TextButton(
+                                onClick = { onPickPhoto(record.id) },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Filled.Image, contentDescription = null, tint = T1Muted, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(if (record.photoUri.isBlank()) "ZDJĘCIE" else "ZMIEN ZDJĘCIE", color = T1Muted, fontSize = 9.sp)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (isAdmin) {
+                                IconButton(onClick = { onDelete(record.id) }, modifier = Modifier.size(38.dp)) {
+                                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Usuń paczkę", tint = T1Red, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun T1ChoiceField(
+    label: String,
+    value: String,
+    options: List<String>,
+    modifier: Modifier = Modifier,
+    onValueChange: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = T1Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                border = BorderStroke(1.dp, T1Border)
+            ) {
+                Text(value, color = T1Text, fontSize = 10.sp, maxLines = 1)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option, fontSize = 12.sp) },
+                        onClick = {
+                            onValueChange(option)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun t1TextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = T1Text,
+    unfocusedTextColor = T1Text,
+    focusedBorderColor = T1Accent,
+    unfocusedBorderColor = T1Border,
+    focusedLabelColor = T1Accent,
+    unfocusedLabelColor = T1Muted,
+    cursorColor = T1Accent
+)

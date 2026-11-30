@@ -12,5 +12,8 @@
         "destination": "/KapiKluska_Web_Admin_Standalone.html"
       }
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   }
 }
