@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">KapiKluska</string>
+
+    <!-- Firebase options copied from the committed AI Studio app configuration. -->
+    <string name="firebase_app_id" translatable="false">1:891749844649:web:d2c665ac46dc5f80a68bb8</string>
+    <string name="firebase_api_key" translatable="false">AIzaSyB12zYggAdcjKg8Dvz0Zxa0v23mjp9XVBg</string>
+    <string name="firebase_project_id" translatable="false">round-tracker-6q6d2</string>
+    <string name="firebase_storage_bucket" translatable="false">round-tracker-6q6d2.firebasestorage.app</string>
+    <string name="firebase_messaging_sender_id" translatable="false">891749844649</string>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8</string>
+
+    <!-- Credential Manager expects the OAuth web client ID, not an Android client ID. -->
+    <string name="default_web_client_id" translatable="false">891749844649-fhpdod2vlq4odvkkf8r9r05n6vvm538d.apps.googleusercontent.com</string>
 </resources>
