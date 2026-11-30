@@ -27,7 +27,7 @@ private val GATE_TEXT = Color(0xFFE8F0F6)
 private val GATE_MUTED = Color(0xFF9BAAB8)
 
 @Composable
-fun GateScreen() {
+fun GateScreen(onLogout: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember(context) { GateStore(context) }
     val scope = rememberCoroutineScope()
@@ -93,8 +93,15 @@ fun GateScreen() {
 
     MaterialTheme(colorScheme = darkColorScheme(primary = GATE_ACCENT, background = GATE_BG, surface = GATE_CARD, onPrimary = GATE_BG, onBackground = GATE_TEXT, onSurface = GATE_TEXT)) {
         Column(Modifier.fillMaxSize().background(GATE_BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = GATE_TEXT, fontWeight = FontWeight.Black)
-            Text("DOSTAWY • KODY E-BRAMY • WYDANIA • ZAŁADUNEK", color = GATE_ACCENT, style = MaterialTheme.typography.labelSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = GATE_TEXT, fontWeight = FontWeight.Black)
+                    Text("DOSTAWY • KODY E-BRAMY • WYDANIA • ZAŁADUNEK", color = GATE_ACCENT, style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("WYLOGUJ", color = GATE_ACCENT, style = MaterialTheme.typography.labelMedium)
+                }
+            }
             Text(message, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 item {
