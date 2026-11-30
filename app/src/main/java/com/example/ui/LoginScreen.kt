@@ -545,7 +545,7 @@ suspend fun performGoogleSignIn(
 ) {
     try {
         val credentialManager = CredentialManager.create(context)
-        val webClientId = context.getString(R.string.default_web_client_id).trim()
+        val webClientId = context.getString(R.string.google_oauth_web_client_id).trim()
         if (webClientId.isBlank()) {
             onError("Brak konfiguracji Google Web Client ID.")
             return
