@@ -821,7 +821,7 @@ class GateCloudSyncRepository(context: Context) {
             packageCount = (doc.getLong("packageCount") ?: 1L).toInt(),
             grossWeightKg = doc.getDouble("grossWeightKg"),
             location = doc.getString("location").orEmpty(),
-            sealNumber = doc.getString("sealNumber"),
+            sealNumber = doc.getString("sealNumber").orEmpty(),
             createdBy = doc.getString("createdBy").orEmpty()
         )
     }

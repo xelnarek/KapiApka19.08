@@ -898,7 +898,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     packageCount = packageCount,
                     grossWeightKg = grossWeightKg,
                     location = effectiveLoc,
-                    sealNumber = cleanSeal,
+                    sealNumber = cleanSeal.orEmpty(),
                     createdBy = cleanCreator
                 )
             )
@@ -2331,7 +2331,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         packageCount = if (isNull(14)) 1 else getInt(14),
         grossWeightKg = if (isNull(15)) null else getDouble(15),
         location = if (isNull(16)) "" else getString(16),
-        sealNumber = if (isNull(17)) null else getString(17),
+        sealNumber = if (isNull(17)) "" else getString(17),
         createdBy = if (isNull(18)) "" else getString(18)
     )
 
