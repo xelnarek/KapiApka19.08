@@ -1,0 +1,206 @@
+package com.example.gate
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val GATE_BG = Color(0xFF0B1118)
+private val GATE_CARD = Color(0xFF151F2B)
+private val GATE_ACCENT = Color(0xFF43D6B5)
+private val GATE_TEXT = Color(0xFFE8F0F6)
+private val GATE_MUTED = Color(0xFF9BAAB8)
+
+@Composable
+fun GateScreen() {
+    val store = remember { GateStore(LocalContext.current) }
+    val scope = rememberCoroutineScope()
+    var deliveries by remember { mutableStateOf(emptyList<GateDelivery>()) }
+    var selected by remember { mutableStateOf<GateDelivery?>(null) }
+    var units by remember { mutableStateOf(emptyList<GateUnit>()) }
+    var kind by remember { mutableStateOf(GateDeliveryKind.IMPORT) }
+    var reference by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf("") }
+    var planned by remember { mutableStateOf("0") }
+    var weight by remember { mutableStateOf("") }
+    var alley by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var unitType by remember { mutableStateOf("PALETA") }
+    var length by remember { mutableStateOf("") }
+    var width by remember { mutableStateOf("") }
+    var height by remember { mutableStateOf("") }
+    var dispatchRef by remember { mutableStateOf("") }
+    var vehicle by remember { mutableStateOf("") }
+    var dispatchCodes by remember { mutableStateOf("") }
+    var activeDispatch by remember { mutableStateOf<String?>(null) }
+    var loadCode by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("GATE gotowy — osobny lokalny rejestr operacyjny.") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        scope.launch {
+            deliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
+            val current = selected
+            units = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(current.id) }
+            selected = current?.let { old -> deliveries.firstOrNull { it.id == old.id } }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = GATE_ACCENT, background = GATE_BG, surface = GATE_CARD, onPrimary = GATE_BG, onBackground = GATE_TEXT, onSurface = GATE_TEXT)) {
+        Column(Modifier.fillMaxSize().background(GATE_BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = GATE_TEXT, fontWeight = FontWeight.Black)
+            Text("DOSTAWY • KODY E-BRAMY • WYDANIA • ZAŁADUNEK", color = GATE_ACCENT, style = MaterialTheme.typography.labelSmall)
+            Text(message, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                item {
+                    GatePanel("01 / NOWA AWIZACJA") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GateChoice("IMPORT", kind == GateDeliveryKind.IMPORT, Modifier.weight(1f)) { kind = GateDeliveryKind.IMPORT }
+                            GateChoice("EXPORT", kind == GateDeliveryKind.EXPORT, Modifier.weight(1f)) { kind = GateDeliveryKind.EXPORT }
+                        }
+                        GateField(reference, { reference = it }, "Numer awizacji / referencja")
+                        GateField(supplier, { supplier = it }, "Dostawca / kontrahent")
+                        GateField(planned, { planned = it.filter(Char::isDigit) }, "Planowana liczba jednostek")
+                        GateField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "Waga całkowita dostawy (kg)")
+                        GateField(alley, { alley = it }, "Alejka / strefa tymczasowa")
+                        Button(enabled = !busy && reference.isNotBlank() && alley.isNotBlank(), onClick = {
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    store.createDelivery(reference, kind, supplier, planned.toIntOrNull() ?: 0, weight.replace(',', '.').toDoubleOrNull(), alley, "")
+                                }
+                                busy = false
+                                when (result) {
+                                    is GateResult.Success -> { message = "Zapisano awizację " + result.value.reference; reference = ""; supplier = ""; planned = "0"; weight = ""; alley = ""; refresh() }
+                                    is GateResult.Error -> message = result.message
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("ZAPISZ AWIZACJĘ") }
+                    }
+                }
+                item {
+                    GatePanel("02 / DOSTAWY — " + deliveries.size) {
+                        if (deliveries.isEmpty()) Text("Brak dostaw.", color = GATE_MUTED)
+                        deliveries.forEach { d ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).border(1.dp, if (selected?.id == d.id) GATE_ACCENT else Color(0xFF405064), RoundedCornerShape(9.dp)).clickable {
+                                selected = d
+                                scope.launch { units = withContext(Dispatchers.IO) { store.listUnits(d.id) } }
+                            }.padding(9.dp)) {
+                                Text(d.kind.name + " • " + d.reference, color = GATE_ACCENT, fontWeight = FontWeight.Bold)
+                                Text(d.supplier + " | Strefa: " + d.alley, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
+                                Text("Rzeczywiste: " + d.actualUnits + " / Plan: " + d.plannedUnits + " | Waga: " + (d.grossWeightKg?.toString() ?: "—") + " kg", color = GATE_TEXT, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                if (selected != null) item {
+                    GatePanel("03 / JEDNOSTKI — " + selected!!.reference) {
+                        Text("Rejestrujemy wyłącznie istniejące kody E-Bramy. Jeden kod = jedna paleta albo jeden karton.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
+                        GateField(code, { code = it }, "Skan / kod E-Bramy")
+                        GateField(unitType, { unitType = it }, "Typ jednostki")
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            GateField(length, { length = it }, "Dł. cm", Modifier.weight(1f))
+                            GateField(width, { width = it }, "Szer. cm", Modifier.weight(1f))
+                            GateField(height, { height = it }, "Wys. cm", Modifier.weight(1f))
+                        }
+                        Button(enabled = !busy && code.isNotBlank(), onClick = {
+                            val deliveryId = selected!!.id
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    store.addUnit(deliveryId, code, unitType, length.replace(',', '.').toDoubleOrNull(), width.replace(',', '.').toDoubleOrNull(), height.replace(',', '.').toDoubleOrNull())
+                                }
+                                busy = false
+                                when (result) {
+                                    is GateResult.Success -> { message = "Dodano kod " + result.value.externalCode; code = ""; length = ""; width = ""; height = ""; refresh() }
+                                    is GateResult.Error -> message = result.message
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("DODAJ ZESKANOWANĄ JEDNOSTKĘ") }
+                        units.forEach { u ->
+                            Text(u.externalCode + " • " + u.unitType + " • " + u.state.name, color = GATE_TEXT, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                item {
+                    GatePanel("04 / WYDANIE I ZAŁADUNEK") {
+                        GateField(dispatchRef, { dispatchRef = it }, "Numer wydania")
+                        GateField(vehicle, { vehicle = it }, "Pojazd / kontener")
+                        GateField(dispatchCodes, { dispatchCodes = it }, "Kody E-Bramy do wydania — oddziel przecinkiem")
+                        Button(enabled = !busy && dispatchRef.isNotBlank() && vehicle.isNotBlank() && dispatchCodes.isNotBlank(), onClick = {
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { store.createDispatch(dispatchRef, vehicle, "", dispatchCodes.split(',')) }
+                                busy = false
+                                when (result) {
+                                    is GateResult.Success -> { activeDispatch = result.value.id; message = "Wydanie utworzone. Jednostek: " + result.value.unitCount; dispatchCodes = "" }
+                                    is GateResult.Error -> message = result.message
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("UTWÓRZ WYDANIE") }
+                        if (activeDispatch != null) {
+                            GateField(loadCode, { loadCode = it }, "Skanuj kod podczas załadunku")
+                            Button(onClick = {
+                                busy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { store.scanForDispatch(activeDispatch!!, loadCode) }
+                                    busy = false
+                                    when (result) {
+                                        is GateResult.Success -> { message = "Potwierdzono załadunek: " + result.value.externalCode; loadCode = "" }
+                                        is GateResult.Error -> message = result.message
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("POTWIERDŹ SKAN ZAŁADUNKU") }
+                            OutlinedButton(onClick = {
+                                busy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { store.completeDispatch(activeDispatch!!) }
+                                    busy = false
+                                    when (result) {
+                                        is GateResult.Success -> { message = "Wydanie zamknięte — wszystkie jednostki zeskanowane."; activeDispatch = null; dispatchRef = ""; vehicle = "" }
+                                        is GateResult.Error -> message = result.message
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("ZAMKNIJ WYDANIE") }
+                        }
+                    }
+                }
+            }
+            Text("GATE LOCAL • brak zapisu do baz KapiKluska / T1.", color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun GatePanel(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(GATE_CARD, RoundedCornerShape(13.dp)).border(1.dp, Color(0xFF2C3B4B), RoundedCornerShape(13.dp)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(title, color = GATE_ACCENT, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+        content()
+    }
+}
+
+@Composable
+private fun GateField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(value, onValueChange, modifier = modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GATE_ACCENT, unfocusedBorderColor = Color(0xFF405064), focusedTextColor = GATE_TEXT, unfocusedTextColor = GATE_TEXT))
+}
+
+@Composable
+private fun GateChoice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = modifier.background(if (selected) GATE_ACCENT.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp)).border(1.dp, if (selected) GATE_ACCENT else Color(0xFF405064), RoundedCornerShape(8.dp))) {
+        Text(label, color = if (selected) GATE_ACCENT else GATE_MUTED, fontWeight = FontWeight.Bold)
+    }
+}
