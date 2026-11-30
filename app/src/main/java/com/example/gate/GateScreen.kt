@@ -71,10 +71,11 @@ fun GateScreen(
     var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
     var reopenReason by remember { mutableStateOf("") }
     var reopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
+    var roleAssignmentsLocal by remember { mutableStateOf(roleAssignments) }
     var roleUser by remember(users) { mutableStateOf(users.firstOrNull().orEmpty()) }
-    var roleReceive by remember(roleUser, roleAssignments) { mutableStateOf("RECEIVING" in roleAssignments[roleUser].orEmpty()) }
-    var roleDispatch by remember(roleUser, roleAssignments) { mutableStateOf("DISPATCH" in roleAssignments[roleUser].orEmpty()) }
-    var roleManager by remember(roleUser, roleAssignments) { mutableStateOf("MANAGER" in roleAssignments[roleUser].orEmpty()) }
+    var roleReceive by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("RECEIVING" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var roleDispatch by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("DISPATCH" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var roleManager by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("MANAGER" in roleAssignmentsLocal[roleUser].orEmpty()) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val deliveryId = selected?.id
@@ -366,6 +367,7 @@ fun GateScreen(
                                         if (roleManager) add("MANAGER")
                                     }
                                     message = if (onAssignRoles(roleUser, roles)) {
+                                        roleAssignmentsLocal = roleAssignmentsLocal + (roleUser to roles)
                                         "Zapisano role GATE dla: $roleUser"
                                     } else {
                                         "Nie udało się zapisać ról GATE."
