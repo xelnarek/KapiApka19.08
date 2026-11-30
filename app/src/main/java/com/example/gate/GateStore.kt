@@ -7,21 +7,35 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 
 /** Separate local database: GATE never writes into KapiKluska/T1 collections. */
-class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 1) {
+class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "gate_operations.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) { super.onConfigure(db); db.setForeignKeyConstraintsEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE gate_deliveries(id TEXT PRIMARY KEY NOT NULL, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('IMPORT','EXPORT')), supplier TEXT NOT NULL, planned_units INTEGER NOT NULL CHECK(planned_units>=0), gross_weight_kg REAL, alley TEXT NOT NULL, notes TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER)""")
+        db.execSQL("""CREATE TABLE gate_deliveries(id TEXT PRIMARY KEY NOT NULL, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('IMPORT','EXPORT')), supplier TEXT NOT NULL, planned_units INTEGER NOT NULL CHECK(planned_units>=0), gross_weight_kg REAL, alley TEXT NOT NULL, notes TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, ramp TEXT, arrival_at INTEGER)""")
         db.execSQL("""CREATE TABLE gate_units(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT NOT NULL REFERENCES gate_deliveries(id), external_code TEXT NOT NULL UNIQUE, unit_type TEXT NOT NULL, length_cm REAL, width_cm REAL, height_cm REAL, state TEXT NOT NULL, dispatch_id TEXT, created_at INTEGER NOT NULL)""")
         db.execSQL("""CREATE TABLE gate_dispatches(id TEXT PRIMARY KEY NOT NULL, reference TEXT NOT NULL, vehicle TEXT NOT NULL, driver TEXT NOT NULL, created_at INTEGER NOT NULL, completed_at INTEGER)""")
         db.execSQL("""CREATE TABLE gate_dispatch_units(dispatch_id TEXT NOT NULL REFERENCES gate_dispatches(id), unit_id TEXT NOT NULL UNIQUE REFERENCES gate_units(id), loaded_at INTEGER, PRIMARY KEY(dispatch_id,unit_id))""")
+        db.execSQL("CREATE TABLE gate_photos(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT NOT NULL REFERENCES gate_deliveries(id), relative_path TEXT NOT NULL, display_name TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE gate_audit(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT, unit_code TEXT, action TEXT NOT NULL, details TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX idx_gate_units_code ON gate_units(external_code)")
+        db.execSQL("CREATE INDEX idx_gate_photos_delivery ON gate_photos(delivery_id)")
+        db.execSQL("CREATE INDEX idx_gate_audit_time ON gate_audit(created_at)")
         db.execSQL("CREATE INDEX idx_gate_units_delivery ON gate_units(delivery_id)")
         db.execSQL("CREATE INDEX idx_gate_units_state ON gate_units(state)")
         db.execSQL("CREATE INDEX idx_gate_dispatch_units_dispatch ON gate_dispatch_units(dispatch_id)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Add forward-only migrations here. Never drop operational records.
+        // Forward-only migration: preserve every existing delivery and unit.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN ramp TEXT")
+            db.execSQL("ALTER TABLE gate_deliveries ADD COLUMN arrival_at INTEGER")
+            db.execSQL("CREATE TABLE IF NOT EXISTS gate_photos(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT NOT NULL REFERENCES gate_deliveries(id), relative_path TEXT NOT NULL, display_name TEXT NOT NULL, created_at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS gate_audit(id TEXT PRIMARY KEY NOT NULL, delivery_id TEXT, unit_code TEXT, action TEXT NOT NULL, details TEXT NOT NULL, created_at INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_units_code ON gate_units(external_code)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_photos_delivery ON gate_photos(delivery_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_gate_audit_time ON gate_audit(created_at)")
+        }
     }
 
     @Synchronized
@@ -82,10 +96,10 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
     fun listDeliveries(): List<GateDelivery> {
         val result = mutableListOf<GateDelivery>()
-        readableDatabase.rawQuery("""SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,(SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id) FROM gate_deliveries d ORDER BY d.created_at DESC""", null).use { c ->
+        readableDatabase.rawQuery("""SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,(SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at FROM gate_deliveries d ORDER BY d.created_at DESC""", null).use { c ->
             while (c.moveToNext()) result += GateDelivery(c.getString(0), c.getString(1), GateDeliveryKind.valueOf(c.getString(2)),
                 c.getString(3), c.getInt(4), if(c.isNull(5)) null else c.getDouble(5), c.getString(6), c.getString(7),
-                c.getLong(8), if(c.isNull(9)) null else c.getLong(9), c.getInt(10))
+                c.getLong(8), if(c.isNull(9)) null else c.getLong(9), c.getInt(10), if(c.isNull(11)) null else c.getString(11), if(c.isNull(12)) null else c.getLong(12))
         }
         return result
     }
@@ -171,4 +185,76 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val changed = db.update("gate_dispatches", ContentValues().apply { put("completed_at", System.currentTimeMillis()) }, "id=? AND completed_at IS NULL", arrayOf(dispatchId))
         return if(changed == 1) GateResult.Success(true) else GateResult.Error("Wydanie jest już zamknięte lub nie istnieje.")
     }
-}
+
+    @Synchronized
+    fun confirmArrival(deliveryId: String, ramp: String): GateResult<GateDelivery> {
+        val cleanRamp = ramp.trim()
+        if (cleanRamp.isBlank()) return GateResult.Error("Wpisz numer rampy.")
+        val now = System.currentTimeMillis()
+        val db = writableDatabase
+        val changed = db.update("gate_deliveries", ContentValues().apply {
+            put("ramp", cleanRamp); put("arrival_at", now)
+        }, "id=? AND closed_at IS NULL", arrayOf(deliveryId))
+        if (changed != 1) return GateResult.Error("Dostawa nie istnieje albo jest zamknięta.")
+        writeAudit(deliveryId, null, "ARRIVAL_CONFIRMED", "Potwierdzono przyjazd. Rampa: $cleanRamp", now)
+        val d = listDeliveries().firstOrNull { it.id == deliveryId }
+            ?: return GateResult.Error("Nie udało się odczytać dostawy.")
+        return GateResult.Success(d)
+    }
+
+    @Synchronized
+    fun addDeliveryPhoto(deliveryId: String, relativePath: String, displayName: String): GateResult<GatePhoto> {
+        if (relativePath.isBlank()) return GateResult.Error("Brak ścieżki zdjęcia.")
+        val exists = readableDatabase.rawQuery("SELECT 1 FROM gate_deliveries WHERE id=?", arrayOf(deliveryId)).use { it.moveToFirst() }
+        if (!exists) return GateResult.Error("Nie znaleziono dostawy.")
+        val photo = GatePhoto(UUID.randomUUID().toString(), deliveryId, relativePath, displayName.ifBlank { "Zdjęcie dostawy" }, System.currentTimeMillis())
+        return try {
+            writableDatabase.insertOrThrow("gate_photos", null, ContentValues().apply {
+                put("id", photo.id); put("delivery_id", deliveryId); put("relative_path", relativePath)
+                put("display_name", photo.displayName); put("created_at", photo.createdAt)
+            })
+            writeAudit(deliveryId, null, "PHOTO_ADDED", "Dodano dokumentację: ${photo.displayName}", photo.createdAt)
+            GateResult.Success(photo)
+        } catch (_: Exception) { GateResult.Error("Nie udało się zapisać dokumentacji zdjęciowej.") }
+    }
+
+    fun listDeliveryPhotos(deliveryId: String): List<GatePhoto> {
+        val result = mutableListOf<GatePhoto>()
+        readableDatabase.rawQuery("SELECT id,delivery_id,relative_path,display_name,created_at FROM gate_photos WHERE delivery_id=? ORDER BY created_at DESC", arrayOf(deliveryId)).use { c ->
+            while (c.moveToNext()) result += GatePhoto(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4))
+        }
+        return result
+    }
+
+    fun searchUnits(query: String): List<GateUnit> {
+        val term = query.trim()
+        if (term.isBlank()) return emptyList()
+        val result = mutableListOf<GateUnit>()
+        readableDatabase.rawQuery("SELECT id,delivery_id,external_code,unit_type,length_cm,width_cm,height_cm,state,dispatch_id,created_at FROM gate_units WHERE external_code LIKE ? OR delivery_id IN (SELECT id FROM gate_deliveries WHERE reference LIKE ?) ORDER BY created_at DESC LIMIT 100", arrayOf("%$term%", "%$term%")).use { c ->
+            while (c.moveToNext()) result += GateUnit(c.getString(0), c.getString(1), c.getString(2), c.getString(3),
+                if(c.isNull(4)) null else c.getDouble(4), if(c.isNull(5)) null else c.getDouble(5),
+                if(c.isNull(6)) null else c.getDouble(6), GateUnitState.valueOf(c.getString(7)),
+                if(c.isNull(8)) null else c.getString(8), c.getLong(9))
+        }
+        return result
+    }
+
+    fun listAudit(limit: Int = 100): List<GateAuditEvent> {
+        val result = mutableListOf<GateAuditEvent>()
+        readableDatabase.rawQuery("SELECT id,delivery_id,unit_code,action,details,created_at FROM gate_audit ORDER BY created_at DESC LIMIT ?", arrayOf(limit.coerceIn(1, 500).toString())).use { c ->
+            while (c.moveToNext()) result += GateAuditEvent(c.getString(0), if(c.isNull(1)) null else c.getString(1),
+                if(c.isNull(2)) null else c.getString(2), c.getString(3), c.getString(4), c.getLong(5))
+        }
+        return result
+    }
+
+    @Synchronized
+    private fun writeAudit(deliveryId: String?, unitCode: String?, action: String, details: String, at: Long = System.currentTimeMillis()) {
+        writableDatabase.insertOrThrow("gate_audit", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString())
+            if (deliveryId != null) put("delivery_id", deliveryId)
+            if (unitCode != null) put("unit_code", unitCode)
+            put("action", action); put("details", details); put("created_at", at)
+        })
+    }
+\n}\n
