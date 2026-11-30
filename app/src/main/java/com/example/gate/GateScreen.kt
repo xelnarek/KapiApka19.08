@@ -1,5 +1,8 @@
 package com.example.gate
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,12 +52,40 @@ fun GateScreen() {
     var loadCode by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("GATE gotowy — osobny lokalny rejestr operacyjny.") }
     var busy by remember { mutableStateOf(false) }
+    var ramp by remember { mutableStateOf("") }
+    var photos by remember { mutableStateOf(emptyList<GatePhoto>()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf(emptyList<GateUnit>()) }
+    var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val deliveryId = selected?.id
+        if (uri != null && deliveryId != null) {
+            scope.launch {
+                busy = true
+                val result = withContext(Dispatchers.IO) {
+                    val relativePath = copyGatePhotoToPrivateStorage(context, uri)
+                    if (relativePath == null) GateResult.Error("Nie udało się skopiować zdjęcia do pamięci aplikacji.")
+                    else store.addDeliveryPhoto(deliveryId, relativePath, uri.lastPathSegment ?: "Zdjęcie dostawy")
+                }
+                busy = false
+                when (result) {
+                    is GateResult.Success -> message = "Dodano zdjęcie do dokumentacji dostawy."
+                    is GateResult.Error -> message = result.message
+                }
+                photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(deliveryId) }
+                auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
+            }
+        }
+    }
 
     fun refresh() {
         scope.launch {
             deliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
             val current = selected
             units = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(current.id) }
+            photos = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(current.id) }
+            auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
             selected = current?.let { old -> deliveries.firstOrNull { it.id == old.id } }
         }
     }
@@ -104,6 +135,50 @@ fun GateScreen() {
                                 Text(d.supplier + " | Strefa: " + d.alley, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
                                 Text("Rzeczywiste: " + d.actualUnits + " / Plan: " + d.plannedUnits + " | Waga: " + (d.grossWeightKg?.toString() ?: "—") + " kg", color = GATE_TEXT, style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                    }
+                }
+                item {
+                    GatePanel("03 / WYSZUKIWARKA KODÓW E-BRAMY") {
+                        GateField(searchQuery, { searchQuery = it }, "Szukaj kodu E-Bramy lub numeru awizacji")
+                        Button(enabled = searchQuery.isNotBlank(), onClick = {
+                            scope.launch { searchResults = withContext(Dispatchers.IO) { store.searchUnits(searchQuery) } }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("SZUKAJ W CAŁYM REJESTRZE") }
+                        searchResults.forEach { found ->
+                            Column(Modifier.fillMaxWidth().clickable {
+                                selected = deliveries.firstOrNull { it.id == found.deliveryId }
+                                scope.launch {
+                                    units = withContext(Dispatchers.IO) { store.listUnits(found.deliveryId) }
+                                    photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(found.deliveryId) }
+                                }
+                            }.padding(vertical = 5.dp)) {
+                                Text(found.externalCode + " • " + found.unitType + " • " + found.state.name, color = GATE_TEXT)
+                                Text("Otwórz dostawę: " + (deliveries.firstOrNull { it.id == found.deliveryId }?.reference ?: found.deliveryId), color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                if (selected != null) item {
+                    GatePanel("04 / PRZYJAZD, RAMPA I ZDJĘCIA — " + selected!!.reference) {
+                        Text(if (selected!!.arrivedAt == null) "Przyjazd niepotwierdzony" else "Przyjazd potwierdzony • rampa: " + (selected!!.ramp ?: "—"), color = if (selected!!.arrivedAt == null) GATE_MUTED else GATE_ACCENT)
+                        GateField(ramp, { ramp = it }, "Numer rampy")
+                        Button(enabled = !busy && ramp.isNotBlank() && selected!!.arrivedAt == null, onClick = {
+                            val deliveryId = selected!!.id
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { store.confirmArrival(deliveryId, ramp) }
+                                busy = false
+                                when (result) {
+                                    is GateResult.Success -> { message = "Potwierdzono przyjazd. Rampa: " + ramp; ramp = ""; refresh() }
+                                    is GateResult.Error -> message = result.message
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("POTWIERDŹ PRZYJAZD") }
+                        OutlinedButton(enabled = selected!!.arrivedAt != null, onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("DODAJ ZDJĘCIE DOSTAWY")
+                        }
+                        photos.forEach { photo ->
+                            Text("• " + photo.displayName, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -180,7 +255,13 @@ fun GateScreen() {
                     }
                 }
             }
-            Text("GATE LOCAL • brak zapisu do baz KapiKluska / T1.", color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
+            GatePanel("05 / DZIENNIK OPERACYJNY — ostatnie zdarzenia") {
+                if (auditEvents.isEmpty()) Text("Brak zarejestrowanych zdarzeń.", color = GATE_MUTED)
+                auditEvents.take(15).forEach { event ->
+                    Text(event.action + " • " + event.details, color = GATE_TEXT, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("GATE LOCAL • zdjęcia w pamięci prywatnej aplikacji • brak zapisu do baz KapiKluska / T1.", color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
