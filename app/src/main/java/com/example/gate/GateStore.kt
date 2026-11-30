@@ -265,4 +265,5 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             put("action", action); put("details", details); put("created_at", at)
         })
     }
-\n}\n
+
+}
