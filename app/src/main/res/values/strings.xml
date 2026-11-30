@@ -9,5 +9,5 @@
     <string name="firebase_messaging_sender_id" translatable="false">891749844649</string>
 
     <!-- Credential Manager expects the OAuth web client ID, not an Android client ID. -->
-    <string name="default_web_client_id" translatable="false">891749844649-fhpdod2vlq4odvkkf8r9r05n6vvm538d.apps.googleusercontent.com</string>
+    <string name="google_oauth_web_client_id" translatable="false">891749844649-fhpdod2vlq4odvkkf8r9r05n6vvm538d.apps.googleusercontent.com</string>
 </resources>
