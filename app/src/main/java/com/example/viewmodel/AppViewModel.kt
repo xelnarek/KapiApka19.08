@@ -654,10 +654,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         addAuditLog("SYSTEM", "Wyczyszczono historię rejestru zdarzeń audytowych.")
     }
 
+    fun playGateTone(kind: String) {
+        if (!audioEnabled.value) return
+        when (kind.uppercase(Locale.US)) {
+            "SUCCESS" -> ttsHelper.playBeepSuccess()
+            "DUPLICATE" -> ttsHelper.playBeepDuplicate()
+            "ERROR" -> ttsHelper.playBeepError()
+        }
+    }
+
     fun toggleCloudOnlineMode() {
         isCloudOnline.value = !isCloudOnline.value
         prefs.edit().putBoolean("is_cloud_online", isCloudOnline.value).apply()
-        activeUsersCount.value = if (isCloudOnline.value) 3 else 1
+        if (!isCloudOnline.value) {
+            activeUsersCount.value = 1
+        }
         speak(if (isCloudOnline.value) "Połączono z chmurą bazy danych. Skanery synchronizowane." else "Przełączono w tryb lokalny offline.")
         
         if (isCloudOnline.value) {
@@ -2158,7 +2169,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         sb.appendLine("--- 1. INFORMACJE ARCHITEKTONICZNE I KONFIGURACJA APLIKACJI ---")
         sb.appendLine("Nazwa Aplikacji: KapiKluska Warehouse Manager")
         sb.appendLine("Pakiet Główny Namespace: com.example")
-        sb.appendLine("Application ID: com.aistudio.kapikluska.kf5f")
+        sb.appendLine("Application ID: ${com.example.BuildConfig.APPLICATION_ID}")
         sb.appendLine("Stan Chmury Firestore: ${if (isCloudOnline.value) "ONLINE (Połączono z bazą)" else "OFFLINE (Tryb Lokalny)"}")
         sb.appendLine("Liczba Aktywnych Skanerów: ${activeUsersCount.value}")
         sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (" + geminiApiKey.value.take(6) + "...)" else "DOMYŚLNY LOKALNY"}")

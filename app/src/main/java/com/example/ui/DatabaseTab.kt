@@ -75,7 +75,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                 "DHL" -> AwbValidator.isDhl(it.awb)
                 "FEDEX" -> AwbValidator.isFedEx(it.awb)
                 "OCZEKIWANIE" -> it.status == "OCZEKIWANIE"
-                "ZOSTAJE" -> it.status == "ZOSTAJE"
+                "ZOSTAJE" -> it.dest == "ZOSTAJE" || it.status == "ZOSTAJE"
                 else -> it.dest == selectedSectorFilter
             }
             matchesQuery && matchesSector
@@ -250,7 +250,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                     if (searchQuery.isNotBlank()) {
                         IconButton(
                             onClick = { searchQuery = "" },
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Wyczyść", tint = TextSecondary, modifier = Modifier.size(16.dp))
                         }
@@ -730,30 +730,30 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                     IconButton(
                                         onClick = { viewModel.openPrintEditorForPackage(pkg) },
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Filled.Print, "Drukuj etykietę", tint = NeonZostaje, modifier = Modifier.size(17.dp))
+                                        Icon(Icons.Filled.Print, "Drukuj etykietę", tint = NeonZostaje, modifier = Modifier.size(18.dp))
                                     }
 
                                     IconButton(
                                         onClick = { activeTrackingPkg = pkg },
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, "Śledzenie", tint = NeonB25, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, "Śledzenie", tint = NeonB25, modifier = Modifier.size(17.dp))
                                     }
 
                                     IconButton(
                                         onClick = { activeDetailPkg = pkg },
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Filled.Info, "Detale", tint = NeonB10, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Filled.Info, "Detale", tint = NeonB10, modifier = Modifier.size(17.dp))
                                     }
 
                                     IconButton(
                                         onClick = { viewModel.deletePackage(pkg.id) },
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Filled.Delete, "Usuń", tint = NeonError, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Filled.Delete, "Usuń", tint = NeonError, modifier = Modifier.size(17.dp))
                                     }
                                 }
                             }

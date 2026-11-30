@@ -38,6 +38,8 @@ object GatePdfExporter {
         val stats = store.getStats()
         val audit = store.listAudit(50)
         val deliveryMap = deliveries.associateBy { it.id }
+        val unitsByDelivery = allUnits.groupBy { it.deliveryId }
+        val assignedShipments = computeAssignedShipmentsDatabase(deliveries, allUnits, dispatches, now)
 
         val opLabel = operatorName.trim().ifBlank { "Operator" }
         val collectedLines = mutableListOf<String>()
@@ -165,6 +167,14 @@ object GatePdfExporter {
                 } else {
                     deliveries.take(80).forEach { d ->
                         val sla = computeDeliveryTimeliness(d, now)
+                        val wSummary = computeDeliveryCumulativeWeight(d, unitsByDelivery[d.id].orEmpty())
+                        val weightPart = when {
+                            wSummary.weighedUnitsCount > 0 ->
+                                " • Waga sum.: ${formatGateWeightKg(wSummary.unitsGrossWeightSumKg)} kg (${wSummary.weighedUnitsCount}/${wSummary.totalUnitsCount})"
+                            d.grossWeightKg != null ->
+                                " • Waga dekl.: ${formatGateWeightKg(d.grossWeightKg)} kg"
+                            else -> ""
+                        }
                         val statusLabel = when {
                             d.reportSentAt != null -> "RAPORT WYSŁANY 100%"
                             d.closedAt != null -> "ZAMKNIĘTA"
@@ -176,7 +186,7 @@ object GatePdfExporter {
                         val adrPart = if (d.hasAdr) " • ADR(${d.formatAdrBadge()})" else ""
                         val cirPart = if (!d.cirStatus.isNullOrBlank()) " • C.I.R.: ${d.cirStatus}" else ""
                         val line = "${d.kind.name} ${d.reference}$bookingPart$hblPart • ${d.principal.ifBlank { d.supplier.ifBlank { "Brak zleceniodawcy" } }} • " +
-                            "Szt: ${d.actualUnits}/${d.plannedUnits} • Lokacja: ${d.alley}$adrPart$cirPart • $statusLabel • SLA: ${sla.label}"
+                            "Szt: ${d.actualUnits}/${d.plannedUnits}$weightPart • Alejka (bez reg.): ${d.alley}$adrPart$cirPart • $statusLabel • SLA: ${sla.label}"
                         val p = when {
                             sla.status == GateSlaStatus.DELAYED || sla.status == GateSlaStatus.OVERDUE_WAITING -> alertPaint
                             d.hasAdr -> warnPaint
@@ -212,8 +222,19 @@ object GatePdfExporter {
                     }
                 }
 
-                // Section 4: Dispatches
-                drawSectionHeader("4. WYDANIA I ZAŁADUNKI (${dispatches.size})")
+                // Section 4: Dispatches + Assigned Shipments DB
+                drawSectionHeader("4. BAZA PRZYPISANYCH WYSYŁEK I WYDAŃ (${assignedShipments.size} powiązań / ${dispatches.size} wydań)")
+                if (assignedShipments.isNotEmpty()) {
+                    assignedShipments.take(40).forEach { row ->
+                        val dispText = row.dispatch?.let { "${it.reference} (${it.vehicle}: ${it.loadedCount}/${it.unitCount})" }
+                            ?: "W strefie ${row.delivery.alley} (${row.stagingUnitsCount} szt.)"
+                        val wText = row.cumulativeWeightKg?.let { " • Waga sum.: ${formatGateWeightKg(it)} kg" }.orEmpty()
+                        drawWrappedLine(
+                            "${row.delivery.kind.name} ${row.delivery.reference} -> $dispText$wText",
+                            if (row.weekAlertSeverity == GateStagingAgeSeverity.OVERDUE) alertPaint else bodyPaint
+                        )
+                    }
+                }
                 if (dispatches.isEmpty()) {
                     drawWrappedLine("Brak wydań.")
                 } else {

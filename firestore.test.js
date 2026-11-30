@@ -336,3 +336,60 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
 
   await assertFails(aliceDb.collection("gate_drivers").doc("drv-1").delete());
 });
+
+test("Paczki active_users presence & multi-user GATE IN_STAGING unit cleanup succeed while LOADED deletes fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const nowMs = Date.now();
+  const validTs = new Date(nowMs - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("active_users").doc("Operator_1").set({
+      username: "Operator 1",
+      lastActive: nowMs,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("active_users").doc("Operator_1").set({
+      username: "",
+      lastActive: nowMs,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("gate_units").doc("unit-del-1").set({
+      deliveryId: "del-cfs-1",
+      externalCode: "0001596299",
+      unitType: "PALETA",
+      state: "IN_STAGING",
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      createdByUid: ALICE_UID,
+      updatedByUid: ALICE_UID,
+      serverCreatedAt: validTs,
+      serverUpdatedAt: validTs,
+    })
+  );
+
+  // Another authenticated operator can clean up an erroneous IN_STAGING scan
+  await assertSucceeds(bobDb.collection("gate_units").doc("unit-del-1").delete());
+
+  // Loaded unit cannot be deleted
+  await assertSucceeds(
+    aliceDb.collection("gate_units").doc("unit-loaded-1").set({
+      deliveryId: "del-cfs-1",
+      externalCode: "0001596298",
+      unitType: "KARTON",
+      state: "LOADED",
+      dispatchId: "disp-1",
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      createdByUid: ALICE_UID,
+      updatedByUid: ALICE_UID,
+      serverCreatedAt: validTs,
+      serverUpdatedAt: validTs,
+    })
+  );
+  await assertFails(aliceDb.collection("gate_units").doc("unit-loaded-1").delete());
+});
+

@@ -318,13 +318,31 @@ internal fun GatePhotoThumbnail(
     }
 }
 
+internal enum class GateScannerStatus { OK, DUPLICATE, ERROR, INFO }
+
+internal data class GateScannerFeedback(
+    val code: String,
+    val status: GateScannerStatus,
+    val message: String,
+    val progressLabel: String = ""
+)
+
 @Composable
 internal fun GateScannerDialog(
     title: String,
     subtitle: String,
-    onCodeScanned: (String) -> Unit,
+    continuousCapable: Boolean = false,
+    defaultContinuousMode: Boolean = false,
+    feedback: GateScannerFeedback? = null,
+    progressBadge: String? = null,
+    onCodeScanned: (code: String, isContinuous: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var isContinuous by remember(continuousCapable, defaultContinuousMode) {
+        mutableStateOf(continuousCapable && defaultContinuousMode)
+    }
+    var scanDelayMs by remember { mutableLongStateOf(3000L) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -357,6 +375,10 @@ internal fun GateScannerDialog(
                             Text(subtitle, color = TextMuted, fontSize = 11.sp)
                         }
                     }
+                    if (!progressBadge.isNullOrBlank()) {
+                        GateStatusBadge(progressBadge, NeonB25)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
@@ -366,11 +388,129 @@ internal fun GateScannerDialog(
                         Icon(Icons.Filled.Close, contentDescription = "Zamknij skaner", tint = TextPrimary)
                     }
                 }
+
+                if (continuousCapable) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GateChoiceButton(
+                            label = "POJEDYNCZY",
+                            selected = !isContinuous,
+                            modifier = Modifier.weight(1f),
+                            accent = NeonB25,
+                            testTagName = "gate_scanner_mode_single"
+                        ) { isContinuous = false }
+                        GateChoiceButton(
+                            label = "CIĄGŁY",
+                            selected = isContinuous,
+                            modifier = Modifier.weight(1f),
+                            accent = NeonZostaje,
+                            testTagName = "gate_scanner_mode_continuous"
+                        ) { isContinuous = true }
+                    }
+
+                    if (isContinuous) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Odstęp:", color = TextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            listOf(2000L to "2s", 3000L to "3s", 4000L to "4s").forEach { (delayVal, delayLabel) ->
+                                val selectedDelay = scanDelayMs == delayVal
+                                FilterChip(
+                                    selected = selectedDelay,
+                                    onClick = { scanDelayMs = delayVal },
+                                    label = {
+                                        Text(
+                                            text = delayLabel,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 CameraScannerView(
                     isScanningActive = true,
-                    scanMode = "single",
-                    onBarcodeScanned = onCodeScanned
+                    scanMode = if (isContinuous) "continuous" else "single",
+                    scanDelayMs = scanDelayMs,
+                    onBarcodeScanned = { code -> onCodeScanned(code, isContinuous) }
                 )
+
+                if (feedback != null) {
+                    val fbColor = when (feedback.status) {
+                        GateScannerStatus.OK -> NeonZostaje
+                        GateScannerStatus.DUPLICATE -> NeonWc
+                        GateScannerStatus.ERROR -> NeonError
+                        GateScannerStatus.INFO -> NeonB25
+                    }
+                    val fbLabel = when (feedback.status) {
+                        GateScannerStatus.OK -> "OK"
+                        GateScannerStatus.DUPLICATE -> "DUPLIKAT"
+                        GateScannerStatus.ERROR -> "BŁĄD"
+                        GateScannerStatus.INFO -> "INFO"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(fbColor.copy(alpha = 0.14f))
+                            .border(1.dp, fbColor.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = feedback.code,
+                                color = TextPrimary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (feedback.progressLabel.isNotBlank()) {
+                                    Text(
+                                        text = feedback.progressLabel,
+                                        color = NeonB25,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                GateStatusBadge(fbLabel, fbColor)
+                            }
+                        }
+                        Text(
+                            text = feedback.message,
+                            color = fbColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput, contentColor = TextPrimary),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("gate_scanner_done_button")
+                ) {
+                    Text(if (isContinuous) "GOTOWE / ZAMKNIJ SKANER" else "ZAMKNIJ", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                }
             }
         }
     }

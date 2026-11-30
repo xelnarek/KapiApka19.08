@@ -11,6 +11,8 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -30,6 +32,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     private var tts: TextToSpeech? = null
     private var isReady = false
     private var mediaPlayer: MediaPlayer? = null
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var toneGenerator: ToneGenerator? = try {
         ToneGenerator(AudioManager.STREAM_MUSIC, 100)
@@ -87,7 +90,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
      */
     fun playBeepDuplicate() {
         playPcmTone(duplicatePcmBuffer) {
-            CoroutineScope(Dispatchers.IO).launch {
+            ioScope.launch {
                 try {
                     toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 70)
                     kotlinx.coroutines.delay(100)
@@ -115,7 +118,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     }
 
     private fun playPcmTone(samples: ShortArray, fallback: () -> Unit) {
-        CoroutineScope(Dispatchers.IO).launch {
+        ioScope.launch {
             var played = false
             try {
                 val audioTrack = AudioTrack.Builder()
@@ -304,7 +307,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
         // Try OpenAI TTS if configured & requested
         if ((ttsMode == "ONLINE" || (ttsMode == "AUTO" && sanitizedOpenAiKey.isNotBlank())) && sanitizedOpenAiKey.isNotBlank()) {
-            CoroutineScope(Dispatchers.IO).launch {
+            ioScope.launch {
                 val success = speakWithOpenAi(spokenText, sanitizedOpenAiKey, openAiModel, openAiVoice)
                 if (!success) {
                     withContext(Dispatchers.Main) {
@@ -436,7 +439,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                 if (longMode) "Ostrzeżenie! Brak przesyłki w bazie danych magazynu" else "Brak paczki w bazie"
             uppercase.contains("WYMAGANE PRZYJĘCIE") ->
                 if (longMode) "Przesyłka w stanie wirtualnym. Wymagane przeskanowanie w trybie przyjęcia" else "Wymagane przyjęcie"
-            uppercase.contains("BRAK WYZNACZONEGO SEKTOA") || uppercase.contains("BRAK WYWOZU") ->
+            uppercase.contains("BRAK WYZNACZONEGO SEKTORA") || uppercase.contains("BRAK WYZNACZONEGO SEKTOA") || uppercase.contains("BRAK WYWOZU") ->
                 if (longMode) "Przesyłka na stanie magazynowym. Brak wyznaczonego sektora wywozu" else "Brak sektora wywozu"
 
             // Actions & Imports
@@ -451,6 +454,9 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
             // Fallback phonetic replacements for natural speech
             else -> text
+                .replace("KapiKluska Global", "KapiKluska Global", ignoreCase = true)
+                .replace("E-BRAMY", "e bramy", ignoreCase = true)
+                .replace("E-BRAMA", "e brama", ignoreCase = true)
                 .replace("B25", "be dwadzieścia pięć")
                 .replace("B10", "be dziesięć")
                 .replace("WC", "wu ce")
@@ -460,10 +466,13 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                 .replace("DHL", "de ha el")
                 .replace("FEDEX", "fed eks")
                 .replace("DTA", "de te a")
+                .replace("TIR", "tir")
+                .replace("CFS", "ce ef es")
         }
     }
 
     fun shutdown() {
+        ioScope.cancel()
         toneGenerator?.release()
         toneGenerator = null
         tts?.stop()

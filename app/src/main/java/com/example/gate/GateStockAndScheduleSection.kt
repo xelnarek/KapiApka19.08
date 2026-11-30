@@ -67,7 +67,7 @@ internal fun GateWarehouseStockTable(
 
     GateSectionCard(
         title = "STANY MAGAZYNOWE CFS (${filteredRows.size})",
-        subtitle = "Zestawienie przesyłek na stanie z kolumnami ADR, File/HBL, Ilość, Lokacja i Waga",
+        subtitle = "Zestawienie przesyłek w strefach kontenerowych (bez regałów) • ADR, File/HBL, Ilość i Waga sumaryczna",
         accent = NeonZostaje
     ) {
         Row(
@@ -128,8 +128,8 @@ internal fun GateWarehouseStockTable(
                     StockHeaderCell("Numer przesyłki", 136.dp)
                     StockHeaderCell("File / HBL", 122.dp)
                     StockHeaderCell("Ilość", 82.dp)
-                    StockHeaderCell("Lokacja", 96.dp)
-                    StockHeaderCell("Waga", 96.dp)
+                    StockHeaderCell("Lokacja", 104.dp)
+                    StockHeaderCell("Waga sum.", 116.dp)
                 }
                 HorizontalDivider(color = BorderDark)
 
@@ -141,7 +141,7 @@ internal fun GateWarehouseStockTable(
                         .distinct()
                         .joinToString(", ")
                         .ifBlank { "—" }
-                    val weightVal = delUnits.mapNotNull { it.grossWeightKg }.takeIf { it.isNotEmpty() }?.sum() ?: d.grossWeightKg
+                    val wSummary = computeDeliveryCumulativeWeight(d, delUnits)
                     val rowBg = if (idx % 2 == 0) SurfaceDark else SurfaceInput.copy(alpha = 0.7f)
 
                     Row(
@@ -222,17 +222,35 @@ internal fun GateWarehouseStockTable(
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(96.dp)
+                            modifier = Modifier.width(104.dp)
                         )
 
-                        // Waga
-                        Text(
-                            text = weightVal?.let { "${it.toInt()} kg" } ?: "--",
-                            color = TextSecondary,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            modifier = Modifier.width(96.dp)
-                        )
+                        // Waga sumaryczna
+                        Column(modifier = Modifier.width(116.dp)) {
+                            Text(
+                                text = when {
+                                    wSummary.weighedUnitsCount > 0 -> "${formatGateWeightKg(wSummary.unitsGrossWeightSumKg)} kg"
+                                    wSummary.declaredGrossWeightKg != null -> "${formatGateWeightKg(wSummary.declaredGrossWeightKg)} kg"
+                                    else -> "--"
+                                },
+                                color = if (wSummary.weighedUnitsCount > 0) NeonZostaje else TextSecondary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                            if (wSummary.weighedUnitsCount > 0) {
+                                Text(
+                                    text = "zważ. ${wSummary.weighedUnitsCount}/${wSummary.totalUnitsCount}" +
+                                        (wSummary.declaredGrossWeightKg?.let { " (dekl. ${formatGateWeightKg(it)})" }.orEmpty()),
+                                    color = TextMuted,
+                                    fontSize = 8.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (wSummary.declaredGrossWeightKg != null) {
+                                Text("deklarowana", color = TextMuted, fontSize = 8.5.sp)
+                            }
+                        }
                     }
                     HorizontalDivider(color = BorderDark.copy(alpha = 0.55f))
                 }

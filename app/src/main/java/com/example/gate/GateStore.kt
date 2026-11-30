@@ -1315,23 +1315,141 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     }
 
     @Synchronized
-    fun scanForDispatch(dispatchId: String, externalCode: String, operatorName: String = ""): GateResult<GateUnit> {
+    fun verifyAndLoadForDispatch(
+        dispatchId: String,
+        externalCode: String,
+        operatorName: String = ""
+    ): GateDispatchScanOutcome {
         val code = externalCode.trim()
-        if (code.isBlank()) return GateResult.Error("Zeskanuj kod E-Bramy.")
+        if (code.isBlank()) {
+            return GateDispatchScanOutcome(
+                verdict = GateDispatchScanVerdict.UNKNOWN_CODE,
+                scannedCode = code,
+                dispatchId = dispatchId,
+                message = "Zeskanuj kod E-Bramy."
+            )
+        }
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
-            val unit = db.rawQuery(
-                """SELECT $UNIT_SELECT_COLS_ALIASED
-                   FROM gate_units u JOIN gate_dispatch_units du ON du.unit_id=u.id WHERE du.dispatch_id=? AND u.external_code=?""",
-                arrayOf(dispatchId, code)
-            ).use { c ->
-                if (!c.moveToFirst()) return GateResult.Error("Kod $code nie należy do tego wydania.")
-                c.toGateUnit()
+
+            fun loadProgressSummary(): Triple<Pair<Int, Int>, Double, Double> {
+                return db.rawQuery(
+                    """SELECT COUNT(*),
+                              COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+                              COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN COALESCE(u.gross_weight_kg, 0.0) ELSE 0.0 END), 0.0),
+                              COALESCE(SUM(COALESCE(u.gross_weight_kg, 0.0)), 0.0)
+                       FROM gate_dispatch_units du
+                       JOIN gate_units u ON u.id = du.unit_id
+                       WHERE du.dispatch_id=?""",
+                    arrayOf(dispatchId)
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        Triple(c.getInt(1) to c.getInt(0), c.getDouble(2), c.getDouble(3))
+                    } else {
+                        Triple(0 to 0, 0.0, 0.0)
+                    }
+                }
             }
-            if (unit.state == GateUnitState.BLOCKED) return GateResult.Error("Jednostka $code jest ZABLOKOWANA.")
-            if (unit.state == GateUnitState.LOADED) return GateResult.Error("Jednostka została już zeskanowana.")
-            if (unit.dispatchId != dispatchId) return GateResult.Error("Jednostka należy do innego wydania.")
+
+            val unit = db.rawQuery(
+                "SELECT $UNIT_SELECT_COLS FROM gate_units WHERE external_code=?",
+                arrayOf(code)
+            ).use { c ->
+                if (!c.moveToFirst()) null else c.toGateUnit()
+            }
+
+            val (countsBefore, loadedKgBefore, totalKgBefore) = loadProgressSummary()
+
+            if (unit == null) {
+                return GateDispatchScanOutcome(
+                    verdict = GateDispatchScanVerdict.UNKNOWN_CODE,
+                    scannedCode = code,
+                    dispatchId = dispatchId,
+                    message = "Nieznany kod E-Bramy: $code. Brak jednostki w rejestrze KapiKluska Global.",
+                    loadedCount = countsBefore.first,
+                    totalCount = countsBefore.second,
+                    loadedWeightKg = loadedKgBefore,
+                    totalWeightKg = totalKgBefore
+                )
+            }
+
+            if (unit.state == GateUnitState.BLOCKED) {
+                return GateDispatchScanOutcome(
+                    verdict = GateDispatchScanVerdict.BLOCKED,
+                    scannedCode = code,
+                    dispatchId = dispatchId,
+                    message = "Jednostka $code jest ZABLOKOWANA (kwarantanna)${unit.blockedReason?.let { ": $it" }.orEmpty()}.",
+                    unit = unit,
+                    loadedCount = countsBefore.first,
+                    totalCount = countsBefore.second,
+                    loadedWeightKg = loadedKgBefore,
+                    totalWeightKg = totalKgBefore
+                )
+            }
+
+            val assignedDispatchId = unit.dispatchId ?: db.rawQuery(
+                "SELECT dispatch_id FROM gate_dispatch_units WHERE unit_id=?",
+                arrayOf(unit.id)
+            ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+            if (assignedDispatchId == null) {
+                val locInfo = unit.location.takeIf { it.isNotBlank() }?.let { " w strefie $it" } ?: " w strefie"
+                return GateDispatchScanOutcome(
+                    verdict = GateDispatchScanVerdict.UNASSIGNED_IN_STAGING,
+                    scannedCode = code,
+                    dispatchId = dispatchId,
+                    message = "Kod $code znajduje się$locInfo, ale nie jest przypisany do tego załadunku kontenera/TIR.",
+                    unit = unit,
+                    loadedCount = countsBefore.first,
+                    totalCount = countsBefore.second,
+                    loadedWeightKg = loadedKgBefore,
+                    totalWeightKg = totalKgBefore
+                )
+            }
+
+            if (assignedDispatchId != dispatchId) {
+                var otherRef: String? = null
+                var otherVehicle: String? = null
+                db.rawQuery(
+                    "SELECT reference, vehicle FROM gate_dispatches WHERE id=?",
+                    arrayOf(assignedDispatchId)
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        otherRef = c.getString(0)
+                        otherVehicle = c.getString(1)
+                    }
+                }
+                val targetLabel = listOfNotNull(otherRef, otherVehicle?.let { "($it)" }).joinToString(" ").ifBlank { assignedDispatchId }
+                return GateDispatchScanOutcome(
+                    verdict = GateDispatchScanVerdict.WRONG_DISPATCH,
+                    scannedCode = code,
+                    dispatchId = dispatchId,
+                    message = "BŁĘDNY ZAŁADUNEK! Kod $code przypisano do innego wydania: $targetLabel.",
+                    unit = unit,
+                    conflictingDispatchRef = otherRef,
+                    conflictingVehicle = otherVehicle,
+                    loadedCount = countsBefore.first,
+                    totalCount = countsBefore.second,
+                    loadedWeightKg = loadedKgBefore,
+                    totalWeightKg = totalKgBefore
+                )
+            }
+
+            if (unit.state == GateUnitState.LOADED) {
+                return GateDispatchScanOutcome(
+                    verdict = GateDispatchScanVerdict.DUPLICATE_LOADED,
+                    scannedCode = code,
+                    dispatchId = dispatchId,
+                    message = "Duplikat: jednostka $code została już załadowana (${countsBefore.first}/${countsBefore.second}).",
+                    unit = unit,
+                    loadedCount = countsBefore.first,
+                    totalCount = countsBefore.second,
+                    loadedWeightKg = loadedKgBefore,
+                    totalWeightKg = totalKgBefore
+                )
+            }
+
             val now = System.currentTimeMillis()
             db.beginTransaction()
             try {
@@ -1357,9 +1475,36 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             } finally {
                 if (db.inTransaction()) db.endTransaction()
             }
-            GateResult.Success(unit.copy(state = GateUnitState.LOADED, updatedAt = now))
+            val updatedUnit = unit.copy(state = GateUnitState.LOADED, updatedAt = now)
+            val (countsAfter, loadedKgAfter, totalKgAfter) = loadProgressSummary()
+            GateDispatchScanOutcome(
+                verdict = GateDispatchScanVerdict.LOADED_OK,
+                scannedCode = code,
+                dispatchId = dispatchId,
+                message = "Potwierdzono załadunek: $code (${countsAfter.first}/${countsAfter.second})",
+                unit = updatedUnit,
+                loadedCount = countsAfter.first,
+                totalCount = countsAfter.second,
+                loadedWeightKg = loadedKgAfter,
+                totalWeightKg = totalKgAfter
+            )
         } catch (_: Exception) {
-            GateResult.Error("Błąd podczas weryfikacji skanu załadunkowego.")
+            GateDispatchScanOutcome(
+                verdict = GateDispatchScanVerdict.UNKNOWN_CODE,
+                scannedCode = code,
+                dispatchId = dispatchId,
+                message = "Błąd podczas weryfikacji skanu załadunkowego."
+            )
+        }
+    }
+
+    @Synchronized
+    fun scanForDispatch(dispatchId: String, externalCode: String, operatorName: String = ""): GateResult<GateUnit> {
+        val outcome = verifyAndLoadForDispatch(dispatchId, externalCode, operatorName)
+        return if (outcome.isSuccess && outcome.unit != null) {
+            GateResult.Success(outcome.unit)
+        } else {
+            GateResult.Error(outcome.message)
         }
     }
 

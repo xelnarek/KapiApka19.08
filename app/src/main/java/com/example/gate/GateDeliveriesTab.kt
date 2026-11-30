@@ -48,6 +48,7 @@ private val DeliveriesVioletLocation = Color(0xFFB388FF)
 internal fun GateDeliveriesTab(
     deliveries: List<GateDelivery>,
     dispatches: List<GateDispatch>,
+    allUnits: List<GateUnit> = emptyList(),
     selectedDelivery: GateDelivery?,
     units: List<GateUnit>,
     photos: List<GatePhoto>,
@@ -369,7 +370,12 @@ internal fun GateDeliveriesTab(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                             )
                         }
-                        GateTextField(alley, { alley = it.uppercase() }, "Lokacja / Alejka (np. ML-10) *", testTagName = "gate_delivery_alley_input")
+                        GateTextField(
+                            value = alley,
+                            onValueChange = { alley = it.uppercase() },
+                            label = "Alejka / Strefa kontenerowa (bez regałów, np. ML-10) *",
+                            testTagName = "gate_delivery_alley_input"
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -384,6 +390,14 @@ internal fun GateDeliveriesTab(
                                 )
                             }
                         }
+                        val selectedZoneInfo = findGateAlleyZoneInfo(alley)
+                        Text(
+                            text = selectedZoneInfo?.let { "${it.title}: ${it.description}" }
+                                ?: "Strefa posadzkowa kontenerowa (bez składowania regałowego) — załadunek w tym samym tygodniu.",
+                            color = DeliveriesVioletLocation,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
 
                         Text("Okno czasowe rampy (Forecast E-Bramy):", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -609,14 +623,20 @@ internal fun GateDeliveriesTab(
                         Text("Dodaj nową przesyłkę CFS albo wyczyść filtry.", color = TextMuted, fontSize = 11.sp)
                     }
                 } else {
+                    val unitsByDelivery = remember(allUnits) { allUnits.groupBy { it.deliveryId } }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         filteredDeliveries.forEach { d ->
                             val isSelected = selectedDelivery?.id == d.id
                             val deliveryPhotos = photosByDelivery[d.id].orEmpty()
+                            val deliveryUnits = unitsByDelivery[d.id].orEmpty()
+                            val weightSummary = remember(d, deliveryUnits) {
+                                computeDeliveryCumulativeWeight(d, deliveryUnits)
+                            }
 
                             if (modeFilter == GateDeliveryModeFilter.IMPORT_DEVANNING || (d.kind == GateDeliveryKind.IMPORT && deliveryPhotos.isNotEmpty())) {
                                 GateImportDevanningHeroCard(
                                     delivery = d,
+                                    deliveryUnits = deliveryUnits,
                                     deliveryPhotos = deliveryPhotos,
                                     isSelected = isSelected,
                                     onClick = { onSelectDelivery(d) },
@@ -688,11 +708,18 @@ internal fun GateDeliveriesTab(
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
+                                        val weightLabel = when {
+                                            weightSummary.weighedUnitsCount > 0 ->
+                                                "Suma: ${formatGateWeightKg(weightSummary.unitsGrossWeightSumKg)} kg (${weightSummary.weighedUnitsCount}/${weightSummary.totalUnitsCount})"
+                                            d.grossWeightKg != null ->
+                                                "Dekl.: ${formatGateWeightKg(d.grossWeightKg)} kg"
+                                            else -> "Waga: —"
+                                        }
                                         Text(
-                                            text = "Lokacja: ${d.alley} • ${d.grossWeightKg?.toInt() ?: "—"} kg",
+                                            text = "Alejka: ${d.alley} • $weightLabel",
                                             color = DeliveriesVioletLocation,
                                             fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.5.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
@@ -817,6 +844,7 @@ internal fun GateDeliveriesTab(
                         delivery = selectedDelivery,
                         units = units,
                         photos = photos,
+                        dispatches = dispatches,
                         canEdit = canReceive,
                         busy = busy,
                         onEditDossier = { onOpenEditDossier(selectedDelivery) },
@@ -857,13 +885,20 @@ internal fun GateDeliveriesTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "PALETY / OPAKOWANIA (${units.size})",
-                            color = NeonZostaje,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "PALETY / OPAKOWANIA (${units.size})",
+                                color = NeonZostaje,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "1 kod E-Bramy = 1 paleta lub karton • bez regałów",
+                                color = TextMuted,
+                                fontSize = 9.5.sp
+                            )
+                        }
                         if (canReceive && !isClosed && selectedDelivery.arrivedAt != null) {
                             TextButton(
                                 onClick = { showAddPalletForm = !showAddPalletForm },

@@ -55,11 +55,15 @@ private val DossierAdrOrange = Color(0xFFFF8F00)
 @Composable
 internal fun GateImportDevanningHeroCard(
     delivery: GateDelivery,
+    deliveryUnits: List<GateUnit> = emptyList(),
     deliveryPhotos: List<GatePhoto>,
     isSelected: Boolean,
     onClick: () -> Unit,
     onPreviewPhoto: (GatePhoto) -> Unit
 ) {
+    val weightSummary = remember(delivery, deliveryUnits) {
+        computeDeliveryCumulativeWeight(delivery, deliveryUnits)
+    }
     val leadPhoto = deliveryPhotos.firstOrNull()
     val isCompleted = delivery.closedAt != null || delivery.reportSentAt != null
     val progressPct = remember(delivery.actualUnits, delivery.plannedUnits, delivery.closedAt, delivery.reportSentAt) {
@@ -199,7 +203,11 @@ internal fun GateImportDevanningHeroCard(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${delivery.actualUnits}/${delivery.plannedUnits} szt.",
+                    text = buildString {
+                        append("${delivery.actualUnits}/${delivery.plannedUnits} szt.")
+                        val w = weightSummary.effectiveTotalWeightKg
+                        if (w != null) append(" • ${formatGateWeightKg(w)} kg")
+                    },
                     color = TextSecondary,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.5.sp
@@ -261,6 +269,7 @@ internal fun GateShipmentDossierAndNavSection(
     delivery: GateDelivery,
     units: List<GateUnit>,
     photos: List<GatePhoto>,
+    dispatches: List<GateDispatch> = emptyList(),
     canEdit: Boolean,
     busy: Boolean,
     onEditDossier: () -> Unit,
@@ -281,9 +290,12 @@ internal fun GateShipmentDossierAndNavSection(
             .joinToString(", ")
             .ifBlank { "—" }
     }
-    val actualWeightSum = remember(units, delivery.grossWeightKg) {
-        val unitWeights = units.mapNotNull { it.grossWeightKg }
-        if (unitWeights.isNotEmpty()) unitWeights.sum() else delivery.grossWeightKg
+    val weightSummary = remember(delivery, units) {
+        computeDeliveryCumulativeWeight(delivery, units)
+    }
+    val linkedDispatches = remember(units, dispatches) {
+        val ids = units.mapNotNull { it.dispatchId }.toSet()
+        dispatches.filter { it.id in ids }
     }
     val statusText = when {
         delivery.closedAt != null && delivery.reportSentAt != null -> "Przyjęto i zaraportowano"
@@ -397,16 +409,28 @@ internal fun GateShipmentDossierAndNavSection(
 
                 DossierKeyValueRow(
                     label = "Łączna ilość:",
-                    value = "${delivery.plannedUnits} szt. (${units.size} rozłożono na paletach)",
+                    value = "${delivery.plannedUnits} szt. (${units.size} rozłożono na paletach/kartonach)",
                     valueColor = NeonZostaje
                 )
                 DossierKeyValueRow(
-                    label = "Deklarowana waga brutto:",
+                    label = "Deklarowana waga dostawy:",
                     value = delivery.grossWeightKg?.let { "${formatWeight(it)} kg" } ?: "Nie podano"
                 )
                 DossierKeyValueRow(
-                    label = "Rzeczywista waga brutto:",
-                    value = actualWeightSum?.let { "${formatWeight(it)} kg (na podstawie danych przesyłki)" } ?: "Nie podano"
+                    label = "Waga sumaryczna jednostek (${weightSummary.weighedUnitsCount}/${weightSummary.totalUnitsCount}):",
+                    value = when {
+                        weightSummary.weighedUnitsCount > 0 -> {
+                            val diffText = weightSummary.weightDifferenceKg?.let { d ->
+                                val sign = if (d >= 0) "+" else ""
+                                " (różnica: $sign${formatGateWeightKg(d)} kg)"
+                            }.orEmpty()
+                            "${formatWeight(weightSummary.unitsGrossWeightSumKg)} kg$diffText"
+                        }
+                        delivery.grossWeightKg != null -> "${formatWeight(delivery.grossWeightKg)} kg (wg deklaracji dostawy)"
+                        else -> "Nie podano"
+                    },
+                    valueColor = if (weightSummary.weighedUnitsCount > 0) NeonZostaje else TextPrimary,
+                    mono = weightSummary.weighedUnitsCount > 0
                 )
                 DossierKeyValueRow(
                     label = "Plomby na przesyłce:",
@@ -416,10 +440,21 @@ internal fun GateShipmentDossierAndNavSection(
                 DossierKeyValueRow("ETD:", delivery.etd.ifBlank { "Nie określono" })
                 DossierKeyValueRow("Pochodzenie przesyłki:", delivery.originKind.ifBlank { "PIERWOTNE" })
                 DossierKeyValueRow(
-                    label = "Użyte lokacje:",
-                    value = usedLocations,
+                    label = "Strefa kontenerowa (bez regałów):",
+                    value = "$usedLocations • załadunek w tym samym tygodniu",
                     valueColor = DossierVioletLocation,
                     mono = true
+                )
+                DossierKeyValueRow(
+                    label = "Przypisane kontenery / TIRY:",
+                    value = if (linkedDispatches.isEmpty()) {
+                        if (units.any { it.state == GateUnitState.IN_STAGING }) "W strefie — gotowe do przypisania" else "Brak przypisanych wydań"
+                    } else {
+                        linkedDispatches.joinToString("; ") { disp ->
+                            "${disp.reference} (${disp.vehicle}: ${disp.loadedCount}/${disp.unitCount})"
+                        }
+                    },
+                    valueColor = if (linkedDispatches.isEmpty()) NeonWc else NeonB10
                 )
                 DossierKeyValueRow(
                     label = "Informacje o ADR:",

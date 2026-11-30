@@ -249,7 +249,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                             ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(40.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Text(
                                 if (showOptionsPanel) "UKRYJ OPCJE" else "POKAŻ OPCJE",
@@ -316,7 +316,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         onClick = { showAdminPinDialog = true },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(40.dp),
+                                        modifier = Modifier.height(48.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
                                         Text("PIN ADMINA", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -450,7 +450,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
                                     border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
                                     Icon(Icons.Filled.Sync, contentDescription = null, tint = NeonError, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))

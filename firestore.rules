@@ -69,6 +69,18 @@ service cloud.firestore {
       allow write: if true;
     }
 
+    match /active_users/{userId} {
+      allow read: if true;
+      allow write: if isSafeDocId(userId)
+        && request.resource.data.keys().hasAll(['username', 'lastActive'])
+        && request.resource.data.keys().hasOnly(['username', 'lastActive'])
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 1
+        && request.resource.data.username.size() <= 140
+        && request.resource.data.lastActive is int
+        && request.resource.data.lastActive >= 0;
+    }
+
     // -------------------------------------------------------------------------
     // KapiKluska Global (GATE / CFS) Collections
     // -------------------------------------------------------------------------
@@ -305,8 +317,7 @@ service cloud.firestore {
         && immutableCreatorPreserved();
       allow delete: if isNonAnonymousUser()
         && isSafeDocId(unitId)
-        && resource.data.state == 'IN_STAGING'
-        && resource.data.createdByUid == request.auth.uid;
+        && resource.data.state == 'IN_STAGING';
     }
 
     match /gate_dispatches/{dispatchId} {

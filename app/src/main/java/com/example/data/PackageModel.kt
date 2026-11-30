@@ -1,7 +1,11 @@
 package com.example.data
 
+import androidx.annotation.Keep
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
 
+@Keep
+@IgnoreExtraProperties
 data class PackageModel(
     @DocumentId val id: String = "",
     val awb: String = "",
@@ -39,6 +43,8 @@ data class GalleryImage(
     val base64Data: String = ""
 )
 
+@Keep
+@IgnoreExtraProperties
 data class WarehouseLogEntry(
     val id: String = java.util.UUID.randomUUID().toString(),
     val timestamp: String = "",

@@ -450,22 +450,27 @@ class GateCloudSyncRepository(context: Context) {
                 }
                 val unit = store.getUnitById(item.entityId) ?: return
                 val cleanOrigin = unit.origin.takeIf { it == "OBCE" || it == "PIERWOTNE" } ?: "OBCE"
+                val cleanUnitType = unit.unitType.trim().ifBlank { "PALETA" }.take(60)
+                val cleanPackageCount = unit.packageCount.coerceIn(1, 100000)
+                val cleanLengthCm = unit.lengthCm?.takeIf { it > 0.0 }
+                val cleanWidthCm = unit.widthCm?.takeIf { it > 0.0 }
+                val cleanHeightCm = unit.heightCm?.takeIf { it > 0.0 }
                 val existing = docRef.get().await()
                 if (!existing.exists()) {
                     val data = buildMap<String, Any> {
                         put("deliveryId", unit.deliveryId)
                         put("externalCode", unit.externalCode)
-                        put("unitType", unit.unitType)
-                        unit.lengthCm?.let { put("lengthCm", it) }
-                        unit.widthCm?.let { put("widthCm", it) }
-                        unit.heightCm?.let { put("heightCm", it) }
+                        put("unitType", cleanUnitType)
+                        cleanLengthCm?.let { put("lengthCm", it) }
+                        cleanWidthCm?.let { put("widthCm", it) }
+                        cleanHeightCm?.let { put("heightCm", it) }
                         put("state", unit.state.name)
                         unit.dispatchId?.let { put("dispatchId", it) }
                         unit.blockedReason?.let { put("blockedReason", it) }
                         unit.blockedAt?.let { put("blockedAt", it) }
                         put("origin", cleanOrigin)
-                        put("packageCount", unit.packageCount.coerceAtLeast(0))
-                        unit.grossWeightKg?.let { put("grossWeightKg", it) }
+                        put("packageCount", cleanPackageCount)
+                        unit.grossWeightKg?.takeIf { it >= 0.0 }?.let { put("grossWeightKg", it) }
                         put("location", unit.location)
                         unit.sealNumber?.takeIf { it.isNotBlank() }?.let { put("sealNumber", it) }
                         put("createdBy", unit.createdBy)
@@ -481,17 +486,17 @@ class GateCloudSyncRepository(context: Context) {
                     val updates = mapOf<String, Any>(
                         "deliveryId" to unit.deliveryId,
                         "externalCode" to unit.externalCode,
-                        "unitType" to unit.unitType,
-                        "lengthCm" to (unit.lengthCm ?: FieldValue.delete()),
-                        "widthCm" to (unit.widthCm ?: FieldValue.delete()),
-                        "heightCm" to (unit.heightCm ?: FieldValue.delete()),
+                        "unitType" to cleanUnitType,
+                        "lengthCm" to (cleanLengthCm ?: FieldValue.delete()),
+                        "widthCm" to (cleanWidthCm ?: FieldValue.delete()),
+                        "heightCm" to (cleanHeightCm ?: FieldValue.delete()),
                         "state" to unit.state.name,
                         "dispatchId" to (unit.dispatchId ?: FieldValue.delete()),
                         "blockedReason" to (unit.blockedReason ?: FieldValue.delete()),
                         "blockedAt" to (unit.blockedAt ?: FieldValue.delete()),
                         "origin" to cleanOrigin,
-                        "packageCount" to unit.packageCount.coerceAtLeast(0),
-                        "grossWeightKg" to (unit.grossWeightKg ?: FieldValue.delete()),
+                        "packageCount" to cleanPackageCount,
+                        "grossWeightKg" to (unit.grossWeightKg?.takeIf { it >= 0.0 } ?: FieldValue.delete()),
                         "location" to unit.location,
                         "sealNumber" to (unit.sealNumber?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
                         "createdBy" to unit.createdBy,

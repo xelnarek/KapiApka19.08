@@ -26,13 +26,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 
+private enum class AssignedShipmentFilter(val label: String) {
+    ALL("Wszystkie"),
+    STAGING_ONLY("Do przypisania"),
+    IN_LOADING("W załadunku"),
+    LOADED("Załadowane")
+}
+
 @Composable
 internal fun GateDispatchesTab(
     dispatches: List<GateDispatch>,
     deliveries: List<GateDelivery>,
+    allUnits: List<GateUnit> = emptyList(),
     availableStagingUnits: List<GateUnit>,
     activeDispatchId: String?,
     activeDispatchUnits: List<GateDispatchUnitItem>,
+    lastLoadOutcome: GateDispatchScanOutcome? = null,
     reopenHistory: List<GateDispatchReopenEvent>,
     allReopenHistory: List<GateDispatchReopenEvent>,
     canDispatch: Boolean,
@@ -71,6 +80,8 @@ internal fun GateDispatchesTab(
     var slotRamp by remember { mutableStateOf(GATE_STANDARD_RAMPS.first()) }
     var slotWindow by remember { mutableStateOf(GATE_SLOT_WINDOWS[1]) }
 
+    var assignedFilter by remember { mutableStateOf(AssignedShipmentFilter.ALL) }
+
     val selectedCodesSet = remember(dispatchCodesText) {
         dispatchCodesText.split(',', '\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
     }
@@ -84,7 +95,9 @@ internal fun GateDispatchesTab(
     LaunchedEffect(scannedCreateCode) {
         if (scannedCreateCode.isNotBlank()) {
             val current = dispatchCodesText.split(',', '\n').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
-            if (scannedCreateCode !in current) current.add(scannedCreateCode)
+            scannedCreateCode.split(',', '\n').map { it.trim() }.filter { it.isNotBlank() }.forEach { incoming ->
+                if (incoming !in current) current.add(incoming)
+            }
             dispatchCodesText = current.joinToString(", ")
             onScannedCreateCodeConsumed()
         }
@@ -101,6 +114,18 @@ internal fun GateDispatchesTab(
     val openDispatches = remember(dispatches) { dispatches.filter { it.completedAt == null } }
     val closedDispatches = remember(dispatches) { dispatches.filter { it.completedAt != null } }
     val activeDispatch = remember(dispatches, activeDispatchId) { dispatches.firstOrNull { it.id == activeDispatchId } }
+    val deliveriesById = remember(deliveries) { deliveries.associateBy { it.id } }
+    val assignedShipmentsDb = remember(deliveries, allUnits, dispatches) {
+        computeAssignedShipmentsDatabase(deliveries, allUnits, dispatches)
+    }
+    val filteredAssignedDb = remember(assignedShipmentsDb, assignedFilter) {
+        when (assignedFilter) {
+            AssignedShipmentFilter.ALL -> assignedShipmentsDb
+            AssignedShipmentFilter.STAGING_ONLY -> assignedShipmentsDb.filter { it.dispatch == null && it.stagingUnitsCount > 0 }
+            AssignedShipmentFilter.IN_LOADING -> assignedShipmentsDb.filter { it.dispatch != null && it.dispatch.completedAt == null }
+            AssignedShipmentFilter.LOADED -> assignedShipmentsDb.filter { it.dispatch?.completedAt != null }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -109,6 +134,114 @@ internal fun GateDispatchesTab(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Baza przypisanych wysyłek (Dostawy <-> Kontenery / TIRY)
+        item(key = "gate_assigned_shipments_db") {
+            GateSectionCard(
+                title = "BAZA PRZYPISANYCH WYSYŁEK (${filteredAssignedDb.size})",
+                subtitle = "Eksport i import ze stref kontenerowych (bez regałów • załadunek w tym samym tygodniu) powiązany z kontenerami / TIR-ami.",
+                accent = NeonZostaje
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssignedShipmentFilter.entries.forEach { f ->
+                        FilterChip(
+                            selected = assignedFilter == f,
+                            onClick = { assignedFilter = f },
+                            label = { Text(f.label, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+                if (filteredAssignedDb.isEmpty()) {
+                    Text(
+                        text = "Brak wysyłek pasujących do filtra. Przyjmij dostawę na alejkę lub utwórz wydanie kontenerowe.",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filteredAssignedDb.take(15).forEach { row ->
+                            val disp = row.dispatch
+                            val isCompleted = disp?.completedAt != null
+                            val borderColor = when {
+                                isCompleted -> NeonZostaje.copy(alpha = 0.55f)
+                                disp != null -> NeonB10.copy(alpha = 0.65f)
+                                row.weekAlertSeverity == GateStagingAgeSeverity.OVERDUE -> NeonError.copy(alpha = 0.65f)
+                                else -> NeonWc.copy(alpha = 0.55f)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SurfaceInput)
+                                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (disp != null && disp.completedAt == null && canDispatch) {
+                                            onSelectActiveDispatch(disp.id)
+                                        } else if (disp == null && canDispatch) {
+                                            val matchingCodes = availableStagingUnits
+                                                .filter { it.deliveryId == row.delivery.id }
+                                                .map { it.externalCode }
+                                            if (matchingCodes.isNotEmpty()) {
+                                                val merged = (selectedCodesSet + matchingCodes).toList()
+                                                dispatchCodesText = merged.joinToString(", ")
+                                                if (dispatchRef.isBlank()) {
+                                                    dispatchRef = "WYD-${row.delivery.bookingRef.ifBlank { row.delivery.reference }}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${row.delivery.kind.name} • ${row.delivery.reference}",
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    GateStatusBadge(
+                                        text = when {
+                                            isCompleted -> "ZAŁADOWANE"
+                                            disp != null -> "${disp.loadedCount}/${disp.unitCount} NA AUTA"
+                                            else -> "W STREFIE: ${row.stagingUnitsCount}"
+                                        },
+                                        color = when {
+                                            isCompleted -> NeonZostaje
+                                            disp != null -> NeonB10
+                                            else -> NeonWc
+                                        }
+                                    )
+                                }
+                                val metaLine = buildString {
+                                    append("Alejka: ${row.delivery.alley}")
+                                    if (row.delivery.bookingRef.isNotBlank()) append(" • Booking: ${row.delivery.bookingRef}")
+                                    row.cumulativeWeightKg?.let { append(" • Waga sum.: ${formatGateWeightKg(it)} kg") }
+                                }
+                                Text(metaLine, color = TextSecondary, fontSize = 10.5.sp)
+                                Text(
+                                    text = if (disp != null) {
+                                        "Kontener / TIR: ${disp.reference} (${disp.vehicle}) • przyp.: ${row.assignedUnitsCount + row.loadedUnitsCount} szt."
+                                    } else {
+                                        "Brak przypisanego kontenera/TIR — kliknij, aby zaznaczyć ${row.stagingUnitsCount} szt. do nowego wydania"
+                                    },
+                                    color = if (disp != null) NeonB25 else NeonWc,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (canDispatch) {
             item(key = "gate_open_dispatches") {
                 GateSectionCard(
@@ -159,25 +292,75 @@ internal fun GateDispatchesTab(
 
             if (activeDispatch != null && activeDispatch.completedAt == null) {
                 item(key = "gate_active_loading_${activeDispatch.id}") {
+                    val activeTotalKg = remember(activeDispatchUnits) {
+                        activeDispatchUnits.mapNotNull { it.unit.grossWeightKg }.sum()
+                    }
+                    val activeLoadedKg = remember(activeDispatchUnits) {
+                        activeDispatchUnits.filter { it.loadedAt != null }.mapNotNull { it.unit.grossWeightKg }.sum()
+                    }
                     GateSectionCard(
                         title = "ZAŁADUNEK: ${activeDispatch.reference} (${activeDispatch.loadedCount}/${activeDispatch.unitCount})",
                         subtitle = buildString {
                             append("Pojazd / kontener: ${activeDispatch.vehicle}")
                             activeDispatch.ramp?.let { append(" • Rampa: $it") }
                             activeDispatch.slotStartTime?.let { append(" (${formatSlotRange(it, activeDispatch.slotEndTime)})") }
+                            if (activeTotalKg > 0.0) append(" • Waga: ${formatGateWeightKg(activeLoadedKg)}/${formatGateWeightKg(activeTotalKg)} kg")
                         },
                         accent = NeonZostaje,
                         headerAction = {
                             IconButton(
                                 onClick = { onPrintDispatchManifest(activeDispatch) },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag("gate_print_active_dispatch_manifest")
                             ) {
                                 Icon(Icons.Filled.Print, contentDescription = "Etykieta zbiorcza Zebra", tint = NeonB25)
                             }
                         }
                     ) {
+                        if (lastLoadOutcome != null && lastLoadOutcome.dispatchId == activeDispatch.id) {
+                            val outcomeColor = when (lastLoadOutcome.verdict) {
+                                GateDispatchScanVerdict.LOADED_OK -> NeonZostaje
+                                GateDispatchScanVerdict.DUPLICATE_LOADED, GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> NeonWc
+                                GateDispatchScanVerdict.WRONG_DISPATCH, GateDispatchScanVerdict.BLOCKED, GateDispatchScanVerdict.UNKNOWN_CODE -> NeonError
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(outcomeColor.copy(alpha = 0.14f))
+                                    .border(1.dp, outcomeColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "WERYFIKACJA: ${lastLoadOutcome.scannedCode}",
+                                        color = TextPrimary,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    GateStatusBadge(
+                                        text = when (lastLoadOutcome.verdict) {
+                                            GateDispatchScanVerdict.LOADED_OK -> "ZGODNE"
+                                            GateDispatchScanVerdict.DUPLICATE_LOADED -> "DUPLIKAT"
+                                            GateDispatchScanVerdict.WRONG_DISPATCH -> "INNE WYDANIE"
+                                            GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> "W STREFIE"
+                                            GateDispatchScanVerdict.BLOCKED -> "BLOKADA"
+                                            GateDispatchScanVerdict.UNKNOWN_CODE -> "NIEZNANY"
+                                        },
+                                        color = outcomeColor
+                                    )
+                                }
+                                Text(lastLoadOutcome.message, color = outcomeColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,7 +369,7 @@ internal fun GateDispatchesTab(
                             GateTextField(
                                 value = loadCode,
                                 onValueChange = { loadCode = it },
-                                label = "Kod E-Bramy do załadunku",
+                                label = "Kod E-Bramy do weryfikacji załadunku",
                                 modifier = Modifier.weight(1f),
                                 testTagName = "gate_load_scan_input"
                             )
@@ -266,7 +449,15 @@ internal fun GateDispatchesTab(
                                         tint = if (isLoaded) NeonZostaje else TextMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Text(item.unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp)
+                                        val delRef = deliveriesById[item.unit.deliveryId]?.reference
+                                        val weightInfo = item.unit.grossWeightKg?.let { "${formatGateWeightKg(it)} kg" }
+                                        val subInfo = listOfNotNull(delRef, item.unit.unitType, weightInfo).joinToString(" • ")
+                                        if (subInfo.isNotBlank()) {
+                                            Text(subInfo, color = TextMuted, fontSize = 9.5.sp)
+                                        }
+                                    }
                                     Text(
                                         text = if (isLoaded) "ZAŁADOWANO" else "OCZEKUJE",
                                         color = if (isLoaded) NeonZostaje else NeonWc,
@@ -349,42 +540,92 @@ internal fun GateDispatchesTab(
                     }
 
                     if (availableStagingUnits.isNotEmpty()) {
-                        Text("DOSTĘPNE W STREFIE (FIFO — kliknij, aby dodać/usunąć):", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            availableStagingUnits.take(20).forEach { unit ->
-                                val picked = unit.externalCode in selectedCodesSet
-                                val age = remember(unit) { computeStagingAge(unit) }
+                        val groupedByDelivery = remember(availableStagingUnits) {
+                            availableStagingUnits.groupBy { it.deliveryId }
+                        }
+                        Text("DOSTĘPNE W STREFACH KONTENEROWYCH (BEZ REGAŁÓW — kliknij dostawę lub kod):", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            groupedByDelivery.entries.take(8).forEach { (delId, delUnits) ->
+                                val del = deliveriesById[delId]
+                                val delCodes = delUnits.map { it.externalCode }.toSet()
+                                val allSelected = delCodes.isNotEmpty() && delCodes.all { it in selectedCodesSet }
+                                val delWeightSum = delUnits.mapNotNull { it.grossWeightKg }.sum()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (picked) NeonZostaje.copy(alpha = 0.14f) else SurfaceInput)
-                                        .border(
-                                            1.dp,
-                                            when {
-                                                picked -> NeonZostaje
-                                                age.severity == GateStagingAgeSeverity.OVERDUE -> NeonError.copy(alpha = 0.6f)
-                                                age.severity == GateStagingAgeSeverity.WARNING -> NeonWc.copy(alpha = 0.6f)
-                                                else -> BorderDark
-                                            },
-                                            RoundedCornerShape(9.dp)
-                                        )
-                                        .clickable {
-                                            val updated = selectedCodesSet.toMutableSet()
-                                            if (picked) updated.remove(unit.externalCode) else updated.add(unit.externalCode)
-                                            dispatchCodesText = updated.joinToString(", ")
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(DarkBackgroundElevated)
+                                        .border(1.dp, if (allSelected) NeonZostaje else BorderDark, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp)
-                                        if (age.label.isNotBlank()) {
-                                            GateStagingAgeBadge(age)
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = del?.let { "${it.kind.name} • ${it.reference} (${it.alley})" } ?: "Dostawa $delId",
+                                            color = NeonB25,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "${delUnits.size} szt. w strefie" +
+                                                (if (delWeightSum > 0.0) " • Suma: ${formatGateWeightKg(delWeightSum)} kg" else ""),
+                                            color = TextMuted,
+                                            fontSize = 9.5.sp
+                                        )
                                     }
-                                    Text(unit.unitType, color = TextMuted, fontSize = 10.sp)
+                                    TextButton(
+                                        onClick = {
+                                            val updated = selectedCodesSet.toMutableSet()
+                                            if (allSelected) updated.removeAll(delCodes) else updated.addAll(delCodes)
+                                            dispatchCodesText = updated.joinToString(", ")
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text(
+                                            text = if (allSelected) "ODZNACZ" else "+ CAŁA DOSTAWA",
+                                            color = if (allSelected) NeonWc else NeonZostaje,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                                delUnits.take(12).forEach { unit ->
+                                    val picked = unit.externalCode in selectedCodesSet
+                                    val age = remember(unit) { computeStagingAge(unit) }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (picked) NeonZostaje.copy(alpha = 0.14f) else SurfaceInput)
+                                            .border(
+                                                1.dp,
+                                                when {
+                                                    picked -> NeonZostaje
+                                                    age.severity == GateStagingAgeSeverity.OVERDUE -> NeonError.copy(alpha = 0.6f)
+                                                    age.severity == GateStagingAgeSeverity.WARNING -> NeonWc.copy(alpha = 0.6f)
+                                                    else -> BorderDark
+                                                },
+                                                RoundedCornerShape(9.dp)
+                                            )
+                                            .clickable {
+                                                val updated = selectedCodesSet.toMutableSet()
+                                                if (picked) updated.remove(unit.externalCode) else updated.add(unit.externalCode)
+                                                dispatchCodesText = updated.joinToString(", ")
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp)
+                                            if (age.label.isNotBlank()) {
+                                                GateStagingAgeBadge(age)
+                                            }
+                                        }
+                                        val wt = unit.grossWeightKg?.let { "${formatGateWeightKg(it)} kg • " }.orEmpty()
+                                        Text("$wt${unit.unitType}", color = TextMuted, fontSize = 10.sp)
+                                    }
                                 }
                             }
                         }

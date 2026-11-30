@@ -469,9 +469,17 @@ internal fun GateRelocateDeliveryDialog(
                 GateTextField(
                     value = location,
                     onValueChange = { location = it.uppercase() },
-                    label = "Nowa lokacja / gniazdo regałowe (np. ML-10) *",
+                    label = "Nowa alejka / strefa kontenerowa (bez regałów, np. ML-10) *",
                     testTagName = "gate_relocate_input"
                 )
+                findGateAlleyZoneInfo(location)?.let { zone ->
+                    Text(
+                        text = "${zone.title}: ${zone.description}",
+                        color = Color(0xFFB388FF),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -545,7 +553,7 @@ internal fun GateUnitSealDialog(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("ML-10", "ML-11", "ML-12", "STREF-A", "STREF-B", "ADR-ZONE").forEach { loc ->
+                    GATE_STANDARD_ALLEYS.forEach { loc ->
                         FilterChip(
                             selected = location.equals(loc, ignoreCase = true),
                             onClick = { location = loc },

@@ -23,12 +23,16 @@ object GateCsvExporter {
         val audit = store.listAudit(500)
         val deliveryById = deliveries.associateBy { it.id }
 
+        val unitsByDelivery = allUnits.groupBy { it.deliveryId }
+        val assignedDb = computeAssignedShipmentsDatabase(deliveries, allUnits, dispatches)
+
         val sb = StringBuilder()
         sb.append('\uFEFF') // UTF-8 BOM for Polish characters in Excel
 
         sb.appendLine("# SEKCJA: PRZESYLKI KAPIKLUSKA GLOBAL (CFS / GATE)")
-        sb.appendLine("id;referencja;typ;zleceniodawca;dostawca;booking;file_hbl;nadawca;odbiorca;etd;pochodzenie;planowane_szt;rzeczywiste_szt;waga_deklarowana_kg;lokacja;rampa;adr_un;adr_klasa;adr_pakowanie;plomby;cir_status;raport_wyslano;slot_od;slot_do;przyjazd;zamkniecie;utworzono;uwagi")
+        sb.appendLine("id;referencja;typ;zleceniodawca;dostawca;booking;file_hbl;nadawca;odbiorca;etd;pochodzenie;planowane_szt;rzeczywiste_szt;waga_deklarowana_kg;waga_sumaryczna_jednostek_kg;zwazone_jednostki;lokacja;rampa;adr_un;adr_klasa;adr_pakowanie;plomby;cir_status;raport_wyslano;slot_od;slot_do;przyjazd;zamkniecie;utworzono;uwagi")
         deliveries.forEach { d ->
+            val wSummary = computeDeliveryCumulativeWeight(d, unitsByDelivery[d.id].orEmpty())
             sb.appendLine(
                 listOf(
                     d.id,
@@ -45,6 +49,8 @@ object GateCsvExporter {
                     d.plannedUnits.toString(),
                     d.actualUnits.toString(),
                     d.grossWeightKg?.toString().orEmpty(),
+                    if (wSummary.weighedUnitsCount > 0) formatGateWeightKg(wSummary.unitsGrossWeightSumKg) else "",
+                    "${wSummary.weighedUnitsCount}/${wSummary.totalUnitsCount}",
                     d.alley,
                     d.ramp.orEmpty(),
                     d.adrUnCode.orEmpty(),
@@ -85,6 +91,27 @@ object GateCsvExporter {
                     u.widthCm?.toString().orEmpty(),
                     u.heightCm?.toString().orEmpty(),
                     dateFmt.format(Date(u.createdAt))
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        sb.appendLine()
+        sb.appendLine("# SEKCJA: BAZA PRZYPISANYCH WYSYLEK (DOSTAWY -> KONTENERY / TIRY)")
+        sb.appendLine("dostawa;typ;booking;alejka_bez_regalow;kontener_tir;pojazd;w_strefie_szt;przypisane_szt;zaladowane_szt;waga_sumaryczna_kg;ten_sam_tydzien")
+        assignedDb.forEach { row ->
+            sb.appendLine(
+                listOf(
+                    row.delivery.reference,
+                    row.delivery.kind.name,
+                    row.delivery.bookingRef,
+                    row.delivery.alley,
+                    row.dispatch?.reference ?: "BRAK_W_STREFIE",
+                    row.dispatch?.vehicle.orEmpty(),
+                    row.stagingUnitsCount.toString(),
+                    row.assignedUnitsCount.toString(),
+                    row.loadedUnitsCount.toString(),
+                    row.cumulativeWeightKg?.let(::formatGateWeightKg).orEmpty(),
+                    if (row.sameWeekDue) "TAK" else "PRZETERMINOWANE"
                 ).joinToString(";") { escapeCsv(it) }
             )
         }

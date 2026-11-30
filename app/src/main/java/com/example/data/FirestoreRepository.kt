@@ -66,7 +66,7 @@ class FirestoreRepository {
                 "username" to username,
                 "lastActive" to System.currentTimeMillis()
             )
-            usersRef?.document(cleanId)?.set(data)
+            usersRef?.document(cleanId)?.set(data)?.await()
         }
     }
 
@@ -142,7 +142,7 @@ class FirestoreRepository {
         if (!isAvailable()) return
         runCatching {
             val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return@runCatching
-            packagesRef?.document(sanitized.id)?.set(sanitized)
+            packagesRef?.document(sanitized.id)?.set(sanitized)?.await()
         }
     }
 
@@ -166,7 +166,7 @@ class FirestoreRepository {
         if (!isAvailable()) return
         runCatching {
             val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return@runCatching
-            packagesRef?.document(sanitized.id)?.set(sanitized)
+            packagesRef?.document(sanitized.id)?.set(sanitized)?.await()
         }
     }
 
@@ -209,7 +209,7 @@ class FirestoreRepository {
         runCatching {
             val cleanId = AwbValidator.cleanAwb(id)
             val targetId = if (cleanId.isNotEmpty()) cleanId else id
-            packagesRef?.document(targetId)?.delete()
+            packagesRef?.document(targetId)?.delete()?.await()
         }
     }
     

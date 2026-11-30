@@ -17,7 +17,7 @@
         "originKind": { "type": "string", "enum": ["PIERWOTNE", "OBCE"] },
         "plannedUnits": { "type": "integer" },
         "grossWeightKg": { "type": "number" },
-        "alley": { "type": "string", "description": "Primary warehouse location (e.g. ML-10)" },
+        "alley": { "type": "string", "description": "Container/staging floor alley zone (no warehouse racks, same-week loading, e.g. ML-10)" },
         "notes": { "type": "string" },
         "ramp": { "type": "string" },
         "adrUnCode": { "type": "string", "description": "4-digit ADR UN code (e.g. 3481)" },
@@ -58,7 +58,7 @@
         "widthCm": { "type": "number" },
         "heightCm": { "type": "number" },
         "origin": { "type": "string", "enum": ["OBCE", "PIERWOTNE"] },
-        "packageCount": { "type": "integer" },
+        "packageCount": { "type": "integer", "minimum": 1, "maximum": 100000 },
         "grossWeightKg": { "type": "number" },
         "location": { "type": "string" },
         "sealNumber": { "type": "string" },
@@ -200,9 +200,88 @@
         "checkInTime", "status", "notes", "createdAt", "updatedAt",
         "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
       ]
+    },
+    "PackageModel": {
+      "title": "PackageModel",
+      "description": "Courier/warehouse package record in Paczki module (DHL/FedEx AWB).",
+      "type": "object",
+      "properties": {
+        "awb": { "type": "string" },
+        "colli": { "type": "integer" },
+        "weight": { "type": "number" },
+        "scanned": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ZOSTAJE", "OCZEKIWANIE", "WYDANE"] },
+        "dest": { "type": "string" },
+        "dateIn": { "type": "string" },
+        "historyTime": { "type": "string" },
+        "source": { "type": "string" },
+        "colliSource": { "type": "string" },
+        "weightSource": { "type": "string" }
+      },
+      "required": ["awb", "status", "dest"]
+    },
+    "WarehouseLogEntry": {
+      "title": "WarehouseLogEntry",
+      "description": "Paczki warehouse operational audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "details": { "type": "string" },
+        "user": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "type", "message", "user"]
+    },
+    "ActiveUserPresence": {
+      "title": "ActiveUserPresence",
+      "description": "Live operator presence heartbeat in Paczki module.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "lastActive": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["username", "lastActive"]
+    },
+    "AtypicalRecord": {
+      "title": "AtypicalRecord",
+      "description": "T1 / MRN customs transit package record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "documentGroupId": { "type": "string" },
+        "documentNumber": { "type": "string" },
+        "documentType": { "type": "string" },
+        "carrierSide": { "type": "string" },
+        "packageIndex": { "type": "integer" },
+        "packageTotal": { "type": "integer" },
+        "status": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "documentNumber", "documentType", "carrierSide", "status"]
     }
   },
   "firestore": {
+    "/packages/{packageId}": {
+      "schema": "PackageModel",
+      "description": "Paczki warehouse AWB inventory and issuance records"
+    },
+    "/audit_logs/{logId}": {
+      "schema": "WarehouseLogEntry",
+      "description": "Paczki warehouse operational audit logs"
+    },
+    "/active_users/{userId}": {
+      "schema": "ActiveUserPresence",
+      "description": "Active Paczki operator presence heartbeats"
+    },
+    "/atypical_records/{recordId}": {
+      "schema": "AtypicalRecord",
+      "description": "T1 / MRN customs transit register"
+    },
     "/gate_deliveries/{deliveryId}": {
       "schema": "GateDelivery",
       "description": "KapiKluska Global CFS deliveries and import devanning dossiers"

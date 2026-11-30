@@ -17,8 +17,14 @@ import com.example.gate.computeStagingAge
 import com.example.gate.resolveGatePhotoFile
 import com.example.gate.saveDownloadedGatePhotoBytes
 import com.example.gate.GateDriverStatus
+import com.example.gate.GATE_ALLEY_ZONES
 import com.example.gate.GATE_SLOT_WINDOWS
+import com.example.gate.GATE_STANDARD_ALLEYS
+import com.example.gate.GateDispatchScanVerdict
+import com.example.gate.computeAssignedShipmentsDatabase
+import com.example.gate.computeDeliveryCumulativeWeight
 import com.example.gate.computeForecastSlots
+import com.example.gate.findGateAlleyZoneInfo
 import com.example.gate.findNearestFreeSlot
 import com.example.gate.slotBoundsForDay
 import org.junit.After
@@ -625,6 +631,114 @@ class GateStoreTest {
             dispatches = store.listDispatches()
         )
         assertEquals(0, summaryAfter.unreportedExportAlerts.size)
+    }
+
+    @Test
+    fun `verify dispatch loading scan verification verdicts and weight tracking`() {
+        val d1 = (store.createDelivery("EXP-A", GateDeliveryKind.EXPORT, "Trans A", 3, 450.0, "ML-10", "", null, "Jan") as GateResult.Success).value
+        store.confirmArrival(d1.id, "R-01", "Jan")
+        store.addUnit(d1.id, "EB-V1", "PALETA", 120.0, 80.0, 140.0, "Jan", grossWeightKg = 150.0, location = "ML-10")
+        store.addUnit(d1.id, "EB-V2", "KARTON", 40.0, 50.0, 40.0, "Jan", grossWeightKg = 50.0, location = "ML-10")
+        val uBlocked = (store.addUnit(d1.id, "EB-VBLK", "PALETA", null, null, null, "Jan", grossWeightKg = 100.0) as GateResult.Success).value
+        store.addUnit(d1.id, "EB-VSTAG", "PALETA", null, null, null, "Jan", grossWeightKg = 90.0)
+        store.blockUnit(uBlocked.id, "Uszkodzona paleta", "Jan")
+
+        val d2 = (store.createDelivery("EXP-B", GateDeliveryKind.EXPORT, "Trans B", 1, 200.0, "ML-11", "", null, "Jan") as GateResult.Success).value
+        store.confirmArrival(d2.id, "R-02", "Jan")
+        store.addUnit(d2.id, "EB-VOTHER", "PALETA", null, null, null, "Jan", grossWeightKg = 200.0)
+
+        val disp1 = (store.createDispatch("WYD-CONT-1", "MSKU-111", "Kierowca 1", listOf("EB-V1", "EB-V2"), "Jan") as GateResult.Success).value
+        store.createDispatch("WYD-CONT-2", "TIR-222", "Kierowca 2", listOf("EB-VOTHER"), "Jan")
+
+        // 1. UNKNOWN_CODE
+        val unknown = store.verifyAndLoadForDispatch(disp1.id, "EB-NOPE", "Jan")
+        assertEquals(GateDispatchScanVerdict.UNKNOWN_CODE, unknown.verdict)
+        assertFalse(unknown.isSuccess)
+
+        // 2. BLOCKED
+        val blocked = store.verifyAndLoadForDispatch(disp1.id, "EB-VBLK", "Jan")
+        assertEquals(GateDispatchScanVerdict.BLOCKED, blocked.verdict)
+        assertFalse(blocked.isSuccess)
+
+        // 3. UNASSIGNED_IN_STAGING
+        val staging = store.verifyAndLoadForDispatch(disp1.id, "EB-VSTAG", "Jan")
+        assertEquals(GateDispatchScanVerdict.UNASSIGNED_IN_STAGING, staging.verdict)
+        assertFalse(staging.isSuccess)
+
+        // 4. WRONG_DISPATCH (belongs to WYD-CONT-2)
+        val wrong = store.verifyAndLoadForDispatch(disp1.id, "EB-VOTHER", "Jan")
+        assertEquals(GateDispatchScanVerdict.WRONG_DISPATCH, wrong.verdict)
+        assertEquals("WYD-CONT-2", wrong.conflictingDispatchRef)
+        assertEquals("TIR-222", wrong.conflictingVehicle)
+        assertFalse(wrong.isSuccess)
+
+        // 5. LOADED_OK
+        val ok1 = store.verifyAndLoadForDispatch(disp1.id, "EB-V1", "Jan")
+        assertEquals(GateDispatchScanVerdict.LOADED_OK, ok1.verdict)
+        assertTrue(ok1.isSuccess)
+        assertEquals(1, ok1.loadedCount)
+        assertEquals(2, ok1.totalCount)
+        assertEquals(150.0, ok1.loadedWeightKg, 0.01)
+        assertEquals(200.0, ok1.totalWeightKg, 0.01)
+
+        // 6. DUPLICATE_LOADED
+        val dup = store.verifyAndLoadForDispatch(disp1.id, "EB-V1", "Jan")
+        assertEquals(GateDispatchScanVerdict.DUPLICATE_LOADED, dup.verdict)
+        assertFalse(dup.isSuccess)
+    }
+
+    @Test
+    fun `verify cumulative delivery weights assigned shipments database and no-rack container alleys`() {
+        assertTrue(GATE_STANDARD_ALLEYS.size >= 10)
+        assertTrue(GATE_ALLEY_ZONES.none { it.description.contains("regałow", ignoreCase = true) && !it.description.contains("bez regałów", ignoreCase = true) })
+        assertNotNull(findGateAlleyZoneInfo("ml-10"))
+        assertNotNull(findGateAlleyZoneInfo("EXP-KONTENER-A"))
+
+        val now = System.currentTimeMillis()
+        val delExp = (store.createDelivery(
+            reference = "EX-CUM-1",
+            kind = GateDeliveryKind.EXPORT,
+            supplier = "Export Sped",
+            plannedUnits = 3,
+            grossWeightKg = 500.0,
+            alley = "EXP-KONTENER-A",
+            notes = "",
+            operatorName = "Piotr",
+            bookingRef = "BK-CUM-01"
+        ) as GateResult.Success).value
+        store.confirmArrival(delExp.id, "R-01", "Piotr")
+        store.addUnit(delExp.id, "EB-C1", "PALETA", null, null, null, "Piotr", grossWeightKg = 180.0, location = "EXP-KONTENER-A")
+        store.addUnit(delExp.id, "EB-C2", "KARTON", null, null, null, "Piotr", grossWeightKg = 140.0, location = "EXP-KONTENER-A")
+        store.addUnit(delExp.id, "EB-C3", "PALETA", null, null, null, "Piotr", grossWeightKg = null, location = "EXP-KONTENER-A")
+
+        val units = store.listUnits(delExp.id)
+        val wSummary = computeDeliveryCumulativeWeight(delExp, units)
+        assertEquals(3, wSummary.totalUnitsCount)
+        assertEquals(2, wSummary.weighedUnitsCount)
+        assertEquals(320.0, wSummary.unitsGrossWeightSumKg, 0.01)
+        assertEquals(-180.0, wSummary.weightDifferenceKg!!, 0.01)
+
+        // Dispatch 2 of the 3 units, leaving 1 in staging
+        val disp = (store.createDispatch("CONT-99", "HLXU-888", "Kierowca", listOf("EB-C1", "EB-C2"), "Piotr") as GateResult.Success).value
+        store.verifyAndLoadForDispatch(disp.id, "EB-C1", "Piotr")
+
+        val assignedDb = computeAssignedShipmentsDatabase(
+            deliveries = store.listDeliveries(),
+            allUnits = store.listAllUnits(),
+            dispatches = store.listDispatches(),
+            nowMillis = now
+        )
+        val linkedRow = assignedDb.firstOrNull { it.delivery.id == delExp.id && it.dispatch?.id == disp.id }
+        assertNotNull(linkedRow)
+        assertEquals(1, linkedRow!!.assignedUnitsCount)
+        assertEquals(1, linkedRow.loadedUnitsCount)
+        assertEquals(1, linkedRow.stagingUnitsCount)
+        assertEquals(320.0, linkedRow.cumulativeWeightKg!!, 0.01)
+        assertTrue(linkedRow.sameWeekDue)
+
+        val remainingStagingRow = assignedDb.firstOrNull { it.delivery.id == delExp.id && it.dispatch == null }
+        assertNotNull(remainingStagingRow)
+        assertEquals(1, remainingStagingRow!!.stagingUnitsCount)
     }
 }
 

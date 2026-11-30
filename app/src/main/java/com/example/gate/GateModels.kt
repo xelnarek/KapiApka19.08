@@ -326,7 +326,34 @@ val GATE_SCHEDULE_COLUMNS = listOf(
     "R-06"
 )
 
-val GATE_STANDARD_ALLEYS = listOf("ML-10", "ML-11", "ML-12", "AL-01", "AL-02", "AL-03", "EXP-KONTENER", "BUF-RAMPA")
+data class GateAlleyZoneInfo(
+    val code: String,
+    val title: String,
+    val description: String
+)
+
+val GATE_ALLEY_ZONES = listOf(
+    GateAlleyZoneInfo("ML-10", "Strefa Kontenerowa ML-10", "Bezpośrednie składowanie posadzkowe (bez regałów) • załadunek kontenerowy w tym samym tygodniu"),
+    GateAlleyZoneInfo("ML-11", "Strefa Kontenerowa ML-11", "Konsolidacja eksportowa bez regałów • wysyłka w bieżącym tygodniu"),
+    GateAlleyZoneInfo("ML-12", "Strefa Kontenerowa ML-12", "Bufor wysokorotacyjny przy bramach (bez regałów) • załadunek w tym samym tygodniu"),
+    GateAlleyZoneInfo("ML-13", "Strefa Kontenerowa ML-13", "Dodatkowa strefa posadzkowa dla pełnych ładunków kontenerowych / TIR"),
+    GateAlleyZoneInfo("AL-01", "Alejka Kontenerowa AL-01", "Strefa wyładunku i szybkiego cross-docku kontenerowego (bez regałów)"),
+    GateAlleyZoneInfo("AL-02", "Alejka Kontenerowa AL-02", "Strefa konsolidacji ładunków LCL pod kontenery tygodniowe"),
+    GateAlleyZoneInfo("AL-03", "Alejka Kontenerowa AL-03", "Strefa palet gabarytowych i wielokartonowych (bez regałów)"),
+    GateAlleyZoneInfo("AL-04", "Alejka Kontenerowa AL-04", "Rozformowanie importowe i przygotowanie bezpośrednie pod TIR"),
+    GateAlleyZoneInfo("EXP-KONTENER-A", "Plac Eksportowy Kontener A", "Gotowe partie eksportowe przypisane pod kontenery morskie tego tygodnia"),
+    GateAlleyZoneInfo("EXP-KONTENER-B", "Plac Eksportowy Kontener B", "Rozszerzona strefa konsolidacji kontenerowej (bez regałów)"),
+    GateAlleyZoneInfo("BUF-RAMPA", "Bufor Rampa (Bezpośredni)", "Oczekiwanie przed bramą na natychmiastowy załadunek kontenera / TIR"),
+    GateAlleyZoneInfo("ADR-STREFA", "Strefa Kontenerowa ADR", "Wydzielona strefa posadzkowa towarów niebezpiecznych (bez regałów)")
+)
+
+val GATE_STANDARD_ALLEYS = GATE_ALLEY_ZONES.map { it.code }
+
+fun findGateAlleyZoneInfo(code: String): GateAlleyZoneInfo? {
+    val normalized = code.trim()
+    if (normalized.isBlank()) return null
+    return GATE_ALLEY_ZONES.firstOrNull { it.code.equals(normalized, ignoreCase = true) }
+}
 
 val GATE_SLOT_WINDOWS = listOf(
     GateSlotWindow(6, 8),
@@ -745,6 +772,182 @@ fun computeStagingAge(
             label = "${days}d • ten tydzień"
         )
     }
+}
+
+data class GateDeliveryWeightSummary(
+    val totalUnitsCount: Int,
+    val weighedUnitsCount: Int,
+    val unitsGrossWeightSumKg: Double,
+    val declaredGrossWeightKg: Double?,
+    val weightDifferenceKg: Double?
+) {
+    val effectiveTotalWeightKg: Double?
+        get() = if (weighedUnitsCount > 0) unitsGrossWeightSumKg else declaredGrossWeightKg
+}
+
+data class GateAssignedShipmentSummary(
+    val delivery: GateDelivery,
+    val dispatch: GateDispatch?,
+    val totalUnits: Int,
+    val stagingUnitsCount: Int,
+    val assignedUnitsCount: Int,
+    val loadedUnitsCount: Int,
+    val blockedUnitsCount: Int,
+    val cumulativeWeightKg: Double?,
+    val sameWeekDue: Boolean,
+    val weekAlertSeverity: GateStagingAgeSeverity
+)
+
+enum class GateDispatchScanVerdict {
+    LOADED_OK,
+    DUPLICATE_LOADED,
+    WRONG_DISPATCH,
+    UNASSIGNED_IN_STAGING,
+    BLOCKED,
+    UNKNOWN_CODE
+}
+
+data class GateDispatchScanOutcome(
+    val verdict: GateDispatchScanVerdict,
+    val scannedCode: String,
+    val dispatchId: String,
+    val message: String,
+    val unit: GateUnit? = null,
+    val conflictingDispatchRef: String? = null,
+    val conflictingVehicle: String? = null,
+    val loadedCount: Int = 0,
+    val totalCount: Int = 0,
+    val loadedWeightKg: Double = 0.0,
+    val totalWeightKg: Double = 0.0
+) {
+    val isSuccess: Boolean get() = verdict == GateDispatchScanVerdict.LOADED_OK
+}
+
+fun formatGateWeightKg(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
+
+fun computeDeliveryCumulativeWeight(
+    delivery: GateDelivery,
+    unitsForDelivery: List<GateUnit>
+): GateDeliveryWeightSummary {
+    val matching = unitsForDelivery.filter { it.deliveryId == delivery.id }
+    val weights = matching.mapNotNull { it.grossWeightKg }
+    val sumKg = weights.sum()
+    val diff = if (weights.isNotEmpty() && delivery.grossWeightKg != null) {
+        sumKg - delivery.grossWeightKg
+    } else {
+        null
+    }
+    return GateDeliveryWeightSummary(
+        totalUnitsCount = matching.size,
+        weighedUnitsCount = weights.size,
+        unitsGrossWeightSumKg = sumKg,
+        declaredGrossWeightKg = delivery.grossWeightKg,
+        weightDifferenceKg = diff
+    )
+}
+
+fun computeAssignedShipmentsDatabase(
+    deliveries: List<GateDelivery>,
+    allUnits: List<GateUnit>,
+    dispatches: List<GateDispatch>,
+    nowMillis: Long = System.currentTimeMillis()
+): List<GateAssignedShipmentSummary> {
+    val unitsByDelivery = allUnits.groupBy { it.deliveryId }
+    val dispatchById = dispatches.associateBy { it.id }
+    val rows = mutableListOf<GateAssignedShipmentSummary>()
+
+    deliveries.forEach { delivery ->
+        val delUnits = unitsByDelivery[delivery.id].orEmpty()
+        val stagingUnits = delUnits.filter { it.state == GateUnitState.IN_STAGING }
+        val blockedCount = delUnits.count { it.state == GateUnitState.BLOCKED }
+        val linkedDispatchIds = delUnits.mapNotNull { it.dispatchId }.distinct()
+        val weightSummary = computeDeliveryCumulativeWeight(delivery, delUnits)
+        val ages = stagingUnits.map { computeStagingAge(it, nowMillis) }
+        val deliveryOwnSameWeek = run {
+            val calCreated = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+                firstDayOfWeek = Calendar.MONDAY
+                minimalDaysInFirstWeek = 4
+                timeInMillis = delivery.createdAt
+            }
+            val calNow = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+                firstDayOfWeek = Calendar.MONDAY
+                minimalDaysInFirstWeek = 4
+                timeInMillis = nowMillis
+            }
+            calCreated.get(Calendar.WEEK_OF_YEAR) == calNow.get(Calendar.WEEK_OF_YEAR) &&
+                calCreated.get(Calendar.YEAR) == calNow.get(Calendar.YEAR)
+        }
+        val worstSeverity = ages.maxByOrNull { it.severity.ordinal }?.severity
+            ?: if (!deliveryOwnSameWeek && (stagingUnits.isNotEmpty() || delivery.closedAt == null)) {
+                GateStagingAgeSeverity.OVERDUE
+            } else {
+                GateStagingAgeSeverity.NORMAL
+            }
+        val allSameWeek = ages.all { it.sameCalendarWeek } && deliveryOwnSameWeek
+
+        if (linkedDispatchIds.isEmpty()) {
+            if (delivery.kind == GateDeliveryKind.EXPORT || delUnits.isNotEmpty()) {
+                rows += GateAssignedShipmentSummary(
+                    delivery = delivery,
+                    dispatch = null,
+                    totalUnits = delUnits.size.coerceAtLeast(delivery.actualUnits),
+                    stagingUnitsCount = stagingUnits.size,
+                    assignedUnitsCount = 0,
+                    loadedUnitsCount = 0,
+                    blockedUnitsCount = blockedCount,
+                    cumulativeWeightKg = weightSummary.effectiveTotalWeightKg,
+                    sameWeekDue = allSameWeek,
+                    weekAlertSeverity = worstSeverity
+                )
+            }
+        } else {
+            linkedDispatchIds.forEach { dispId ->
+                val disp = dispatchById[dispId]
+                val dispUnits = delUnits.filter { it.dispatchId == dispId }
+                val assignedCnt = dispUnits.count { it.state == GateUnitState.ASSIGNED_TO_LOAD }
+                val loadedCnt = dispUnits.count { it.state == GateUnitState.LOADED }
+                val dispWeighed = dispUnits.mapNotNull { it.grossWeightKg }
+                val dispWeight = if (dispWeighed.isNotEmpty()) dispWeighed.sum() else weightSummary.effectiveTotalWeightKg
+                rows += GateAssignedShipmentSummary(
+                    delivery = delivery,
+                    dispatch = disp,
+                    totalUnits = delUnits.size.coerceAtLeast(delivery.actualUnits),
+                    stagingUnitsCount = stagingUnits.size,
+                    assignedUnitsCount = assignedCnt,
+                    loadedUnitsCount = loadedCnt,
+                    blockedUnitsCount = blockedCount,
+                    cumulativeWeightKg = dispWeight,
+                    sameWeekDue = allSameWeek,
+                    weekAlertSeverity = worstSeverity
+                )
+            }
+            if (stagingUnits.isNotEmpty() && delivery.kind == GateDeliveryKind.EXPORT) {
+                rows += GateAssignedShipmentSummary(
+                    delivery = delivery,
+                    dispatch = null,
+                    totalUnits = delUnits.size,
+                    stagingUnitsCount = stagingUnits.size,
+                    assignedUnitsCount = 0,
+                    loadedUnitsCount = 0,
+                    blockedUnitsCount = blockedCount,
+                    cumulativeWeightKg = stagingUnits.mapNotNull { it.grossWeightKg }.takeIf { it.isNotEmpty() }?.sum()
+                        ?: weightSummary.effectiveTotalWeightKg,
+                    sameWeekDue = allSameWeek,
+                    weekAlertSeverity = worstSeverity
+                )
+            }
+        }
+    }
+
+    return rows.sortedWith(
+        compareBy<GateAssignedShipmentSummary>(
+            { it.dispatch?.completedAt != null },
+            { -it.weekAlertSeverity.ordinal },
+            { it.dispatch != null },
+            { -it.delivery.createdAt }
+        )
+    )
 }
 
 private fun formatDelayDuration(minutes: Long): String {

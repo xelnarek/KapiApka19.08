@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -73,6 +75,10 @@ fun GateScreen(
     onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false },
     showStandaloneHeader: Boolean = true,
     zebraIp: String = "",
+    audioEnabled: Boolean = true,
+    onToggleAudio: (() -> Unit)? = null,
+    onPlayTone: ((String) -> Unit)? = null,
+    onSpeak: ((String) -> Unit)? = null,
     onOpenPrinterConfig: () -> Unit = {},
     onPrintUnitLabel: (code: String, unitType: String, sector: String, weightKg: Double?, note: String) -> Unit = { _, _, _, _, _ -> },
     onPrintDispatchManifest: (dispatch: GateDispatch, units: List<GateDispatchUnitItem>) -> Unit = { _, _ -> },
@@ -127,6 +133,8 @@ fun GateScreen(
 
     // Camera scanner, categorized photo capture, quarantine block & trace dialogs
     var scannerTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
+    var scannerFeedback by remember { mutableStateOf<GateScannerFeedback?>(null) }
+    var lastDispatchScanOutcome by remember { mutableStateOf<GateDispatchScanOutcome?>(null) }
     var scannedReceiveCode by remember { mutableStateOf("") }
     var scannedDispatchCreateCode by remember { mutableStateOf("") }
     var scannedDispatchLoadCode by remember { mutableStateOf("") }
@@ -155,6 +163,41 @@ fun GateScreen(
     fun postStatus(text: String, isError: Boolean = false) {
         message = text
         isErrorMessage = isError
+    }
+
+    fun emitAudioFeedback(toneKind: String?, speech: String? = null) {
+        if (!audioEnabled) return
+        if (!toneKind.isNullOrBlank()) onPlayTone?.invoke(toneKind)
+        if (!speech.isNullOrBlank()) onSpeak?.invoke(speech)
+    }
+
+    fun speakDispatchOutcome(outcome: GateDispatchScanOutcome) {
+        when (outcome.verdict) {
+            GateDispatchScanVerdict.LOADED_OK -> {
+                val ttsMsg = if (outcome.totalCount > 0 && outcome.loadedCount >= outcome.totalCount) {
+                    "Załadowano komplet, ${outcome.loadedCount} z ${outcome.totalCount} sztuk. Gotowe do zamknięcia."
+                } else {
+                    "Załadowano ${outcome.loadedCount} z ${outcome.totalCount}."
+                }
+                emitAudioFeedback("SUCCESS", ttsMsg)
+            }
+            GateDispatchScanVerdict.DUPLICATE_LOADED -> {
+                emitAudioFeedback("DUPLICATE", "Duplikat. Kod już załadowany.")
+            }
+            GateDispatchScanVerdict.WRONG_DISPATCH -> {
+                val otherRef = outcome.conflictingDispatchRef ?: "innego wydania"
+                emitAudioFeedback("ERROR", "Uwaga! Błędny załadunek. Kod należy do wydania $otherRef.")
+            }
+            GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> {
+                emitAudioFeedback("DUPLICATE", "Kod nieprzypisany do tego załadunku. Pozostaje w strefie.")
+            }
+            GateDispatchScanVerdict.BLOCKED -> {
+                emitAudioFeedback("ERROR", "Uwaga! Jednostka zablokowana.")
+            }
+            GateDispatchScanVerdict.UNKNOWN_CODE -> {
+                emitAudioFeedback("ERROR", "Nieznany kod E-Bramy.")
+            }
+        }
     }
 
     fun refresh(overrideActiveDispatchId: String? = activeDispatchId) {
@@ -224,7 +267,10 @@ fun GateScreen(
                 is GateResult.Success -> {
                     lastCloudSyncAt = System.currentTimeMillis()
                     lastCloudSyncError = null
-                    if (!silentIfNotSignedIn) postStatus(res.value)
+                    if (!silentIfNotSignedIn) {
+                        postStatus(res.value)
+                        emitAudioFeedback("SUCCESS", "Synchronizacja chmury KapiKluska Global zakończona.")
+                    }
                     refresh()
                 }
                 is GateResult.Error -> {
@@ -407,7 +453,10 @@ fun GateScreen(
             return@rememberLauncherForActivityResult
         }
         when (action) {
-            GateCameraAction.BARCODE_SCANNER -> scannerTarget = target
+            GateCameraAction.BARCODE_SCANNER -> {
+                scannerFeedback = null
+                scannerTarget = target
+            }
             GateCameraAction.TAKE_PHOTO -> launchCameraPhotoInternal()
             GateCameraAction.NONE -> Unit
         }
@@ -416,6 +465,7 @@ fun GateScreen(
     fun requestCameraBarcodeScanner(target: GateScannerTarget) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted) {
+            scannerFeedback = null
             scannerTarget = target
         } else {
             pendingCameraAction = GateCameraAction.BARCODE_SCANNER
@@ -579,6 +629,23 @@ fun GateScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                    if (onToggleAudio != null) {
+                        IconButton(
+                            onClick = onToggleAudio,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, if (audioEnabled) NeonZostaje.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(12.dp))
+                                .testTag("gate_audio_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (audioEnabled) "Wycisz głos TTS" else "Włącz głos TTS",
+                                tint = if (audioEnabled) NeonZostaje else TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = onOpenPrinterConfig,
                         shape = RoundedCornerShape(12.dp),
@@ -739,6 +806,22 @@ fun GateScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
+                if (!showStandaloneHeader && onToggleAudio != null) {
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(
+                        onClick = onToggleAudio,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("gate_inline_audio_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (audioEnabled) "Wycisz głos TTS" else "Włącz głos TTS",
+                            tint = if (audioEnabled) NeonZostaje else TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -821,6 +904,7 @@ fun GateScreen(
                 GateTab.DELIVERIES -> GateDeliveriesTab(
                     deliveries = deliveries,
                     dispatches = dispatches,
+                    allUnits = allUnits,
                     selectedDelivery = selectedDelivery,
                     units = units,
                     photos = photos,
@@ -906,10 +990,14 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Potwierdzono podstawienie • Rampa: $ramp")
+                                    emitAudioFeedback("SUCCESS", "Potwierdzono podstawienie na rampę $ramp.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -921,10 +1009,14 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Zakończono obsługę przesyłki ${result.value.reference}.")
+                                    emitAudioFeedback("SUCCESS", "Zamknięto przesyłkę ${result.value.reference}.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -950,11 +1042,16 @@ fun GateScreen(
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
-                                    postStatus("Zarejestrowano paletę ${result.value.externalCode} (${result.value.location.ifBlank { "—" }}).")
+                                    val locLabel = result.value.location.ifBlank { "strefa" }
+                                    postStatus("Zarejestrowano jednostkę ${result.value.externalCode} ($locLabel).")
+                                    emitAudioFeedback("SUCCESS", "Przyjęto kod ${result.value.externalCode}, alejka $locLabel.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -1003,9 +1100,11 @@ fun GateScreen(
                 GateTab.DISPATCHES -> GateDispatchesTab(
                     dispatches = dispatches,
                     deliveries = deliveries,
+                    allUnits = allUnits,
                     availableStagingUnits = availableStagingUnits,
                     activeDispatchId = activeDispatchId,
                     activeDispatchUnits = activeDispatchUnits,
+                    lastLoadOutcome = lastDispatchScanOutcome,
                     reopenHistory = reopenHistory,
                     allReopenHistory = allReopenHistory,
                     canDispatch = canDispatch,
@@ -1017,6 +1116,7 @@ fun GateScreen(
                     onScannedLoadCodeConsumed = { scannedDispatchLoadCode = "" },
                     onSelectActiveDispatch = { id ->
                         activeDispatchId = id
+                        lastDispatchScanOutcome = null
                         scope.launch {
                             activeDispatchUnits = if (id == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(id) }
                         }
@@ -1031,25 +1131,28 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Utworzono wydanie ${result.value.reference} (${result.value.unitCount} jedn.).")
+                                    emitAudioFeedback("SUCCESS", "Utworzono wydanie ${result.value.reference}, ${result.value.unitCount} jednostek.")
                                     refresh(overrideActiveDispatchId = result.value.id)
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
                     onScanForDispatch = { dispatchId, code ->
                         busy = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { store.scanForDispatch(dispatchId, code, activeUser) }
+                            val outcome = withContext(Dispatchers.IO) { store.verifyAndLoadForDispatch(dispatchId, code, activeUser) }
                             busy = false
-                            when (result) {
-                                is GateResult.Success -> {
-                                    postStatus("Potwierdzono załadunek: ${result.value.externalCode}")
-                                    refresh(overrideActiveDispatchId = dispatchId)
-                                    syncCloudNow(silentIfNotSignedIn = true)
-                                }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            lastDispatchScanOutcome = outcome
+                            postStatus(outcome.message, isError = !outcome.isSuccess)
+                            speakDispatchOutcome(outcome)
+                            if (outcome.isSuccess) {
+                                refresh(overrideActiveDispatchId = dispatchId)
+                                syncCloudNow(silentIfNotSignedIn = true)
                             }
                         }
                     },
@@ -1060,11 +1163,16 @@ fun GateScreen(
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
+                                    lastDispatchScanOutcome = null
                                     postStatus("Zamknięto wydanie — załadunek kompletny.")
+                                    emitAudioFeedback("SUCCESS", "Zamknięto wydanie. Załadunek kontenera kompletny.")
                                     refresh(overrideActiveDispatchId = null)
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -1520,25 +1628,137 @@ fun GateScreen(
 
     val activeScannerTarget = scannerTarget
     if (activeScannerTarget != null) {
+        val activeDispatchForProgress = dispatches.firstOrNull { it.id == activeDispatchId }
+        val progressBadgeText = when (activeScannerTarget) {
+            GateScannerTarget.DISPATCH_LOAD -> activeDispatchForProgress?.let { "${it.loadedCount}/${it.unitCount}" }
+            GateScannerTarget.RECEIVE_UNIT -> selectedDelivery?.let { "${it.actualUnits}/${it.plannedUnits}" }
+            else -> null
+        }
         GateScannerDialog(
-            title = "SKANER KODU E-BRAMY",
+            title = "SKANER E-BRAMY • KAPIKLUSKA GLOBAL",
             subtitle = when (activeScannerTarget) {
-                GateScannerTarget.RECEIVE_UNIT -> "Zeskanuj kod przyjmowanej palety / opakowania"
-                GateScannerTarget.DISPATCH_CREATE -> "Dodaj kod do nowego wydania"
-                GateScannerTarget.DISPATCH_LOAD -> "Potwierdź fizyczny załadunek"
-                GateScannerTarget.REGISTRY_SEARCH -> "Wyszukaj jednostkę w rejestrze"
+                GateScannerTarget.RECEIVE_UNIT -> "Zeskanuj kod E-Bramy (1 kod = 1 paleta / karton)"
+                GateScannerTarget.DISPATCH_CREATE -> "Dodaj kolejne kody E-Bramy do nowego wydania"
+                GateScannerTarget.DISPATCH_LOAD -> "Skanuj i weryfikuj załadunek na kontener / TIR"
+                GateScannerTarget.REGISTRY_SEARCH -> "Wyszukaj jednostkę w rejestrze E-Bramy"
             },
-            onCodeScanned = { code ->
+            continuousCapable = activeScannerTarget != GateScannerTarget.REGISTRY_SEARCH,
+            defaultContinuousMode = activeScannerTarget == GateScannerTarget.DISPATCH_LOAD || activeScannerTarget == GateScannerTarget.DISPATCH_CREATE,
+            feedback = scannerFeedback,
+            progressBadge = progressBadgeText,
+            onCodeScanned = { code, isContinuous ->
                 val clean = code.trim()
+                if (clean.isBlank()) return@GateScannerDialog
                 when (activeScannerTarget) {
-                    GateScannerTarget.RECEIVE_UNIT -> scannedReceiveCode = clean
-                    GateScannerTarget.DISPATCH_CREATE -> scannedDispatchCreateCode = clean
-                    GateScannerTarget.DISPATCH_LOAD -> scannedDispatchLoadCode = clean
-                    GateScannerTarget.REGISTRY_SEARCH -> registryQuery = clean
+                    GateScannerTarget.RECEIVE_UNIT -> {
+                        val curDel = selectedDelivery
+                        if (isContinuous && curDel != null && curDel.arrivedAt != null && curDel.closedAt == null) {
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    store.addUnit(
+                                        deliveryId = curDel.id,
+                                        scannedExternalCode = clean,
+                                        unitType = "PALETA",
+                                        lengthCm = null,
+                                        widthCm = null,
+                                        heightCm = null,
+                                        operatorName = activeUser,
+                                        location = curDel.alley
+                                    )
+                                }
+                                when (res) {
+                                    is GateResult.Success -> {
+                                        scannerFeedback = GateScannerFeedback(
+                                            code = clean,
+                                            status = GateScannerStatus.OK,
+                                            message = "Dodano paletę w alejce ${curDel.alley}",
+                                            progressLabel = "${curDel.actualUnits + 1}/${curDel.plannedUnits}"
+                                        )
+                                        postStatus("Zarejestrowano ${res.value.externalCode} (${curDel.alley}).")
+                                        emitAudioFeedback("SUCCESS", "Dodano kod $clean, alejka ${curDel.alley}.")
+                                        refresh()
+                                        syncCloudNow(silentIfNotSignedIn = true)
+                                    }
+                                    is GateResult.Error -> {
+                                        val isDup = res.message.contains("już", ignoreCase = true)
+                                        scannerFeedback = GateScannerFeedback(
+                                            code = clean,
+                                            status = if (isDup) GateScannerStatus.DUPLICATE else GateScannerStatus.ERROR,
+                                            message = res.message
+                                        )
+                                        emitAudioFeedback(if (isDup) "DUPLICATE" else "ERROR", res.message)
+                                    }
+                                }
+                            }
+                        } else {
+                            scannedReceiveCode = clean
+                            scannerTarget = null
+                            emitAudioFeedback("SUCCESS", "Zeskanowano kod $clean")
+                        }
+                    }
+
+                    GateScannerTarget.DISPATCH_CREATE -> {
+                        scannedDispatchCreateCode = if (scannedDispatchCreateCode.isBlank()) {
+                            clean
+                        } else {
+                            "$scannedDispatchCreateCode,$clean"
+                        }
+                        scannerFeedback = GateScannerFeedback(
+                            code = clean,
+                            status = GateScannerStatus.OK,
+                            message = "Dodano kod E-Bramy do listy nowego wydania"
+                        )
+                        emitAudioFeedback("SUCCESS", "Dodano kod $clean")
+                        if (!isContinuous) scannerTarget = null
+                    }
+
+                    GateScannerTarget.DISPATCH_LOAD -> {
+                        val dispId = activeDispatchId
+                        if (dispId == null) {
+                            scannedDispatchLoadCode = clean
+                            scannerTarget = null
+                            emitAudioFeedback("ERROR", "Wybierz aktywne wydanie przed skanowaniem.")
+                        } else {
+                            scope.launch {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    store.verifyAndLoadForDispatch(dispId, clean, activeUser)
+                                }
+                                lastDispatchScanOutcome = outcome
+                                scannerFeedback = GateScannerFeedback(
+                                    code = clean,
+                                    status = when (outcome.verdict) {
+                                        GateDispatchScanVerdict.LOADED_OK -> GateScannerStatus.OK
+                                        GateDispatchScanVerdict.DUPLICATE_LOADED,
+                                        GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> GateScannerStatus.DUPLICATE
+                                        GateDispatchScanVerdict.WRONG_DISPATCH,
+                                        GateDispatchScanVerdict.BLOCKED,
+                                        GateDispatchScanVerdict.UNKNOWN_CODE -> GateScannerStatus.ERROR
+                                    },
+                                    message = outcome.message,
+                                    progressLabel = if (outcome.totalCount > 0) "${outcome.loadedCount}/${outcome.totalCount}" else ""
+                                )
+                                postStatus(outcome.message, isError = !outcome.isSuccess)
+                                speakDispatchOutcome(outcome)
+                                if (outcome.isSuccess) {
+                                    refresh(overrideActiveDispatchId = dispId)
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                if (!isContinuous) scannerTarget = null
+                            }
+                        }
+                    }
+
+                    GateScannerTarget.REGISTRY_SEARCH -> {
+                        registryQuery = clean
+                        emitAudioFeedback("SUCCESS", null)
+                        scannerTarget = null
+                    }
                 }
-                scannerTarget = null
             },
-            onDismiss = { scannerTarget = null }
+            onDismiss = {
+                scannerFeedback = null
+                scannerTarget = null
+            }
         )
     }
 

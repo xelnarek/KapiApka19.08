@@ -714,6 +714,10 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             onAssignRoles = { user, roles -> viewModel.assignGateRoles(user, roles) },
                             showStandaloneHeader = false,
                             zebraIp = zebraConfig.ipAddress,
+                            audioEnabled = audioEnabled,
+                            onToggleAudio = { viewModel.toggleAudio() },
+                            onPlayTone = { kind -> viewModel.playGateTone(kind) },
+                            onSpeak = { text -> viewModel.speak(text) },
                             onOpenPrinterConfig = { viewModel.openPrinterConfigDialog() },
                             onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
                                 viewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)
