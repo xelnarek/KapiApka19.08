@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,18 +84,18 @@ internal fun GateTeamAndLogTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    GateStatChip("SLA NA CZAS", "${kpiMetrics.onTimePercent}%", if (kpiMetrics.onTimePercent >= 85) NeonZostaje else NeonWc)
-                    GateStatChip("DOSTAWY", "${kpiMetrics.closedDeliveries}/${kpiMetrics.totalDeliveries}", NeonB25)
-                    GateStatChip("ROZBIEŻN.", kpiMetrics.discrepancyCount, if (kpiMetrics.discrepancyCount > 0) NeonWc else TextMuted)
-                    GateStatChip("BLOKADY", kpiMetrics.blockedUnits, if (kpiMetrics.blockedUnits > 0) NeonError else TextMuted)
+                    GateKpiValue("SLA NA CZAS", "${kpiMetrics.onTimePercent}%", if (kpiMetrics.onTimePercent >= 85) NeonZostaje else NeonWc)
+                    GateKpiValue("DOSTAWY", "${kpiMetrics.closedDeliveries}/${kpiMetrics.totalDeliveries}", NeonB25)
+                    GateKpiValue("ROZBIEŻN.", kpiMetrics.discrepancyCount.toString(), if (kpiMetrics.discrepancyCount > 0) NeonWc else TextMuted)
+                    GateKpiValue("BLOKADY", kpiMetrics.blockedUnits.toString(), if (kpiMetrics.blockedUnits > 0) NeonError else TextMuted)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    GateStatChip("JEDN. ZAŁAD.", "${kpiMetrics.totalUnitsLoaded}/${kpiMetrics.totalUnitsRegistered}", NeonB10)
-                    GateStatChip("KIER. NA TER.", kpiMetrics.activeDriversCount, NeonPaton)
-                    GateStatChip("ŚR. POBYT", "${kpiMetrics.avgDriverDwellMinutes}m", TextPrimary)
+                    GateKpiValue("JEDN. ZAŁAD.", "${kpiMetrics.totalUnitsLoaded}/${kpiMetrics.totalUnitsRegistered}", NeonB10)
+                    GateKpiValue("KIER. NA TER.", kpiMetrics.activeDriversCount.toString(), NeonPaton)
+                    GateKpiValue("ŚR. POBYT", "${kpiMetrics.avgDriverDwellMinutes}m", TextPrimary)
                 }
                 Text(
                     text = "Szczyt obłożenia (dziś): ${kpiMetrics.peakSlotLabel}",
@@ -325,5 +326,26 @@ internal fun GateTeamAndLogTab(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GateKpiValue(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            color = color,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            color = TextMuted,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }

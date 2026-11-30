@@ -90,6 +90,7 @@ fun GateScreen(
     var allReopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
     var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
     var stats by remember { mutableStateOf(GateStats()) }
+    var kpiMetrics by remember { mutableStateOf(GateKpiMetrics()) }
 
     val signedInCloudAccount by syncRepo.authStateFlow().collectAsState(initial = syncRepo.currentSignedInEmail())
     var isSyncingCloud by remember { mutableStateOf(false) }
@@ -155,6 +156,7 @@ fun GateScreen(
             allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
             auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
             stats = withContext(Dispatchers.IO) { store.getStats() }
+            kpiMetrics = withContext(Dispatchers.IO) { store.getKpiMetrics() }
             registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
         }
     }
@@ -566,6 +568,7 @@ fun GateScreen(
             when (selectedTab) {
                 GateTab.DELIVERIES -> GateDeliveriesTab(
                     deliveries = deliveries,
+                    dispatches = dispatches,
                     selectedDelivery = selectedDelivery,
                     units = units,
                     photos = photos,
@@ -582,17 +585,34 @@ fun GateScreen(
                             photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
                         }
                     },
-                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt ->
+                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, ramp, slotStartTime, slotEndTime ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                store.createDelivery(ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser)
+                                store.createDelivery(ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser, ramp, slotStartTime, slotEndTime)
                             }
                             busy = false
                             when (result) {
                                 is GateResult.Success -> {
                                     selectedDelivery = result.value
                                     postStatus("Zapisano awizację ${result.value.reference}.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onAssignDeliverySlot = { deliveryId, ramp, slotStartTime, slotEndTime ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                store.assignDeliverySlot(deliveryId, ramp, slotStartTime, slotEndTime, activeUser)
+                            }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Przypisano rampę $ramp i okno czasowe do awizacji.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -676,6 +696,7 @@ fun GateScreen(
 
                 GateTab.DISPATCHES -> GateDispatchesTab(
                     dispatches = dispatches,
+                    deliveries = deliveries,
                     availableStagingUnits = availableStagingUnits,
                     activeDispatchId = activeDispatchId,
                     activeDispatchUnits = activeDispatchUnits,
@@ -694,11 +715,11 @@ fun GateScreen(
                             activeDispatchUnits = if (id == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(id) }
                         }
                     },
-                    onCreateDispatch = { ref, vehicle, driver, codes ->
+                    onCreateDispatch = { ref, vehicle, driver, codes, ramp, slotStartTime, slotEndTime ->
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                store.createDispatch(ref, vehicle, driver, codes, activeUser)
+                                store.createDispatch(ref, vehicle, driver, codes, activeUser, ramp, slotStartTime, slotEndTime)
                             }
                             busy = false
                             when (result) {
@@ -849,6 +870,40 @@ fun GateScreen(
                             }
                         }
                     },
+                    onAssignDriverToRamp = { driverId, ramp, deliveryId ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.assignDriverToRamp(driverId, ramp, deliveryId, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Kierowca skierowany na rampę $ramp.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
+                    onBlockDriver = { driverId, reason ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.blockDriver(driverId, reason, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Zablokowano kierowcę: ${res.value.name}.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
                     onCheckOutDriver = { driverId ->
                         busy = true
                         scope.launch {
@@ -872,6 +927,7 @@ fun GateScreen(
                     users = users,
                     roleAssignments = roleAssignments,
                     auditEvents = auditEvents,
+                    kpiMetrics = kpiMetrics,
                     cloudSyncSummary = cloudSyncSummary,
                     onConnectGoogleAccount = {
                         scope.launch {
