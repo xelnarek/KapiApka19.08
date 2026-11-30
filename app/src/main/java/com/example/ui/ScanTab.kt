@@ -523,6 +523,11 @@ fun ScanTab(viewModel: AppViewModel) {
                             isScanningActive = isLiveCameraActive,
                             scanMode = cameraScanBehavior,
                             scanDelayMs = scanDelayMs,
+                            feedbackColor = statusColor,
+                            feedbackTriggerKey = scanStatus.timestamp.takeIf { it.isNotBlank() },
+                            feedbackLabel = if (scanStatus.timestamp.isNotBlank()) {
+                                if (scanStatus.isError) scanStatus.title else scanStatus.dest
+                            } else null,
                             onDelayChanged = { scanDelayMs = it },
                             onBarcodeScanned = { scannedCode ->
                                 viewModel.processScan(scannedCode)

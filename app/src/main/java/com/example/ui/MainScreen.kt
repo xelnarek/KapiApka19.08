@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalShipping
@@ -228,6 +229,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val easterEggActive by viewModel.easterEggActive.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
+    val activeUsersCount by viewModel.activeUsersCount.collectAsState()
 
     val items = listOf(
         Screen.Scan,
@@ -356,13 +358,48 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                                 )
                                         )
                                         Text(
-                                            text = if (isCloudOnline) "ONLINE" else "LOKALNIE",
+                                            text = when {
+                                                isCloudOnline -> "LIVE"
+                                                else -> "OFFLINE"
+                                            },
                                             color = if (isCloudOnline) NeonZostaje else NeonError,
+                                            fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1
                                         )
                                     }
+                                }
+                            }
+
+                            // Active Online Users Presence Pill
+                            val presenceColor = if (isCloudOnline) NeonB25 else TextMuted
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(presenceColor.copy(alpha = 0.12f))
+                                    .border(1.dp, presenceColor.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("header_online_users_pill")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Group,
+                                        contentDescription = "Użytkownicy online",
+                                        tint = presenceColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = if (isCloudOnline) "$activeUsersCount" else "1",
+                                        color = presenceColor,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
@@ -713,6 +750,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             roleAssignments = assignments,
                             onAssignRoles = { user, roles -> viewModel.assignGateRoles(user, roles) },
                             showStandaloneHeader = false,
+                            activeUsersCount = activeUsersCount,
                             zebraIp = zebraConfig.ipAddress,
                             audioEnabled = audioEnabled,
                             onToggleAudio = { viewModel.toggleAudio() },

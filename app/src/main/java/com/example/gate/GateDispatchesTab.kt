@@ -1,5 +1,14 @@
 package com.example.gate
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +33,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.SectorRingGauge
+import com.example.ui.components.pulseGlowBorder
 import com.example.ui.theme.*
 
 private enum class AssignedShipmentFilter(val label: String) {
@@ -115,6 +127,7 @@ internal fun GateDispatchesTab(
     val closedDispatches = remember(dispatches) { dispatches.filter { it.completedAt != null } }
     val activeDispatch = remember(dispatches, activeDispatchId) { dispatches.firstOrNull { it.id == activeDispatchId } }
     val deliveriesById = remember(deliveries) { deliveries.associateBy { it.id } }
+    val unitsByDelivery = remember(allUnits) { allUnits.groupBy { it.deliveryId } }
     val assignedShipmentsDb = remember(deliveries, allUnits, dispatches) {
         computeAssignedShipmentsDatabase(deliveries, allUnits, dispatches)
     }
@@ -217,15 +230,43 @@ internal fun GateDispatchesTab(
                                             isCompleted -> NeonZostaje
                                             disp != null -> NeonB10
                                             else -> NeonWc
-                                        }
+                                        },
+                                        isPulsing = disp != null && !isCompleted
                                     )
                                 }
-                                val metaLine = buildString {
-                                    append("Alejka: ${row.delivery.alley}")
-                                    if (row.delivery.bookingRef.isNotBlank()) append(" • Booking: ${row.delivery.bookingRef}")
-                                    row.cumulativeWeightKg?.let { append(" • Waga sum.: ${formatGateWeightKg(it)} kg") }
+                                val rowWeightSummary = remember(row.delivery, unitsByDelivery) {
+                                    computeDeliveryCumulativeWeight(row.delivery, unitsByDelivery[row.delivery.id].orEmpty())
                                 }
-                                Text(metaLine, color = TextSecondary, fontSize = 10.5.sp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GateContainerZoneBadge(alleyLabel = row.delivery.alley)
+                                    GateCumulativeWeightBadge(weightSummary = rowWeightSummary)
+                                    if (row.delivery.bookingRef.isNotBlank()) {
+                                        GateStatusBadge(text = "BK:${row.delivery.bookingRef}", color = NeonB25)
+                                    }
+                                }
+                                if (disp != null && disp.unitCount > 0) {
+                                    val loadRatio = (disp.loadedCount.toFloat() / disp.unitCount.toFloat()).coerceIn(0f, 1f)
+                                    val animatedLoadRatio by animateFloatAsState(
+                                        targetValue = loadRatio,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "assignedLoadRatio_${disp.id}"
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { animatedLoadRatio },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(3.dp)),
+                                        color = if (isCompleted) NeonZostaje else NeonB10,
+                                        trackColor = DarkBackground
+                                    )
+                                }
                                 Text(
                                     text = if (disp != null) {
                                         "Kontener / TIR: ${disp.reference} (${disp.vehicle}) • przyp.: ${row.assignedUnitsCount + row.loadedUnitsCount} szt."
@@ -318,20 +359,37 @@ internal fun GateDispatchesTab(
                             }
                         }
                     ) {
-                        if (lastLoadOutcome != null && lastLoadOutcome.dispatchId == activeDispatch.id) {
-                            val outcomeColor = when (lastLoadOutcome.verdict) {
-                                GateDispatchScanVerdict.LOADED_OK -> NeonZostaje
-                                GateDispatchScanVerdict.DUPLICATE_LOADED, GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> NeonWc
-                                GateDispatchScanVerdict.WRONG_DISPATCH, GateDispatchScanVerdict.BLOCKED, GateDispatchScanVerdict.UNKNOWN_CODE -> NeonError
-                            }
+                        val activeLoadTarget = if (activeDispatch.unitCount > 0) {
+                            (activeDispatch.loadedCount.toFloat() / activeDispatch.unitCount.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+                        val activeLoadAnimated by animateFloatAsState(
+                            targetValue = activeLoadTarget,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "activeDispatchLoadProgress"
+                        )
+                        val isAllLoaded = activeDispatch.unitCount > 0 && activeDispatch.loadedCount >= activeDispatch.unitCount
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DarkBackgroundElevated)
+                                .border(1.dp, if (isAllLoaded) NeonZostaje.copy(alpha = 0.65f) else BorderDark, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectorRingGauge(
+                                progress = activeLoadTarget,
+                                accentColor = NeonZostaje,
+                                centerLabel = "${activeDispatch.loadedCount}/${activeDispatch.unitCount}",
+                                size = 48.dp,
+                                strokeWidth = 4.dp,
+                                isComplete = isAllLoaded
+                            )
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(outcomeColor.copy(alpha = 0.14f))
-                                    .border(1.dp, outcomeColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -339,25 +397,106 @@ internal fun GateDispatchesTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "WERYFIKACJA: ${lastLoadOutcome.scannedCode}",
-                                        color = TextPrimary,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 11.5.sp,
+                                        text = if (isAllLoaded) "KOMPLET NA KONTE / TIR" else "ZAŁADUNEK KONTENERA / TIR",
+                                        color = if (isAllLoaded) NeonZostaje else TextPrimary,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     GateStatusBadge(
-                                        text = when (lastLoadOutcome.verdict) {
-                                            GateDispatchScanVerdict.LOADED_OK -> "ZGODNE"
-                                            GateDispatchScanVerdict.DUPLICATE_LOADED -> "DUPLIKAT"
-                                            GateDispatchScanVerdict.WRONG_DISPATCH -> "INNE WYDANIE"
-                                            GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> "W STREFIE"
-                                            GateDispatchScanVerdict.BLOCKED -> "BLOKADA"
-                                            GateDispatchScanVerdict.UNKNOWN_CODE -> "NIEZNANY"
-                                        },
-                                        color = outcomeColor
+                                        text = if (isAllLoaded) "GOTOWE" else "W TOKU",
+                                        color = if (isAllLoaded) NeonZostaje else NeonB10,
+                                        isPulsing = !isAllLoaded && activeDispatch.loadedCount > 0
                                     )
                                 }
-                                Text(lastLoadOutcome.message, color = outcomeColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                LinearProgressIndicator(
+                                    progress = { activeLoadAnimated },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = NeonZostaje,
+                                    trackColor = SurfaceInput
+                                )
+                                if (activeTotalKg > 0.0) {
+                                    Text(
+                                        text = "Załadowano wagowo: ${formatGateWeightKg(activeLoadedKg)} / ${formatGateWeightKg(activeTotalKg)} kg",
+                                        color = TextSecondary,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        if (lastLoadOutcome != null && lastLoadOutcome.dispatchId == activeDispatch.id) {
+                            val outcomeColor = when (lastLoadOutcome.verdict) {
+                                GateDispatchScanVerdict.LOADED_OK -> NeonZostaje
+                                GateDispatchScanVerdict.DUPLICATE_LOADED, GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> NeonWc
+                                GateDispatchScanVerdict.WRONG_DISPATCH, GateDispatchScanVerdict.BLOCKED, GateDispatchScanVerdict.UNKNOWN_CODE -> NeonError
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(outcomeColor.copy(alpha = 0.14f))
+                                    .pulseGlowBorder(
+                                        isPulsing = true,
+                                        glowColor = outcomeColor,
+                                        minWidth = 1.dp,
+                                        maxWidth = 2.dp,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .border(1.dp, outcomeColor.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            ) {
+                                HudReticleCornerOverlay(
+                                    accentColor = outcomeColor,
+                                    cornerLength = 10.dp,
+                                    strokeWidth = 1.5.dp,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                                AnimatedContent(
+                                    targetState = Triple(lastLoadOutcome.scannedCode, lastLoadOutcome.verdict, lastLoadOutcome.message),
+                                    transitionSpec = {
+                                        (fadeIn(tween(180)) + scaleIn(
+                                            initialScale = 0.96f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        )) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "dispatchLoadOutcomeHud"
+                                ) { _ ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "WERYFIKACJA: ${lastLoadOutcome.scannedCode}",
+                                                color = TextPrimary,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            GateStatusBadge(
+                                                text = when (lastLoadOutcome.verdict) {
+                                                    GateDispatchScanVerdict.LOADED_OK -> "ZGODNE"
+                                                    GateDispatchScanVerdict.DUPLICATE_LOADED -> "DUPLIKAT"
+                                                    GateDispatchScanVerdict.WRONG_DISPATCH -> "INNE WYDANIE"
+                                                    GateDispatchScanVerdict.UNASSIGNED_IN_STAGING -> "W STREFIE"
+                                                    GateDispatchScanVerdict.BLOCKED -> "BLOKADA"
+                                                    GateDispatchScanVerdict.UNKNOWN_CODE -> "NIEZNANY"
+                                                },
+                                                color = outcomeColor
+                                            )
+                                        }
+                                        Text(lastLoadOutcome.message, color = outcomeColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
 

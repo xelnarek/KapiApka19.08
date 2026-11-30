@@ -45,6 +45,8 @@ val NeonZostaje = Color(0xFF10B981)             // Crisp Signal Emerald Mint (ZO
 val NeonError = Color(0xFFEF4444)               // Precision Signal Crimson (Error / Alert)
 val NeonIssued = Color(0xFF6366F1)              // Soft Indigo (Wydana)
 val StatusWarning = Color(0xFFF59E0B)           // Warm Warning Amber
+val ZoneViolet = Color(0xFFB388FF)              // Container Alley / Floor Zone Badge
+val AdrAmber = Color(0xFFFF8F00)                // Hazmat / ADR Warning Accent
 
 // Authentic Courier Brand Accents
 val CarrierDhlYellow = Color(0xFFFACC15)        // DHL Canary Yellow

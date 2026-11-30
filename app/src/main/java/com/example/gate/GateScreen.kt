@@ -7,6 +7,18 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Print
@@ -41,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.ui.attemptSilentGoogleSignIn
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.pulseLoading
+import com.example.ui.components.shimmerLoading
 import com.example.ui.performGoogleSignIn
 import com.example.ui.performGoogleSignOut
 import com.example.ui.theme.*
@@ -74,6 +90,7 @@ fun GateScreen(
     roleAssignments: Map<String, Set<String>> = emptyMap(),
     onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false },
     showStandaloneHeader: Boolean = true,
+    activeUsersCount: Int = 1,
     zebraIp: String = "",
     audioEnabled: Boolean = true,
     onToggleAudio: (() -> Unit)? = null,
@@ -174,12 +191,14 @@ fun GateScreen(
     fun speakDispatchOutcome(outcome: GateDispatchScanOutcome) {
         when (outcome.verdict) {
             GateDispatchScanVerdict.LOADED_OK -> {
-                val ttsMsg = if (outcome.totalCount > 0 && outcome.loadedCount >= outcome.totalCount) {
+                val isAllLoaded = outcome.totalCount > 0 && outcome.loadedCount >= outcome.totalCount
+                val toneKind = if (isAllLoaded) "COMPLETE" else "SUCCESS"
+                val ttsMsg = if (isAllLoaded) {
                     "Załadowano komplet, ${outcome.loadedCount} z ${outcome.totalCount} sztuk. Gotowe do zamknięcia."
                 } else {
                     "Załadowano ${outcome.loadedCount} z ${outcome.totalCount}."
                 }
-                emitAudioFeedback("SUCCESS", ttsMsg)
+                emitAudioFeedback(toneKind, ttsMsg)
             }
             GateDispatchScanVerdict.DUPLICATE_LOADED -> {
                 emitAudioFeedback("DUPLICATE", "Duplikat. Kod już załadowany.")
@@ -269,13 +288,16 @@ fun GateScreen(
                     lastCloudSyncError = null
                     if (!silentIfNotSignedIn) {
                         postStatus(res.value)
-                        emitAudioFeedback("SUCCESS", "Synchronizacja chmury KapiKluska Global zakończona.")
+                        emitAudioFeedback("SYNC", "Synchronizacja chmury KapiKluska Global zakończona.")
                     }
                     refresh()
                 }
                 is GateResult.Error -> {
                     lastCloudSyncError = res.message
-                    if (!silentIfNotSignedIn) postStatus(res.message, isError = true)
+                    if (!silentIfNotSignedIn) {
+                        postStatus(res.message, isError = true)
+                        emitAudioFeedback("ERROR", res.message)
+                    }
                     refresh()
                 }
             }
@@ -292,10 +314,12 @@ fun GateScreen(
                     isConnectingCloud = false
                     if (!email.isNullOrBlank()) onCloudAccountConnected(email)
                     postStatus("Połączono konto Google LIVE: ${email ?: "aktywne"}")
+                    emitAudioFeedback("SYNC", "Połączono z chmurą na żywo.")
                 },
                 onError = { err ->
                     isConnectingCloud = false
                     postStatus(err, isError = true)
+                    emitAudioFeedback("ERROR", err)
                 }
             )
         }
@@ -500,13 +524,17 @@ fun GateScreen(
             when (res) {
                 is GateResult.Success -> {
                     postStatus("Odblokowano jednostkę ${res.value.externalCode} do strefy.")
+                    emitAudioFeedback("SUCCESS", "Odblokowano jednostkę ${res.value.externalCode}.")
                     inspectedTrace = inspectedTrace?.takeIf { it.unit.id == unit.id }?.let {
                         withContext(Dispatchers.IO) { store.getUnitTrace(unit.id) }
                     }
                     refresh()
                     syncCloudNow(silentIfNotSignedIn = true)
                 }
-                is GateResult.Error -> postStatus(res.message, isError = true)
+                is GateResult.Error -> {
+                    postStatus(res.message, isError = true)
+                    emitAudioFeedback("ERROR", res.message)
+                }
             }
         }
     }
@@ -581,6 +609,7 @@ fun GateScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     val cloudAccent = when {
+                        isSyncingCloud -> NeonWc
                         isRealtimeConnected -> NeonZostaje
                         signedInCloudAccount != null -> NeonB25
                         else -> NeonWc
@@ -595,6 +624,7 @@ fun GateScreen(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .height(48.dp)
+                            .shimmerLoading(isLoading = isSyncingCloud)
                             .testTag("gate_cloud_status_button")
                     ) {
                         if (isRealtimeConnected && !isSyncingCloud) {
@@ -602,6 +632,7 @@ fun GateScreen(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .background(NeonZostaje, CircleShape)
+                                    .pulseLoading(isPulsing = true, minScale = 0.8f, maxScale = 1.3f, durationMillis = 900)
                             )
                             Spacer(Modifier.width(5.dp))
                         } else {
@@ -625,6 +656,7 @@ fun GateScreen(
                                 else -> "OFFLINE"
                             },
                             color = cloudAccent,
+                            fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -670,10 +702,46 @@ fun GateScreen(
                     }
                 }
             }
+            // Compact Cloud Telemetry & Active Online Users Strip in Standalone Mode
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val presenceAccent = if (!signedInCloudAccount.isNullOrBlank()) NeonZostaje else TextMuted
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(presenceAccent.copy(alpha = 0.12f))
+                        .border(1.dp, presenceAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("gate_header_online_users_pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Filled.Group, contentDescription = "Użytkownicy online", tint = presenceAccent, modifier = Modifier.size(12.dp))
+                    Text(
+                        text = if (!signedInCloudAccount.isNullOrBlank()) "ONLINE: $activeUsersCount" else "LOKALNIE: 1",
+                        color = presenceAccent,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                GateStatusBadge(
+                    text = if (isRealtimeConnected) "FIRESTORE LIVE" else if (signedInCloudAccount != null) "CHMURA" else "TRYB OFFLINE",
+                    color = if (isRealtimeConnected) NeonZostaje else if (signedInCloudAccount != null) NeonB25 else NeonWc,
+                    isPulsing = isRealtimeConnected
+                )
+            }
         }
 
         // 1-Tap Online Cloud Connect Banner whenever KapiKluska Global is running without Google Cloud session
-        if (signedInCloudAccount.isNullOrBlank()) {
+        AnimatedVisibility(
+            visible = signedInCloudAccount.isNullOrBlank(),
+            enter = expandVertically() + fadeIn(tween(180)),
+            exit = shrinkVertically() + fadeOut(tween(140))
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -774,28 +842,56 @@ fun GateScreen(
             GateStatChip("ZAŁAD.", stats.openDispatches, NeonB10)
         }
 
-        // Status Feedback Banner
+        // Status Feedback Banner (HUD Reticle + Shimmer + AnimatedContent + Inline Live Telemetry)
+        val bannerAccent = if (isErrorMessage) NeonError else if (isRealtimeConnected) NeonZostaje else NeonB25
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (isErrorMessage) NeonError.copy(alpha = 0.14f) else SurfaceVariantDark)
                 .border(1.dp, if (isErrorMessage) NeonError.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp)
+                .shimmerLoading(isLoading = isSyncingCloud || busy)
         ) {
+            HudReticleCornerOverlay(
+                accentColor = bannerAccent,
+                cornerLength = 8.dp,
+                strokeWidth = 1.25.dp,
+                modifier = Modifier.matchParentSize()
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = message,
-                    color = if (isErrorMessage) NeonError else TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                AnimatedContent(
+                    targetState = message to isErrorMessage,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(
+                            initialScale = 0.98f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        )) togetherWith fadeOut(tween(120))
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "gateStatusBannerText"
+                ) { (msgText, isErr) ->
+                    Text(
+                        text = msgText,
+                        color = if (isErr) NeonError else TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!showStandaloneHeader) {
+                    Spacer(Modifier.width(6.dp))
+                    GateStatusBadge(
+                        text = if (isRealtimeConnected) "LIVE • $activeUsersCount" else if (!signedInCloudAccount.isNullOrBlank()) "ONLINE • $activeUsersCount" else "OFFLINE",
+                        color = if (isRealtimeConnected) NeonZostaje else if (!signedInCloudAccount.isNullOrBlank()) NeonB25 else NeonWc,
+                        isPulsing = isRealtimeConnected
+                    )
+                }
                 if (stats.pendingSyncCount > 0 || isSyncingCloud) {
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -975,10 +1071,14 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     selectedDelivery = res.value
                                     postStatus("Zarezerwowano slot na rampie $ramp.")
+                                    emitAudioFeedback("SUCCESS", "Zarezerwowano slot na rampie $ramp.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(res.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(res.message, isError = true)
+                                    emitAudioFeedback("ERROR", res.message)
+                                }
                             }
                         }
                     },
@@ -1009,7 +1109,7 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Zakończono obsługę przesyłki ${result.value.reference}.")
-                                    emitAudioFeedback("SUCCESS", "Zamknięto przesyłkę ${result.value.reference}.")
+                                    emitAudioFeedback("COMPLETE", "Zamknięto przesyłkę ${result.value.reference}.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -1049,8 +1149,9 @@ fun GateScreen(
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> {
+                                    val isDup = result.message.contains("już", ignoreCase = true)
                                     postStatus(result.message, isError = true)
-                                    emitAudioFeedback("ERROR", result.message)
+                                    emitAudioFeedback(if (isDup) "DUPLICATE" else "ERROR", result.message)
                                 }
                             }
                         }
@@ -1063,10 +1164,14 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Usunięto jednostkę z bufora przesyłki.")
+                                    emitAudioFeedback("SUCCESS", "Usunięto jednostkę z bufora.")
                                     refresh()
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -1165,7 +1270,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     lastDispatchScanOutcome = null
                                     postStatus("Zamknięto wydanie — załadunek kompletny.")
-                                    emitAudioFeedback("SUCCESS", "Zamknięto wydanie. Załadunek kontenera kompletny.")
+                                    emitAudioFeedback("COMPLETE", "Zamknięto wydanie. Załadunek kontenera kompletny.")
                                     refresh(overrideActiveDispatchId = null)
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
@@ -1190,10 +1295,14 @@ fun GateScreen(
                             when (result) {
                                 is GateResult.Success -> {
                                     postStatus("Wydanie ponownie otwarte — wymagane ponowne skanowanie.")
+                                    emitAudioFeedback("DUPLICATE", "Wydanie ponownie otwarte. Wymagane ponowne skanowanie.")
                                     refresh(overrideActiveDispatchId = dispatchId)
                                     syncCloudNow(silentIfNotSignedIn = true)
                                 }
-                                is GateResult.Error -> postStatus(result.message, isError = true)
+                                is GateResult.Error -> {
+                                    postStatus(result.message, isError = true)
+                                    emitAudioFeedback("ERROR", result.message)
+                                }
                             }
                         }
                     },
@@ -1554,10 +1663,14 @@ fun GateScreen(
                         is GateResult.Success -> {
                             selectedDelivery = res.value
                             postStatus("Raport przekazany do administracji. 100.00 % (${res.value.reference})")
+                            emitAudioFeedback("COMPLETE", "Raport 100 procent przekazany do administracji.")
                             refresh()
                             syncCloudNow(silentIfNotSignedIn = true)
                         }
-                        is GateResult.Error -> postStatus(res.message, isError = true)
+                        is GateResult.Error -> {
+                            postStatus(res.message, isError = true)
+                            emitAudioFeedback("ERROR", res.message)
+                        }
                     }
                 }
             }
@@ -1582,10 +1695,14 @@ fun GateScreen(
                         is GateResult.Success -> {
                             selectedDelivery = res.value
                             postStatus("Zmieniono lokację przesyłki ${res.value.reference} na ${res.value.alley}.")
+                            emitAudioFeedback("SUCCESS", "Zmieniono strefę na ${res.value.alley}.")
                             refresh()
                             syncCloudNow(silentIfNotSignedIn = true)
                         }
-                        is GateResult.Error -> postStatus(res.message, isError = true)
+                        is GateResult.Error -> {
+                            postStatus(res.message, isError = true)
+                            emitAudioFeedback("ERROR", res.message)
+                        }
                     }
                 }
             }
@@ -1616,10 +1733,14 @@ fun GateScreen(
                     when (res) {
                         is GateResult.Success -> {
                             postStatus("Zapisano plombę i parametry palety ${res.value.externalCode}.")
+                            emitAudioFeedback("SUCCESS", "Zapisano plombę i parametry.")
                             refresh()
                             syncCloudNow(silentIfNotSignedIn = true)
                         }
-                        is GateResult.Error -> postStatus(res.message, isError = true)
+                        is GateResult.Error -> {
+                            postStatus(res.message, isError = true)
+                            emitAudioFeedback("ERROR", res.message)
+                        }
                     }
                 }
             }
@@ -1840,13 +1961,17 @@ fun GateScreen(
                     when (res) {
                         is GateResult.Success -> {
                             postStatus("Zablokowano jednostkę ${res.value.externalCode}.")
+                            emitAudioFeedback("DUPLICATE", "Zablokowano jednostkę ${res.value.externalCode}.")
                             if (inspectedTrace?.unit?.id == currentBlockTarget.id) {
                                 inspectedTrace = withContext(Dispatchers.IO) { store.getUnitTrace(currentBlockTarget.id) }
                             }
                             refresh()
                             syncCloudNow(silentIfNotSignedIn = true)
                         }
-                        is GateResult.Error -> postStatus(res.message, isError = true)
+                        is GateResult.Error -> {
+                            postStatus(res.message, isError = true)
+                            emitAudioFeedback("ERROR", res.message)
+                        }
                     }
                 }
             },
@@ -1871,7 +1996,12 @@ internal fun GateStatChip(label: String, value: String, color: Color) {
 
 @Composable
 internal fun GateStatChip(label: String, count: Int, color: Color) {
-    GateStatChip(label = label, value = count.toString(), color = color)
+    val animatedCount by animateIntAsState(
+        targetValue = count,
+        animationSpec = tween(durationMillis = 280),
+        label = "gateStatChip_$label"
+    )
+    GateStatChip(label = label, value = animatedCount.toString(), color = color)
 }
 
 private fun gateRoleLabel(

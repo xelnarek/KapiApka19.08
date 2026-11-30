@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
                             val activePrintDraft by appViewModel.activePrintDraft.collectAsState()
                             val showPrinterConfigDialog by appViewModel.showPrinterConfigDialog.collectAsState()
                             val printerStatus by appViewModel.printerStatus.collectAsState()
+                            val audioEnabled by appViewModel.audioEnabled.collectAsState()
+                            val activeUsersCount by appViewModel.activeUsersCount.collectAsState()
 
                             val usersList = remember(allowedUsers, activeUser) {
                                 (allowedUsers + activeUser).distinct().sorted()
@@ -101,7 +103,12 @@ class MainActivity : ComponentActivity() {
                                 roleAssignments = assignments,
                                 onAssignRoles = { user, roles -> appViewModel.assignGateRoles(user, roles) },
                                 showStandaloneHeader = true,
+                                activeUsersCount = activeUsersCount,
                                 zebraIp = zebraConfig.ipAddress,
+                                audioEnabled = audioEnabled,
+                                onToggleAudio = { appViewModel.toggleAudio() },
+                                onPlayTone = { kind -> appViewModel.playGateTone(kind) },
+                                onSpeak = { text -> appViewModel.speak(text) },
                                 onOpenPrinterConfig = { appViewModel.openPrinterConfigDialog() },
                                 onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
                                     appViewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)

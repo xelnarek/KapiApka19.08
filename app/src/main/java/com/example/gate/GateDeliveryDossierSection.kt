@@ -1,10 +1,15 @@
 package com.example.gate
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,11 +47,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.SectorRingGauge
 import com.example.ui.theme.*
 import java.util.Locale
-
-private val DossierVioletLocation = Color(0xFFB388FF)
-private val DossierAdrOrange = Color(0xFFFF8F00)
 
 /**
  * Import Devanning Hero Card modeled on Screenshot 6 (Rozformowania).
@@ -82,6 +87,12 @@ internal fun GateImportDevanningHeroCard(
         leadPhoto?.let { resolveGatePhotoFile(context, it.relativePath) }
     }
 
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progressPct / 100f).coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "devanningHeroProgress"
+    )
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -94,10 +105,19 @@ internal fun GateImportDevanningHeroCard(
             color = if (isSelected) NeonZostaje else BorderDark
         )
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (isSelected || isCompleted) {
+                HudReticleCornerOverlay(
+                    accentColor = NeonZostaje,
+                    cornerLength = 10.dp,
+                    strokeWidth = 1.5.dp,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,45 +196,45 @@ internal fun GateImportDevanningHeroCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(DarkBackground.copy(alpha = 0.82f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DarkBackground.copy(alpha = 0.85f))
                 ) {
-                    Text(
-                        text = "Lokacja: ${delivery.alley}",
-                        color = DossierVioletLocation,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    GateContainerZoneBadge(alleyLabel = delivery.alley)
                 }
             }
 
-            // Postęp X%
+            // Postęp X% + SectorRingGauge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Postęp $progressPct%",
-                    color = NeonZostaje,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = buildString {
-                        append("${delivery.actualUnits}/${delivery.plannedUnits} szt.")
-                        val w = weightSummary.effectiveTotalWeightKg
-                        if (w != null) append(" • ${formatGateWeightKg(w)} kg")
-                    },
-                    color = TextSecondary,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.5.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    SectorRingGauge(
+                        progress = (progressPct / 100f).coerceIn(0f, 1f),
+                        accentColor = NeonZostaje,
+                        centerLabel = "$progressPct%",
+                        size = 38.dp,
+                        strokeWidth = 3.5.dp,
+                        isComplete = isCompleted
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Postęp $progressPct% • ${delivery.actualUnits}/${delivery.plannedUnits} szt.",
+                            color = NeonZostaje,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        GateCumulativeWeightBadge(weightSummary = weightSummary)
+                    }
+                }
             }
             LinearProgressIndicator(
-                progress = { (progressPct / 100f).coerceIn(0f, 1f) },
+                progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
@@ -256,6 +276,7 @@ internal fun GateImportDevanningHeroCard(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
             }
         }
     }
@@ -364,47 +385,76 @@ internal fun GateShipmentDossierAndNavSection(
 
                 // Green 100% Report Banner modeled on Screenshot 1 & 2
                 if (delivery.reportSentAt != null) {
-                    Column(
+                    val reportBar by animateFloatAsState(
+                        targetValue = 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessLow),
+                        label = "dossierReportBar"
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(NeonZostaje.copy(alpha = 0.12f))
                             .border(1.dp, NeonZostaje.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Raport wysłany",
-                            tint = NeonZostaje,
-                            modifier = Modifier.size(26.dp)
+                        HudReticleCornerOverlay(
+                            accentColor = NeonZostaje,
+                            cornerLength = 10.dp,
+                            strokeWidth = 1.5.dp,
+                            modifier = Modifier.matchParentSize()
                         )
-                        Text(
-                            text = "Raport przekazany do administracji.",
-                            color = TextPrimary,
-                            fontSize = 11.5.sp,
-                            fontStyle = FontStyle.Italic,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "100.00 %",
-                            color = NeonZostaje,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        LinearProgressIndicator(
-                            progress = { 1f },
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = NeonZostaje,
-                            trackColor = DarkBackground
-                        )
+                                .padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Raport wysłany",
+                                tint = NeonZostaje,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = "Raport przekazany do administracji.",
+                                color = TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontStyle = FontStyle.Italic,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "100.00 %",
+                                color = NeonZostaje,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            LinearProgressIndicator(
+                                progress = { reportBar },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = NeonZostaje,
+                                trackColor = DarkBackground
+                            )
+                        }
                     }
+                }
+
+                // Quick Container Zone & Cumulative Weight Badges
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GateContainerZoneBadge(alleyLabel = usedLocations, showNoRackTag = true)
+                    GateCumulativeWeightBadge(weightSummary = weightSummary)
                 }
 
                 DossierKeyValueRow(
@@ -442,7 +492,7 @@ internal fun GateShipmentDossierAndNavSection(
                 DossierKeyValueRow(
                     label = "Strefa kontenerowa (bez regałów):",
                     value = "$usedLocations • załadunek w tym samym tygodniu",
-                    valueColor = DossierVioletLocation,
+                    valueColor = ZoneViolet,
                     mono = true
                 )
                 DossierKeyValueRow(
@@ -466,7 +516,7 @@ internal fun GateShipmentDossierAndNavSection(
                     } else {
                         "Nie określono"
                     },
-                    valueColor = if (delivery.hasAdr) DossierAdrOrange else TextMuted
+                    valueColor = if (delivery.hasAdr) AdrAmber else TextMuted
                 )
                 DossierKeyValueRow(
                     label = "Raport C.I.R.:",
@@ -627,7 +677,7 @@ internal fun GateShipmentDossierAndNavSection(
                 DossierActionNavTile(
                     title = "Uzupełnij UN",
                     subtitle = if (delivery.hasAdr) delivery.formatAdrBadge() else "Towary ADR",
-                    accent = DossierAdrOrange,
+                    accent = AdrAmber,
                     enabled = !busy && canEdit,
                     modifier = Modifier.weight(1f),
                     testTagName = "gate_tile_adr",
@@ -646,12 +696,12 @@ internal fun GateShipmentDossierAndNavSection(
                 DossierActionNavTile(
                     title = "Zmień lokację",
                     subtitle = "Obecnie: ${delivery.alley}",
-                    accent = DossierVioletLocation,
+                    accent = ZoneViolet,
                     enabled = !busy && canEdit,
                     modifier = Modifier.fillMaxWidth(0.62f),
                     testTagName = "gate_tile_relocate",
                     iconContent = {
-                        Icon(Icons.Filled.Place, contentDescription = null, tint = DossierVioletLocation, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Filled.Place, contentDescription = null, tint = ZoneViolet, modifier = Modifier.size(26.dp))
                     },
                     onClick = onOpenRelocateDialog
                 )
@@ -734,7 +784,7 @@ internal fun GateCfsPalletUnitCard(
                 italicIfFallback = unit.grossWeightKg == null
             )
             DossierKeyValueRow("Utworzone przez:", unit.createdBy.ifBlank { "Operator" })
-            DossierKeyValueRow("Lokacja:", effectiveLocation, valueColor = DossierVioletLocation, mono = true)
+            DossierKeyValueRow("Lokacja:", effectiveLocation, valueColor = ZoneViolet, mono = true)
             DossierKeyValueRow(
                 label = "Plomby:",
                 value = unit.sealNumber.ifBlank { "Brak informacji" },

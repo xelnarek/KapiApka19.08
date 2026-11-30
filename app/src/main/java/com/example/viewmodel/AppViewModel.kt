@@ -524,7 +524,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleAudio() {
         audioEnabled.value = !audioEnabled.value
         saveSettings()
-        if (audioEnabled.value) speak("Audio włączone")
+        if (audioEnabled.value) {
+            ttsHelper.playBeepSync()
+            speak("Audio włączone")
+        }
     }
 
     fun toggleMultiColliMode() {
@@ -660,6 +663,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "SUCCESS" -> ttsHelper.playBeepSuccess()
             "DUPLICATE" -> ttsHelper.playBeepDuplicate()
             "ERROR" -> ttsHelper.playBeepError()
+            "COMPLETE" -> ttsHelper.playBeepComplete()
+            "SYNC" -> ttsHelper.playBeepSync()
         }
     }
 
@@ -669,7 +674,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!isCloudOnline.value) {
             activeUsersCount.value = 1
         }
-        speak(if (isCloudOnline.value) "Połączono z chmurą bazy danych. Skanery synchronizowane." else "Przełączono w tryb lokalny offline.")
+        if (audioEnabled.value) {
+            if (isCloudOnline.value) ttsHelper.playBeepSync() else ttsHelper.playBeepDuplicate()
+        }
+        speak(if (isCloudOnline.value) "Połączono z chmurą LIVE" else "Tryb lokalny offline")
         
         if (isCloudOnline.value) {
             viewModelScope.launch {
@@ -1528,6 +1536,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     updated.add(0, pkg)
                     _localInbound.value = updated
                 }
+                if (audioEnabled.value) ttsHelper.playBeepSuccess()
                 speak("Zaakceptowano przesyłkę")
             }
 
@@ -1587,6 +1596,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _localInbound.value = updated
             }
             _stagingList.value = emptyList()
+            if (audioEnabled.value) ttsHelper.playBeepComplete()
             speak("Zaakceptowano wszystkie")
         }
     }
@@ -1759,6 +1769,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (isCloudActive()) repository.updatePackageStatus(pkg.id, pkg.scanned, pkg.status, newDest)
                 else _localInbound.value = _localInbound.value.map { if (it.id == pkg.id) it.copy(dest = newDest) else it }
             }
+            if (audioEnabled.value) ttsHelper.playBeepSuccess()
             speak("Przeniesiono do $newDest")
         }
     }

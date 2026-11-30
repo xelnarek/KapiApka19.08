@@ -29,9 +29,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val StockVioletLocation = Color(0xFFB388FF)
-private val StockAdrOrange = Color(0xFFFF8F00)
-
 @Composable
 internal fun GateWarehouseStockTable(
     deliveries: List<GateDelivery>,
@@ -88,7 +85,7 @@ internal fun GateWarehouseStockTable(
                 label = {
                     Text(
                         text = "TYLKO ADR",
-                        color = if (adrOnly) StockAdrOrange else TextSecondary,
+                        color = if (adrOnly) AdrAmber else TextSecondary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     )
@@ -128,7 +125,7 @@ internal fun GateWarehouseStockTable(
                     StockHeaderCell("Numer przesyłki", 136.dp)
                     StockHeaderCell("File / HBL", 122.dp)
                     StockHeaderCell("Ilość", 82.dp)
-                    StockHeaderCell("Lokacja", 104.dp)
+                    StockHeaderCell("Lokacja", 126.dp)
                     StockHeaderCell("Waga sum.", 116.dp)
                 }
                 HorizontalDivider(color = BorderDark)
@@ -161,7 +158,7 @@ internal fun GateWarehouseStockTable(
                                     GlobalAdrDiamondBadge(modifier = Modifier.size(28.dp))
                                     Text(
                                         text = "UN:${d.adrUnCode}\n${listOfNotNull(d.adrClass?.takeIf { it.isNotBlank() }?.let { "C:$it" }, d.adrPackingGroup?.takeIf { it.isNotBlank() }?.let { "P:$it" }).joinToString(", ")}",
-                                        color = StockAdrOrange,
+                                        color = AdrAmber,
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -214,16 +211,14 @@ internal fun GateWarehouseStockTable(
                         )
 
                         // Lokacja
-                        Text(
-                            text = distinctLocs,
-                            color = StockVioletLocation,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(104.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .width(126.dp)
+                                .padding(end = 6.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            GateContainerZoneBadge(alleyLabel = distinctLocs)
+                        }
 
                         // Waga sumaryczna
                         Column(modifier = Modifier.width(116.dp)) {

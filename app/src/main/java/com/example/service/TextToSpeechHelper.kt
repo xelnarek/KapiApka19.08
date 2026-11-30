@@ -53,6 +53,8 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     private val successPcmBuffer: ShortArray by lazy { generateSuccessPcm() }
     private val duplicatePcmBuffer: ShortArray by lazy { generateDuplicatePcm() }
     private val errorPcmBuffer: ShortArray by lazy { generateErrorPcm() }
+    private val completePcmBuffer: ShortArray by lazy { generateCompletePcm() }
+    private val syncPcmBuffer: ShortArray by lazy { generateSyncPcm() }
 
     init {
         tts = TextToSpeech(context, this)
@@ -114,6 +116,32 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             } catch (_: Exception) {
                 try { toneGenerator?.startTone(ToneGenerator.TONE_CDMA_SOFT_ERROR_LITE, 200) } catch (_: Exception) {}
             }
+        }
+    }
+
+    /**
+     * KOMPLET / ZAMKNIĘCIE KONTENERA / RAPORT 100%
+     * "Emerald Resolution Quad" - Czterotonowy akord domknięcia (F#6 -> A#6 -> C#7 -> F#7).
+     */
+    fun playBeepComplete() {
+        playPcmTone(completePcmBuffer) {
+            try {
+                toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+            } catch (_: Exception) {
+                try { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 100) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * SYNCHRONIZACJA CHMURY / POŁĄCZENIE LIVE
+     * "Soft Telemetry Ping" - Subtelny dwutonowy impuls potwierdzenia chmury.
+     */
+    fun playBeepSync() {
+        playPcmTone(syncPcmBuffer) {
+            try {
+                toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+            } catch (_: Exception) {}
         }
     }
 
@@ -291,6 +319,58 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         return buffer
     }
 
+    // 4. Studio Synthesizer: Emerald Resolution Quad (F#6 -> A#6 -> C#7 -> F#7) for Container Complete / Report 100%
+    private fun generateCompletePcm(): ShortArray {
+        val sampleRate = 44100
+        val totalDurationMs = 240
+        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val buffer = ShortArray(totalSamples)
+        val notes = doubleArrayOf(1480.0, 1865.0, 2217.0, 2960.0)
+        val stepSamples = totalSamples / notes.size
+
+        for (i in 0 until totalSamples) {
+            val idx = (i / stepSamples).coerceIn(0, notes.lastIndex)
+            val localSamples = i - (idx * stepSamples)
+            val localT = localSamples.toDouble() / sampleRate
+            val freq = notes[idx]
+            val decay = if (idx == notes.lastIndex) 9.0 else 12.0
+            val env = minOf(1.0, localSamples / (sampleRate * 0.004)) * exp(-localT * decay)
+            val fundamental = 0.80 * sin(2.0 * PI * freq * localT)
+            val harmonic = 0.20 * sin(2.0 * PI * freq * 2.0 * localT)
+            val edgeFade = when {
+                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
+                i > totalSamples - (sampleRate * 0.006) -> (totalSamples - i).toDouble() / (sampleRate * 0.006)
+                else -> 1.0
+            }
+            buffer[i] = (((fundamental + harmonic) * env * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.90).toInt().toShort()
+        }
+        return buffer
+    }
+
+    // 5. Studio Synthesizer: Soft Telemetry Cloud Sync Ping (1174 Hz -> 1760 Hz)
+    private fun generateSyncPcm(): ShortArray {
+        val sampleRate = 44100
+        val totalDurationMs = 120
+        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val buffer = ShortArray(totalSamples)
+        val split = totalSamples / 2
+
+        for (i in 0 until totalSamples) {
+            val freq = if (i < split) 1174.66 else 1760.0
+            val localSamples = if (i < split) i else (i - split)
+            val localT = localSamples.toDouble() / sampleRate
+            val env = minOf(1.0, localSamples / (sampleRate * 0.004)) * exp(-localT * 16.0)
+            val sampleVal = (0.85 * sin(2.0 * PI * freq * localT) + 0.15 * sin(2.0 * PI * freq * 2.0 * localT)) * env
+            val edgeFade = when {
+                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
+                i > totalSamples - (sampleRate * 0.004) -> (totalSamples - i).toDouble() / (sampleRate * 0.004)
+                else -> 1.0
+            }
+            buffer[i] = ((sampleVal * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.82).toInt().toShort()
+        }
+        return buffer
+    }
+
     fun speak(
         text: String,
         voiceMode: String = "short", // "short" or "long"
@@ -442,6 +522,18 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("BRAK WYZNACZONEGO SEKTORA") || uppercase.contains("BRAK WYZNACZONEGO SEKTOA") || uppercase.contains("BRAK WYWOZU") ->
                 if (longMode) "Przesyłka na stanie magazynowym. Brak wyznaczonego sektora wywozu" else "Brak sektora wywozu"
 
+            // Gate / KapiKluska Global operational phrases
+            uppercase.contains("ZAŁADOWANO KOMPLET") ->
+                if (longMode) text else "Komplet załadowany"
+            uppercase.contains("BŁĘDNY ZAŁADUNEK") || uppercase.contains("ZŁY KONTENER") ->
+                if (longMode) text else "Uwaga! Zły kontener"
+            uppercase.contains("JEDNOSTKA ZABLOKOWANA") ->
+                if (longMode) "Uwaga! Jednostka zablokowana w kwarantannie" else "Jednostka zablokowana"
+            uppercase.contains("NIEZNANY KOD") ->
+                if (longMode) "Nieznany kod E-Bramy" else "Nieznany kod"
+            uppercase.contains("SYNCHRONIZACJA CHMURY") ->
+                if (longMode) text else "Synchronizacja gotowa"
+
             // Actions & Imports
             uppercase.contains("COFNIĘTO OSTATNI SKAN") || uppercase.contains("COFNIĘTO SKAN") ->
                 if (longMode) "Cofnięto operację ostatniego skanowania" else "Cofnięto skan"
@@ -468,6 +560,8 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                 .replace("DTA", "de te a")
                 .replace("TIR", "tir")
                 .replace("CFS", "ce ef es")
+                .replace("ADR", "a de er")
+                .replace(" kg", " kilogramów", ignoreCase = true)
         }
     }
 

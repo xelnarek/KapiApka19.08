@@ -1,5 +1,18 @@
 package com.example.gate
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -19,8 +33,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -28,6 +44,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +57,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.ui.components.CameraScannerView
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.pulseGlowBorder
+import com.example.ui.components.pulseLoading
 import com.example.ui.theme.*
 import java.io.File
 import java.text.SimpleDateFormat
@@ -55,13 +75,22 @@ internal fun GateSectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
         border = BorderStroke(1.dp, BorderDark)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(SurfaceVariantDark.copy(alpha = 0.28f), SurfaceDark)
+                    )
+                )
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -70,14 +99,21 @@ internal fun GateSectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = title,
-                        color = accent,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(accent, CircleShape)
+                        )
+                        Text(
+                            text = title,
+                            color = accent,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
@@ -169,15 +205,26 @@ internal fun GateChoiceButton(
 @Composable
 internal fun GateStatusBadge(
     text: String,
-    color: Color
+    color: Color,
+    isPulsing: Boolean = false
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
             .background(color.copy(alpha = 0.16f))
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        if (isPulsing) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(color, CircleShape)
+                    .pulseLoading(isPulsing = true, minScale = 0.78f, maxScale = 1.25f, durationMillis = 900)
+            )
+        }
         Text(
             text = text,
             color = color,
@@ -185,6 +232,76 @@ internal fun GateStatusBadge(
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun GateContainerZoneBadge(
+    alleyLabel: String,
+    showNoRackTag: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(ZoneViolet.copy(alpha = 0.14f))
+            .border(1.dp, ZoneViolet.copy(alpha = 0.50f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(Icons.Filled.Place, contentDescription = null, tint = ZoneViolet, modifier = Modifier.size(11.dp))
+        Text(
+            text = if (showNoRackTag) "STREFA $alleyLabel • BEZ REGAŁÓW" else "STREFA $alleyLabel",
+            color = ZoneViolet,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun GateCumulativeWeightBadge(
+    weightSummary: GateDeliveryWeightSummary,
+    modifier: Modifier = Modifier
+) {
+    val hasWeighed = weightSummary.weighedUnitsCount > 0
+    val effectiveWeight = weightSummary.effectiveTotalWeightKg
+    val accentColor = if (hasWeighed) NeonZostaje else if (effectiveWeight != null) NeonB25 else TextMuted
+    val labelText = when {
+        hasWeighed -> {
+            val deltaText = weightSummary.weightDifferenceKg?.let { diff ->
+                val sign = if (diff >= 0) "+" else ""
+                " ($sign${formatGateWeightKg(diff)})"
+            }.orEmpty()
+            "SUMA ${formatGateWeightKg(weightSummary.unitsGrossWeightSumKg)} kg • ${weightSummary.weighedUnitsCount}/${weightSummary.totalUnitsCount}$deltaText"
+        }
+        effectiveWeight != null -> "DEKL. ${formatGateWeightKg(effectiveWeight)} kg"
+        else -> "WAGA: —"
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(accentColor.copy(alpha = 0.13f))
+            .border(1.dp, accentColor.copy(alpha = 0.48f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(Icons.Filled.Scale, contentDescription = null, tint = accentColor, modifier = Modifier.size(11.dp))
+        Text(
+            text = labelText,
+            color = accentColor,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -411,7 +528,11 @@ internal fun GateScannerDialog(
                         ) { isContinuous = true }
                     }
 
-                    if (isContinuous) {
+                    AnimatedVisibility(
+                        visible = isContinuous,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -437,66 +558,122 @@ internal fun GateScannerDialog(
                     }
                 }
 
+                val feedbackAccent by animateColorAsState(
+                    targetValue = when (feedback?.status) {
+                        GateScannerStatus.OK -> NeonZostaje
+                        GateScannerStatus.DUPLICATE -> NeonWc
+                        GateScannerStatus.ERROR -> NeonError
+                        GateScannerStatus.INFO, null -> NeonB25
+                    },
+                    label = "gateScannerFeedbackColor"
+                )
+                val feedbackVerdictLabel = when (feedback?.status) {
+                    GateScannerStatus.OK -> "OK • ZGODNE"
+                    GateScannerStatus.DUPLICATE -> "DUPLIKAT / UWAGA"
+                    GateScannerStatus.ERROR -> "BŁĄD / ODRZUCONO"
+                    GateScannerStatus.INFO -> "INFO"
+                    null -> null
+                }
+
                 CameraScannerView(
                     isScanningActive = true,
                     scanMode = if (isContinuous) "continuous" else "single",
                     scanDelayMs = scanDelayMs,
+                    feedbackColor = if (feedback != null) feedbackAccent else null,
+                    feedbackTriggerKey = feedback,
+                    feedbackLabel = feedbackVerdictLabel,
+                    onDelayChanged = { scanDelayMs = it },
                     onBarcodeScanned = { code -> onCodeScanned(code, isContinuous) }
                 )
 
-                if (feedback != null) {
-                    val fbColor = when (feedback.status) {
-                        GateScannerStatus.OK -> NeonZostaje
-                        GateScannerStatus.DUPLICATE -> NeonWc
-                        GateScannerStatus.ERROR -> NeonError
-                        GateScannerStatus.INFO -> NeonB25
-                    }
-                    val fbLabel = when (feedback.status) {
-                        GateScannerStatus.OK -> "OK"
-                        GateScannerStatus.DUPLICATE -> "DUPLIKAT"
-                        GateScannerStatus.ERROR -> "BŁĄD"
-                        GateScannerStatus.INFO -> "INFO"
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(fbColor.copy(alpha = 0.14f))
-                            .border(1.dp, fbColor.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                AnimatedVisibility(
+                    visible = feedback != null,
+                    enter = expandVertically() + fadeIn(tween(180)),
+                    exit = shrinkVertically() + fadeOut(tween(140))
+                ) {
+                    feedback?.let { fb ->
+                        val fbColor = when (fb.status) {
+                            GateScannerStatus.OK -> NeonZostaje
+                            GateScannerStatus.DUPLICATE -> NeonWc
+                            GateScannerStatus.ERROR -> NeonError
+                            GateScannerStatus.INFO -> NeonB25
+                        }
+                        val fbLabel = when (fb.status) {
+                            GateScannerStatus.OK -> "OK"
+                            GateScannerStatus.DUPLICATE -> "DUPLIKAT"
+                            GateScannerStatus.ERROR -> "BŁĄD"
+                            GateScannerStatus.INFO -> "INFO"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(fbColor.copy(alpha = 0.14f))
+                                .pulseGlowBorder(
+                                    isPulsing = true,
+                                    glowColor = fbColor,
+                                    minWidth = 1.dp,
+                                    maxWidth = 2.dp,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .border(1.dp, fbColor.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         ) {
-                            Text(
-                                text = feedback.code,
-                                color = TextPrimary,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.5.sp
+                            HudReticleCornerOverlay(
+                                accentColor = fbColor,
+                                cornerLength = 10.dp,
+                                strokeWidth = 1.5.dp,
+                                modifier = Modifier.matchParentSize()
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (feedback.progressLabel.isNotBlank()) {
+                            AnimatedContent(
+                                targetState = Triple(fb.code, fb.status, fb.message),
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    )) togetherWith fadeOut(tween(120))
+                                },
+                                label = "gateScannerFeedbackTransition"
+                            ) { _ ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = fb.code,
+                                            color = TextPrimary,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.5.sp
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (fb.progressLabel.isNotBlank()) {
+                                                Text(
+                                                    text = fb.progressLabel,
+                                                    color = NeonB25,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            GateStatusBadge(fbLabel, fbColor)
+                                        }
+                                    }
                                     Text(
-                                        text = feedback.progressLabel,
-                                        color = NeonB25,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = fb.message,
+                                        color = fbColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                GateStatusBadge(fbLabel, fbColor)
                             }
                         }
-                        Text(
-                            text = feedback.message,
-                            color = fbColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
                     }
                 }
 

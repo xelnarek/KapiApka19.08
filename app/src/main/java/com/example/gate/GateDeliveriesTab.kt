@@ -42,8 +42,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private val DeliveriesVioletLocation = Color(0xFFB388FF)
-
 @Composable
 internal fun GateDeliveriesTab(
     deliveries: List<GateDelivery>,
@@ -394,7 +392,7 @@ internal fun GateDeliveriesTab(
                         Text(
                             text = selectedZoneInfo?.let { "${it.title}: ${it.description}" }
                                 ?: "Strefa posadzkowa kontenerowa (bez składowania regałowego) — załadunek w tym samym tygodniu.",
-                            color = DeliveriesVioletLocation,
+                            color = ZoneViolet,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -708,35 +706,25 @@ internal fun GateDeliveriesTab(
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        val weightLabel = when {
-                                            weightSummary.weighedUnitsCount > 0 ->
-                                                "Suma: ${formatGateWeightKg(weightSummary.unitsGrossWeightSumKg)} kg (${weightSummary.weighedUnitsCount}/${weightSummary.totalUnitsCount})"
-                                            d.grossWeightKg != null ->
-                                                "Dekl.: ${formatGateWeightKg(d.grossWeightKg)} kg"
-                                            else -> "Waga: —"
-                                        }
-                                        Text(
-                                            text = "Alejka: ${d.alley} • $weightLabel",
-                                            color = DeliveriesVioletLocation,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                        if (d.plannedAt != null) GateDeliverySlaBadge(sla)
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        GateContainerZoneBadge(alleyLabel = d.alley)
+                                        GateCumulativeWeightBadge(weightSummary = weightSummary)
                                     }
                                     if (d.plannedAt != null || d.slotStartTime != null) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            val schedText = if (d.slotStartTime != null) {
-                                                "Slot: ${formatSlotRange(d.slotStartTime, d.slotEndTime)}${d.ramp?.let { " • $it" }.orEmpty()}"
-                                            } else {
-                                                "Plan: ${formatGateDateTime(d.plannedAt!!)}"
-                                            }
-                                            Text(schedText, color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                            if (d.plannedAt != null) GateDeliverySlaBadge(sla)
+                                        val schedText = if (d.slotStartTime != null) {
+                                            "Slot: ${formatSlotRange(d.slotStartTime, d.slotEndTime)}${d.ramp?.let { " • $it" }.orEmpty()}"
+                                        } else {
+                                            "Plan: ${formatGateDateTime(d.plannedAt!!)}"
                                         }
+                                        Text(schedText, color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }

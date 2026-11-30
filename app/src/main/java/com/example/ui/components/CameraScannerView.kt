@@ -53,6 +53,9 @@ fun CameraScannerView(
     isScanningActive: Boolean = true,
     scanMode: String = "continuous", // "continuous" or "single"
     scanDelayMs: Long = 2000L,
+    feedbackColor: Color? = null,
+    feedbackTriggerKey: Any? = null,
+    feedbackLabel: String? = null,
     onDelayChanged: (Long) -> Unit = {},
     onBarcodeScanned: (String) -> Unit
 ) {
@@ -70,11 +73,21 @@ fun CameraScannerView(
     var remainingCooldownMs by remember { mutableLongStateOf(0L) }
 
     var showSettingsOverlay by remember { mutableStateOf(false) }
+    val flashAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(scanSuccessPulse) {
         if (scanSuccessPulse) {
-            kotlinx.coroutines.delay(400)
+            flashAlpha.snapTo(0.34f)
+            flashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing))
             scanSuccessPulse = false
+        }
+    }
+
+    LaunchedEffect(feedbackTriggerKey) {
+        if (feedbackTriggerKey != null) {
+            scanSuccessPulse = true
+            flashAlpha.snapTo(0.38f)
+            flashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing))
         }
     }
 
@@ -126,6 +139,8 @@ fun CameraScannerView(
     }
 
     val isScanningOrProcessing = scanSuccessPulse || remainingCooldownMs > 0L
+    val activePulseColor = feedbackColor ?: NeonZostaje
+    val effectiveGlowColor = if (scanSuccessPulse) activePulseColor else NeonB25
 
     Box(
         modifier = modifier
@@ -135,14 +150,14 @@ fun CameraScannerView(
             .background(Color.Black)
             .pulseGlowBorder(
                 isPulsing = isScanningOrProcessing,
-                glowColor = if (scanSuccessPulse) NeonZostaje else NeonB25,
+                glowColor = effectiveGlowColor,
                 minWidth = 1.dp,
-                maxWidth = 2.4.dp,
+                maxWidth = 2.6.dp,
                 shape = RoundedCornerShape(16.dp)
             )
             .border(
-                width = 1.dp,
-                color = if (scanSuccessPulse) NeonZostaje else BorderDark,
+                width = if (scanSuccessPulse) 1.5.dp else 1.dp,
+                color = if (scanSuccessPulse) activePulseColor else BorderDark,
                 shape = RoundedCornerShape(16.dp)
             )
     ) {
@@ -247,6 +262,15 @@ fun CameraScannerView(
                 )
             }
 
+            // Brief colored result flash overlay inside camera viewfinder
+            if (flashAlpha.value > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(activePulseColor.copy(alpha = flashAlpha.value))
+                )
+            }
+
             // Precision Viewfinder Reticle Overlay
             Box(
                 modifier = Modifier
@@ -254,7 +278,7 @@ fun CameraScannerView(
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val frameColor = if (scanSuccessPulse) NeonZostaje else NeonB25
+                val frameColor = if (scanSuccessPulse) activePulseColor else NeonB25
                 Box(
                     modifier = Modifier
                         .width(280.dp)
@@ -312,16 +336,32 @@ fun CameraScannerView(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        if (!feedbackLabel.isNullOrBlank() && (scanSuccessPulse || flashAlpha.value > 0.02f)) {
+                            Box(
+                                modifier = Modifier
+                                    .background(activePulseColor, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = feedbackLabel,
+                                    color = DarkBackground,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         if (lastScannedAwb.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .background(SurfaceGlass, RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (scanSuccessPulse) NeonZostaje else NeonB25.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (scanSuccessPulse) activePulseColor else NeonB25.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = "OSTATNI: $lastScannedAwb",
-                                    color = NeonB25,
+                                    color = if (scanSuccessPulse) activePulseColor else NeonB25,
                                     fontSize = 10.5.sp,
                                     style = AwbMonoStyle
                                 )

@@ -1,11 +1,17 @@
 package com.example.gate
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -16,6 +22,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,10 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.SectorRingGauge
+import com.example.ui.components.pulseLoading
 import com.example.ui.theme.*
-
-private val GlobalVioletLocation = Color(0xFFB388FF)
-private val GlobalAdrAmber = Color(0xFFFF8F00)
 
 @Composable
 internal fun GateDashboardTab(
@@ -79,23 +86,42 @@ internal fun GateDashboardTab(
                         )
                     )
                     .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                    .padding(14.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HudReticleCornerOverlay(
+                    accentColor = NeonZostaje,
+                    cornerLength = 12.dp,
+                    strokeWidth = 1.75.dp,
+                    modifier = Modifier.matchParentSize()
+                )
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "STRONA GŁÓWNA • PULPIT OPERACYJNY CFS",
-                                color = NeonZostaje,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.8.sp
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(NeonZostaje, CircleShape)
+                                        .pulseLoading(isPulsing = true, minScale = 0.8f, maxScale = 1.3f, durationMillis = 950)
+                                )
+                                Text(
+                                    text = "LIVE CFS • PULPIT OPERACYJNY",
+                                    color = NeonZostaje,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
                             Text(
                                 text = "KapiKluska Global — Eksport, Rozformowania, ADR i Alerty",
                                 color = TextPrimary,
@@ -105,7 +131,8 @@ internal fun GateDashboardTab(
                         }
                         GateStatusBadge(
                             text = if (totalAlertsCount == 0) "BRAK UWAG EX" else "ALERTY EX: $totalAlertsCount",
-                            color = if (totalAlertsCount == 0) NeonZostaje else GlobalAdrAmber
+                            color = if (totalAlertsCount == 0) NeonZostaje else AdrAmber,
+                            isPulsing = totalAlertsCount > 0
                         )
                     }
                     Row(
@@ -197,19 +224,25 @@ internal fun GateDashboardTab(
                         GlobalKpiTile(
                             label = "Do raportu",
                             count = summary.exportToReport,
-                            accent = if (summary.exportToReport > 0) GlobalAdrAmber else NeonZostaje,
+                            accent = if (summary.exportToReport > 0) AdrAmber else NeonZostaje,
                             modifier = Modifier.weight(1f),
                             onClick = onOpenExportDeliveries
                         )
                         GlobalKpiTile("Przyjęte dziś", summary.exportReceivedToday, NeonB25, Modifier.weight(1f), onClick = onOpenExportDeliveries)
-                        GlobalKpiTile("Na stanie", summary.exportInStock, GlobalVioletLocation, Modifier.weight(1f), onClick = onOpenStockTable)
+                        GlobalKpiTile("Na stanie", summary.exportInStock, ZoneViolet, Modifier.weight(1f), onClick = onOpenStockTable)
                     }
                 }
             }
         }
 
-        // 2. ROZFORMOWANIA (Import Devanning) live progress card
+        // 2. ROZFORMOWANIA (Import Devanning) live progress card with SectorRingGauge
         item(key = "global_devanning") {
+            val targetProgress = (summary.devanningPercent / 100f).coerceIn(0f, 1f)
+            val animatedDevanning by animateFloatAsState(
+                targetValue = targetProgress,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "dashboardDevanningProgress"
+            )
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -217,11 +250,11 @@ internal fun GateDashboardTab(
                     .testTag("dashboard_devanning_card"),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, BorderDark)
+                border = BorderStroke(1.dp, if (summary.devanningPercent >= 100) NeonZostaje.copy(alpha = 0.6f) else BorderDark)
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -249,16 +282,18 @@ internal fun GateDashboardTab(
                                 )
                             }
                         }
-                        Text(
-                            text = "${summary.devanningPercent}%",
-                            color = NeonZostaje,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold
+                        Spacer(Modifier.width(8.dp))
+                        SectorRingGauge(
+                            progress = targetProgress,
+                            accentColor = NeonZostaje,
+                            centerLabel = "${summary.devanningPercent}%",
+                            size = 46.dp,
+                            strokeWidth = 4.dp,
+                            isComplete = summary.devanningPercent >= 100 && summary.devanningTotalCount > 0
                         )
                     }
                     LinearProgressIndicator(
-                        progress = { (summary.devanningPercent / 100f).coerceIn(0f, 1f) },
+                        progress = { animatedDevanning },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
@@ -275,7 +310,7 @@ internal fun GateDashboardTab(
             GateSectionCard(
                 title = "OBSŁUGA ADR (${summary.adrDeliveries.size})",
                 subtitle = "Aktywne przesyłki niebezpieczne (UN / Klasa / Grupa pakowania)",
-                accent = GlobalAdrAmber
+                accent = AdrAmber
             ) {
                 if (summary.adrDeliveries.isEmpty()) {
                     Row(
@@ -301,8 +336,8 @@ internal fun GateDashboardTab(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(GlobalAdrAmber.copy(alpha = 0.10f))
-                                    .border(1.dp, GlobalAdrAmber.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .background(AdrAmber.copy(alpha = 0.10f))
+                                    .border(1.dp, AdrAmber.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                                     .clickable { onSelectDelivery(d) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -321,17 +356,11 @@ internal fun GateDashboardTab(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.sp
                                         )
-                                        Text(
-                                            text = d.alley,
-                                            color = GlobalVioletLocation,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
+                                        GateContainerZoneBadge(alleyLabel = d.alley)
                                     }
                                     Text(
                                         text = d.formatAdrBadge(),
-                                        color = GlobalAdrAmber,
+                                        color = AdrAmber,
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -362,7 +391,7 @@ internal fun GateDashboardTab(
             GateSectionCard(
                 title = "INFORMACJE I ALERTY",
                 subtitle = "Automatyczna kontrola awizacji wydań (OUT), duplikatów bookingów i raportów (EX)",
-                accent = if (totalAlertsCount > 0) GlobalAdrAmber else NeonZostaje
+                accent = if (totalAlertsCount > 0) AdrAmber else NeonZostaje
             ) {
                 // OUT Green Operational Banner
                 GlobalAlertBannerTile(
@@ -384,9 +413,9 @@ internal fun GateDashboardTab(
                     val firstDupDelivery = deliveries.firstOrNull { it.id == firstDupId }
                     GlobalAlertBannerTile(
                         codeBadge = "EX",
-                        badgeBg = GlobalAdrAmber,
-                        containerBg = GlobalAdrAmber.copy(alpha = 0.12f),
-                        borderColor = GlobalAdrAmber.copy(alpha = 0.60f),
+                        badgeBg = AdrAmber,
+                        containerBg = AdrAmber.copy(alpha = 0.12f),
+                        borderColor = AdrAmber.copy(alpha = 0.60f),
                         title = "Wykryto duplikaty bookingów przesyłek eksportowych",
                         body = lines,
                         onClick = {
@@ -401,9 +430,9 @@ internal fun GateDashboardTab(
                     val matchingDelivery = deliveries.firstOrNull { it.id == alert.deliveryId }
                     GlobalAlertBannerTile(
                         codeBadge = "EX",
-                        badgeBg = GlobalAdrAmber,
-                        containerBg = GlobalAdrAmber.copy(alpha = 0.12f),
-                        borderColor = GlobalAdrAmber.copy(alpha = 0.55f),
+                        badgeBg = AdrAmber,
+                        containerBg = AdrAmber.copy(alpha = 0.12f),
+                        borderColor = AdrAmber.copy(alpha = 0.55f),
                         title = "${alert.completedDateLabel} Booking:${alert.bookingRef} - ${alert.principalOrSupplier}",
                         body = "Formowanie zakończono o ${alert.completedTimeLabel}. Lecz nie wysłano raportu do klienta — kliknij, aby otworzyć i wysłać raport 100%.",
                         onClick = {
@@ -425,19 +454,28 @@ private fun GlobalKpiTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val animatedCount by animateIntAsState(
+        targetValue = count,
+        animationSpec = tween(durationMillis = 300),
+        label = "globalKpi_$label"
+    )
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceInput)
-            .border(1.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(accent.copy(alpha = 0.10f), SurfaceInput)
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
-            text = count.toString(),
+            text = animatedCount.toString(),
             color = accent,
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 18.sp,
@@ -464,7 +502,7 @@ internal fun GlobalAdrDiamondBadge(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(24.dp)
                 .rotate(45f)
-                .background(GlobalAdrAmber, RoundedCornerShape(3.dp))
+                .background(AdrAmber, RoundedCornerShape(3.dp))
                 .border(1.5.dp, Color.Black, RoundedCornerShape(3.dp))
         )
         Text(
