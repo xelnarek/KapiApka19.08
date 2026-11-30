@@ -27,7 +27,17 @@ private val GATE_TEXT = Color(0xFFE8F0F6)
 private val GATE_MUTED = Color(0xFF9BAAB8)
 
 @Composable
-fun GateScreen(onLogout: () -> Unit = {}) {
+fun GateScreen(
+    onLogout: () -> Unit = {},
+    activeUser: String = "Użytkownik",
+    isAdmin: Boolean = false,
+    canReceive: Boolean = false,
+    canDispatch: Boolean = false,
+    canManage: Boolean = false,
+    users: List<String> = emptyList(),
+    roleAssignments: Map<String, Set<String>> = emptyMap(),
+    onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false }
+) {
     val context = LocalContext.current
     val store = remember(context) { GateStore(context) }
     val scope = rememberCoroutineScope()
@@ -57,6 +67,14 @@ fun GateScreen(onLogout: () -> Unit = {}) {
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf(emptyList<GateUnit>()) }
     var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
+    var dispatches by remember { mutableStateOf(emptyList<GateDispatch>()) }
+    var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
+    var reopenReason by remember { mutableStateOf("") }
+    var reopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
+    var roleUser by remember(users) { mutableStateOf(users.firstOrNull().orEmpty()) }
+    var roleReceive by remember(roleUser, roleAssignments) { mutableStateOf("RECEIVING" in roleAssignments[roleUser].orEmpty()) }
+    var roleDispatch by remember(roleUser, roleAssignments) { mutableStateOf("DISPATCH" in roleAssignments[roleUser].orEmpty()) }
+    var roleManager by remember(roleUser, roleAssignments) { mutableStateOf("MANAGER" in roleAssignments[roleUser].orEmpty()) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val deliveryId = selected?.id
@@ -86,6 +104,7 @@ fun GateScreen(onLogout: () -> Unit = {}) {
             units = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(current.id) }
             photos = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(current.id) }
             auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
+            dispatches = withContext(Dispatchers.IO) { store.listDispatches() }
             selected = current?.let { old -> deliveries.firstOrNull { it.id == old.id } }
         }
     }
@@ -97,6 +116,13 @@ fun GateScreen(onLogout: () -> Unit = {}) {
                 Column(Modifier.weight(1f)) {
                     Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = GATE_TEXT, fontWeight = FontWeight.Black)
                     Text("DOSTAWY • KODY E-BRAMY • WYDANIA • ZAŁADUNEK", color = GATE_ACCENT, style = MaterialTheme.typography.labelSmall)
+                    Text("Operator: $activeUser • " + when {
+                        isAdmin -> "ADMINISTRATOR"
+                        canManage -> "KIEROWNIK"
+                        canReceive && canDispatch -> "PRZYJĘCIE + WYDANIE"
+                        canReceive -> "PRZYJĘCIE"
+                        else -> "WYDANIE"
+                    }, color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
                 }
                 OutlinedButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text("WYLOGUJ", color = GATE_ACCENT, style = MaterialTheme.typography.labelMedium)
@@ -104,7 +130,7 @@ fun GateScreen(onLogout: () -> Unit = {}) {
             }
             Text(message, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                item {
+                if (canReceive) item {
                     GatePanel("01 / NOWA AWIZACJA") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GateChoice("IMPORT", kind == GateDeliveryKind.IMPORT, Modifier.weight(1f)) { kind = GateDeliveryKind.IMPORT }
@@ -165,7 +191,7 @@ fun GateScreen(onLogout: () -> Unit = {}) {
                         }
                     }
                 }
-                if (selected != null) item {
+                if (canReceive && selected != null) item {
                     GatePanel("04 / PRZYJAZD, RAMPA I ZDJĘCIA — " + selected!!.reference) {
                         Text(if (selected!!.arrivedAt == null) "Przyjazd niepotwierdzony" else "Przyjazd potwierdzony • rampa: " + (selected!!.ramp ?: "—"), color = if (selected!!.arrivedAt == null) GATE_MUTED else GATE_ACCENT)
                         GateField(ramp, { ramp = it }, "Numer rampy")
@@ -189,7 +215,7 @@ fun GateScreen(onLogout: () -> Unit = {}) {
                         }
                     }
                 }
-                if (selected != null) item {
+                if (canReceive && selected != null) item {
                     GatePanel("03 / JEDNOSTKI — " + selected!!.reference) {
                         Text("Rejestrujemy wyłącznie istniejące kody E-Bramy. Jeden kod = jedna paleta albo jeden karton.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
                         GateField(code, { code = it }, "Skan / kod E-Bramy")
@@ -218,7 +244,7 @@ fun GateScreen(onLogout: () -> Unit = {}) {
                         }
                     }
                 }
-                item {
+                if (canDispatch) item {
                     GatePanel("04 / WYDANIE I ZAŁADUNEK") {
                         GateField(dispatchRef, { dispatchRef = it }, "Numer wydania")
                         GateField(vehicle, { vehicle = it }, "Pojazd / kontener")
@@ -261,8 +287,97 @@ fun GateScreen(onLogout: () -> Unit = {}) {
                         }
                     }
                 }
+                if (canManage) item {
+                    GatePanel("05 / KONTROLA KIEROWNIKA — PONOWNE OTWARCIE WYDANIA") {
+                        Text("Ponowne otwarcie resetuje potwierdzenia skanów załadunku. Wszystkie jednostki danego wydania trzeba zeskanować ponownie. Powód i osoba kierownika zostaną zapisane w historii.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
+                        val closedDispatches = dispatches.filter { it.completedAt != null }
+                        if (closedDispatches.isEmpty()) Text("Brak zamkniętych wydań.", color = GATE_MUTED)
+                        closedDispatches.forEach { dispatch ->
+                            GateChoice(
+                                dispatch.reference + " • " + dispatch.loadedCount + "/" + dispatch.unitCount,
+                                selectedReopenDispatch?.id == dispatch.id,
+                                Modifier.fillMaxWidth()
+                            ) {
+                                selectedReopenDispatch = dispatch
+                                reopenReason = ""
+                                scope.launch { reopenHistory = withContext(Dispatchers.IO) { store.listDispatchReopenHistory(dispatch.id) } }
+                            }
+                        }
+                        if (selectedReopenDispatch != null) {
+                            GateField(reopenReason, { reopenReason = it }, "Powód ponownego otwarcia")
+                            Button(
+                                enabled = !busy && reopenReason.trim().length >= 8,
+                                onClick = {
+                                    val dispatchId = selectedReopenDispatch!!.id
+                                    busy = true
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            store.reopenDispatch(dispatchId, reopenReason, activeUser)
+                                        }
+                                        busy = false
+                                        when (result) {
+                                            is GateResult.Success -> {
+                                                activeDispatch = dispatchId
+                                                message = "Wydanie ponownie otwarte. Wymagane ponowne skanowanie wszystkich jednostek."
+                                                selectedReopenDispatch = null
+                                                reopenReason = ""
+                                                refresh()
+                                            }
+                                            is GateResult.Error -> message = result.message
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("OTWÓRZ PONOWNIE JAKO KIEROWNIK") }
+                            reopenHistory.forEach { event ->
+                                Text(
+                                    event.reopenedBy + " • " + event.reason + " • " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.reopenedAt)),
+                                    color = GATE_MUTED,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+                if (isAdmin) item {
+                    GatePanel("06 / ADMINISTRACJA RÓL GATE") {
+                        Text("Przypisuj dostęp niezależnie od uprawnień do części paczkowej. Zmiany zapisują się lokalnie na tym urządzeniu.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
+                        users.forEach { user ->
+                            GateChoice(user, roleUser == user, Modifier.fillMaxWidth()) { roleUser = user }
+                        }
+                        if (roleUser.isNotBlank()) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = roleReceive, onCheckedChange = { roleReceive = it })
+                                Text("PRZYJĘCIE", color = GATE_TEXT)
+                            }
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = roleDispatch, onCheckedChange = { roleDispatch = it })
+                                Text("WYDANIE / ZAŁADUNEK", color = GATE_TEXT)
+                            }
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = roleManager, onCheckedChange = { roleManager = it })
+                                Text("KIEROWNIK (pełne uprawnienia GATE)", color = GATE_TEXT)
+                            }
+                            Button(
+                                onClick = {
+                                    val roles = buildSet {
+                                        if (roleReceive) add("RECEIVING")
+                                        if (roleDispatch) add("DISPATCH")
+                                        if (roleManager) add("MANAGER")
+                                    }
+                                    message = if (onAssignRoles(roleUser, roles)) {
+                                        "Zapisano role GATE dla: $roleUser"
+                                    } else {
+                                        "Nie udało się zapisać ról GATE."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("ZAPISZ UPRAWNIENIA") }
+                        }
+                    }
+                }
             }
-            GatePanel("05 / DZIENNIK OPERACYJNY — ostatnie zdarzenia") {
+            GatePanel("07 / DZIENNIK OPERACYJNY — ostatnie zdarzenia") {
                 if (auditEvents.isEmpty()) Text("Brak zarejestrowanych zdarzeń.", color = GATE_MUTED)
                 auditEvents.take(15).forEach { event ->
                     Text(event.action + " • " + event.details, color = GATE_TEXT, style = MaterialTheme.typography.bodySmall)
