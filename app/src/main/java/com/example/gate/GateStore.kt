@@ -54,6 +54,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 put("planned_units", plannedUnits); if (grossWeightKg != null) put("gross_weight_kg", grossWeightKg)
                 put("alley", alley.trim()); put("notes", notes.trim()); put("created_at", now)
             })
+            writeAudit(id, null, "DELIVERY_CREATED", "Utworzono awizację $ref / ${kind.name}", now)
             GateResult.Success(GateDelivery(id, ref, kind, supplier.trim(), plannedUnits, grossWeightKg, alley.trim(), notes.trim(), now))
         } catch (_: Exception) {
             GateResult.Error("Nie udało się zapisać dostawy. Sprawdź referencję.")
@@ -74,11 +75,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             val db = writableDatabase
             db.beginTransaction()
             try {
-                val open = db.rawQuery("SELECT closed_at FROM gate_deliveries WHERE id=?", arrayOf(deliveryId)).use { c ->
+                val open = db.rawQuery("SELECT closed_at,arrival_at FROM gate_deliveries WHERE id=?", arrayOf(deliveryId)).use { c ->
                     if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono dostawy.")
-                    c.isNull(0)
+                    if (!c.isNull(0)) return GateResult.Error("Dostawa jest zamknięta.")
+                    !c.isNull(1)
                 }
-                if (!open) return GateResult.Error("Dostawa jest zamknięta.")
+                if (!open) return GateResult.Error("Najpierw potwierdź przyjazd i przypisz rampę.")
                 db.insertOrThrow("gate_units", null, ContentValues().apply {
                     put("id", id); put("delivery_id", deliveryId); put("external_code", code); put("unit_type", unitType.trim())
                     if (lengthCm != null) put("length_cm", lengthCm)
@@ -88,6 +90,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 })
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+            writeAudit(deliveryId, code, "UNIT_REGISTERED", "Zarejestrowano jednostkę typu ${unitType.trim()}", now)
             GateResult.Success(GateUnit(id, deliveryId, code, unitType.trim(), lengthCm, widthCm, heightCm, GateUnitState.IN_STAGING, null, now))
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
             GateResult.Error("Kod E-Bramy jest już zarejestrowany. Duplikat odrzucony.")
@@ -144,6 +147,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     db.update("gate_units", ContentValues().apply { put("state", GateUnitState.ASSIGNED_TO_LOAD.name); put("dispatch_id", dispatchId) }, "id=?", arrayOf(unitId))
                 }
                 db.setTransactionSuccessful()
+                writeAudit(null, null, "DISPATCH_CREATED", "Wydanie $reference: ${unitIds.size} jednostek, pojazd $vehicle", now)
                 GateResult.Success(GateDispatch(dispatchId, reference.trim(), vehicle.trim(), driver.trim(), now, unitCount=unitIds.size))
             } finally { db.endTransaction() }
         } catch (e: Exception) { GateResult.Error(e.message ?: "Nie udało się utworzyć wydania.") }
@@ -170,6 +174,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 db.update("gate_dispatch_units", ContentValues().apply { put("loaded_at", System.currentTimeMillis()) }, "dispatch_id=? AND unit_id=?", arrayOf(dispatchId, unit.id))
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+            writeAudit(unit.deliveryId, code, "UNIT_LOADED", "Potwierdzono skan załadunku dla wydania $dispatchId")
             GateResult.Success(unit.copy(state=GateUnitState.LOADED))
         } catch (_: Exception) { GateResult.Error("Błąd podczas weryfikacji skanu załadunkowego.") }
     }
@@ -183,7 +188,10 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         if (counts.first == 0) return GateResult.Error("Wydanie nie zawiera jednostek.")
         if (counts.first != counts.second) return GateResult.Error("Załadunek niekompletny: ${counts.second}/${counts.first}.")
         val changed = db.update("gate_dispatches", ContentValues().apply { put("completed_at", System.currentTimeMillis()) }, "id=? AND completed_at IS NULL", arrayOf(dispatchId))
-        return if(changed == 1) GateResult.Success(true) else GateResult.Error("Wydanie jest już zamknięte lub nie istnieje.")
+        return if(changed == 1) {
+            writeAudit(null, null, "DISPATCH_COMPLETED", "Zamknięto wydanie $dispatchId")
+            GateResult.Success(true)
+        } else GateResult.Error("Wydanie jest już zamknięte lub nie istnieje.")
     }
 
     @Synchronized
