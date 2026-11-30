@@ -262,13 +262,15 @@ fun WebAdminTab(viewModel: AppViewModel) {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                // Local bundled admin assets remain available; provider access and
+                // file-origin cross-origin access are disabled for the privileged JS bridge.
                 allowFileAccess = true
-                allowContentAccess = true
+                allowContentAccess = false
                 @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = true
+                allowFileAccessFromFileURLs = false
                 @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                allowUniversalAccessFromFileURLs = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 builtInZoomControls = true
@@ -297,7 +299,8 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         viewModel.generateAndOpenAuditPdf(context)
                         return true
                     }
-                    return false
+                    // The WebView bridge is trusted only for bundled app assets.
+                    return !targetUrl.startsWith("file:///android_asset/")
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
