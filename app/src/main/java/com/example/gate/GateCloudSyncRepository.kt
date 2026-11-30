@@ -132,6 +132,10 @@ class GateCloudSyncRepository(context: Context) {
             val remoteReopen = reopenSnap.documents.mapNotNull(::docToReopen)
             store.mergeRemoteReopenHistory(remoteReopen)
 
+            val driversSnap = firestore.collection(COL_DRIVERS).get().await()
+            val remoteDrivers = driversSnap.documents.mapNotNull(::docToDriver)
+            store.mergeRemoteDrivers(remoteDrivers)
+
             val summaryMsg = buildString {
                 append("Synchronizacja zakończona (wysłano: $pushedOps")
                 if (uploadedPhotos > 0) append(", zdjęcia: +$uploadedPhotos")
@@ -412,6 +416,57 @@ class GateCloudSyncRepository(context: Context) {
                 )
                 docRef.set(data).await()
             }
+
+            GateStore.ENTITY_DRIVER -> {
+                val docRef = firestore.collection(COL_DRIVERS).document(item.entityId)
+                if (item.operation == GateStore.OP_DELETE) {
+                    val existing = docRef.get().await()
+                    if (existing.exists()) docRef.delete().await()
+                    return
+                }
+                val driver = store.getDriverById(item.entityId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("name", driver.name)
+                        put("company", driver.company)
+                        put("licensePlate", driver.licensePlate)
+                        put("phone", driver.phone)
+                        put("badgeNumber", driver.badgeNumber)
+                        driver.deliveryId?.let { put("deliveryId", it) }
+                        driver.dispatchId?.let { put("dispatchId", it) }
+                        put("checkInTime", driver.checkInTime)
+                        driver.checkOutTime?.let { put("checkOutTime", it) }
+                        put("status", driver.status.name)
+                        put("notes", driver.notes)
+                        put("createdAt", driver.checkInTime)
+                        put("updatedAt", driver.updatedAt)
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "name" to driver.name,
+                        "company" to driver.company,
+                        "licensePlate" to driver.licensePlate,
+                        "phone" to driver.phone,
+                        "badgeNumber" to driver.badgeNumber,
+                        "deliveryId" to (driver.deliveryId ?: FieldValue.delete()),
+                        "dispatchId" to (driver.dispatchId ?: FieldValue.delete()),
+                        "checkInTime" to driver.checkInTime,
+                        "checkOutTime" to (driver.checkOutTime ?: FieldValue.delete()),
+                        "status" to driver.status.name,
+                        "notes" to driver.notes,
+                        "updatedAt" to driver.updatedAt,
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
         }
     }
 
@@ -573,6 +628,31 @@ class GateCloudSyncRepository(context: Context) {
         )
     }
 
+    private fun docToDriver(doc: DocumentSnapshot): GateDriver? {
+        val name = doc.getString("name") ?: return null
+        val licensePlate = doc.getString("licensePlate") ?: return null
+        val checkInTime = doc.getLong("checkInTime")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        val statusStr = doc.getString("status") ?: GateDriverStatus.CHECKED_IN.name
+        val status = runCatching { GateDriverStatus.valueOf(statusStr) }.getOrDefault(GateDriverStatus.CHECKED_IN)
+        return GateDriver(
+            id = doc.id,
+            name = name,
+            company = doc.getString("company").orEmpty(),
+            licensePlate = licensePlate,
+            phone = doc.getString("phone").orEmpty(),
+            badgeNumber = doc.getString("badgeNumber").orEmpty(),
+            deliveryId = doc.getString("deliveryId"),
+            dispatchId = doc.getString("dispatchId"),
+            checkInTime = checkInTime,
+            checkOutTime = doc.getLong("checkOutTime"),
+            status = status,
+            notes = doc.getString("notes").orEmpty(),
+            updatedAt = doc.getLong("updatedAt") ?: checkInTime
+        )
+    }
+
     private fun handleFirestoreError(exception: Exception, operationType: String, path: String) {
         val currentUser = auth.currentUser
         val providerInfo = currentUser?.providerData?.map {
@@ -609,5 +689,6 @@ class GateCloudSyncRepository(context: Context) {
         private const val COL_PHOTOS = "gate_photos"
         private const val COL_AUDIT = "gate_audit"
         private const val COL_REOPEN = "gate_dispatch_reopen_history"
+        private const val COL_DRIVERS = "gate_drivers"
     }
 }

@@ -18,10 +18,13 @@ enum class GateSlaStatus { ON_TIME, DELAYED, OVERDUE_WAITING, NO_SCHEDULE }
 
 enum class GateStagingAgeSeverity { NORMAL, WARNING, OVERDUE }
 
+enum class GateDriverStatus { CHECKED_IN, AT_RAMP, CHECKED_OUT, BLOCKED }
+
 enum class GateTab(val title: String) {
     DELIVERIES("DOSTAWY"),
     DISPATCHES("WYDANIA"),
     REGISTRY("REJESTR"),
+    DRIVERS("KIEROWCY"),
     TEAM_AND_LOG("LOG / ROLE")
 }
 
@@ -40,13 +43,37 @@ enum class GateUnitFilter(val label: String) {
     BLOCKED("Zablokowane")
 }
 
+enum class GateDriverFilter(val label: String) {
+    ALL("Wszyscy"),
+    ACTIVE("Na terenie"),
+    AT_RAMP("Na rampie"),
+    COMPLETED("Wyjechali")
+}
+
 enum class GateAuditFilter(val label: String) {
     ALL("Wszystkie"),
     DELIVERY("Dostawy"),
     UNIT("Jednostki"),
     DISPATCH("Wydania"),
-    PHOTO("Zdjęcia")
+    PHOTO("Zdjęcia"),
+    DRIVER("Kierowcy")
 }
+
+data class GateDriver(
+    val id: String,
+    val name: String,
+    val company: String,
+    val licensePlate: String,
+    val phone: String,
+    val badgeNumber: String,
+    val deliveryId: String?,
+    val dispatchId: String?,
+    val checkInTime: Long,
+    val checkOutTime: Long? = null,
+    val status: GateDriverStatus = GateDriverStatus.CHECKED_IN,
+    val notes: String = "",
+    val updatedAt: Long = checkInTime
+)
 
 data class GateDelivery(
     val id: String,
@@ -63,6 +90,8 @@ data class GateDelivery(
     val ramp: String? = null,
     val arrivedAt: Long? = null,
     val plannedAt: Long? = null,
+    val slotStartTime: Long? = null,
+    val slotEndTime: Long? = null,
     val updatedAt: Long = createdAt
 )
 
@@ -107,6 +136,9 @@ data class GateDispatch(
     val completedAt: Long? = null,
     val unitCount: Int = 0,
     val loadedCount: Int = 0,
+    val slotStartTime: Long? = null,
+    val slotEndTime: Long? = null,
+    val ramp: String? = null,
     val updatedAt: Long = createdAt
 )
 

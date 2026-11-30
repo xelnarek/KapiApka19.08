@@ -541,6 +541,23 @@ internal fun GateDeliveriesTab(
                                 ) { unitType = option }
                             }
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AssistChip(
+                                onClick = { length = "120"; width = "80"; height = "140"; unitType = "PALETA" },
+                                label = { Text("EUR 120x80x140", fontSize = 10.sp) }
+                            )
+                            AssistChip(
+                                onClick = { length = "120"; width = "100"; height = "160"; unitType = "PALETA" },
+                                label = { Text("ISO 120x100x160", fontSize = 10.sp) }
+                            )
+                            AssistChip(
+                                onClick = { length = "60"; width = "40"; height = "40"; unitType = "KARTON" },
+                                label = { Text("Karton 60x40x40", fontSize = 10.sp) }
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GateTextField(
                                 length,

@@ -53,6 +53,7 @@ internal fun GateTeamAndLogTab(
                 GateAuditFilter.UNIT -> ev.action.startsWith("UNIT")
                 GateAuditFilter.DISPATCH -> ev.action.startsWith("DISPATCH")
                 GateAuditFilter.PHOTO -> ev.action.startsWith("PHOTO")
+                GateAuditFilter.DRIVER -> ev.action.startsWith("DRIVER")
             }
         }
     }

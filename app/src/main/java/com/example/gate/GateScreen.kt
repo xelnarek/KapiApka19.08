@@ -82,6 +82,7 @@ fun GateScreen(
     var photos by remember { mutableStateOf(emptyList<GatePhoto>()) }
     var photosByDelivery by remember { mutableStateOf<Map<String, List<GatePhoto>>>(emptyMap()) }
     var dispatches by remember { mutableStateOf(emptyList<GateDispatch>()) }
+    var drivers by remember { mutableStateOf(emptyList<GateDriver>()) }
     var availableStagingUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
     var activeDispatchId by remember { mutableStateOf<String?>(null) }
     var activeDispatchUnits by remember { mutableStateOf(emptyList<GateDispatchUnitItem>()) }
@@ -144,6 +145,7 @@ fun GateScreen(
             deliveries = loadedDeliveries
             selectedDelivery = currentDelivery
             dispatches = loadedDispatches
+            drivers = withContext(Dispatchers.IO) { store.listDrivers() }
             activeDispatchId = effectiveActiveDispatchId
             units = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(currentDelivery.id) }
             photos = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(currentDelivery.id) }
@@ -822,6 +824,47 @@ fun GateScreen(
                             }
                         }
                     }
+                )
+
+                GateTab.DRIVERS -> GateDriversTab(
+                    drivers = drivers,
+                    deliveries = deliveries,
+                    dispatches = dispatches,
+                    canReceive = canReceive,
+                    busy = busy,
+                    onCheckInDriver = { name, comp, plate, phone, badge, delId, dispId, notes ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                store.checkInDriver(name, comp, plate, phone, badge, delId, dispId, notes, activeUser)
+                            }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Zameldowano kierowcę ${res.value.name} (${res.value.licensePlate}).")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
+                    onCheckOutDriver = { driverId ->
+                        busy = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) { store.checkOutDriver(driverId, activeUser) }
+                            busy = false
+                            when (res) {
+                                is GateResult.Success -> {
+                                    postStatus("Zatwierdzono wyjście kierowcy.")
+                                    refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
+                                }
+                                is GateResult.Error -> postStatus(res.message, isError = true)
+                            }
+                        }
+                    },
+                    onMessage = { postStatus(it) }
                 )
 
                 GateTab.TEAM_AND_LOG -> GateTeamAndLogTab(
