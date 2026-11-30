@@ -436,7 +436,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val currentUserName = activeUser.value
         isLoggedIn.value = false
         isAdminState.value = false
-        prefs.edit().putBoolean("is_logged_in", false).putBoolean("is_admin", false).apply()
+        userEmail.value = null
+        prefs.edit()
+            .putBoolean("is_logged_in", false)
+            .putBoolean("is_admin", false)
+            .remove("active_user_email")
+            .apply()
         addAuditLog("LOGOUT", "Wylogowano użytkownika: $currentUserName")
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -564,12 +569,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (username.equals("Admin Piotr", ignoreCase = true) || username.equals("Piotr (ADMIN)", ignoreCase = true)) {
             return setOf("RECEIVING", "DISPATCH", "MANAGER")
         }
-        val roles = gateRoleAssignments().optJSONArray(username) ?: return emptySet()
-        return buildSet {
-            for (index in 0 until roles.length()) {
-                roles.optString(index).takeIf { it in setOf("RECEIVING", "DISPATCH", "MANAGER") }?.let(::add)
+        val assignments = gateRoleAssignments()
+        if (assignments.has(username)) {
+            val roles = assignments.optJSONArray(username) ?: return emptySet()
+            return buildSet {
+                for (index in 0 until roles.length()) {
+                    roles.optString(index).takeIf { it in setOf("RECEIVING", "DISPATCH", "MANAGER") }?.let(::add)
+                }
             }
         }
+        val isCloudAuthenticatedUser = !userEmail.value.isNullOrBlank() ||
+            username.contains("@") ||
+            runCatching {
+                val u = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                u != null && !u.isAnonymous && (
+                    username.equals(activeUser.value, ignoreCase = true) ||
+                        username.equals(u.displayName, ignoreCase = true) ||
+                        username.equals(u.email, ignoreCase = true)
+                    )
+            }.getOrDefault(false)
+        return if (isCloudAuthenticatedUser) setOf("RECEIVING", "DISPATCH") else emptySet()
     }
 
     fun hasGateAccess(username: String = activeUser.value): Boolean = gateRolesFor(username).isNotEmpty()
@@ -589,8 +608,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (cleanName.isBlank()) return false
         val validRoles = roles.intersect(setOf("RECEIVING", "DISPATCH", "MANAGER"))
         val assignments = gateRoleAssignments()
-        if (validRoles.isEmpty()) assignments.remove(cleanName)
-        else assignments.put(cleanName, JSONArray(validRoles.sorted()))
+        assignments.put(cleanName, JSONArray(validRoles.sorted()))
         prefs.edit().putString("gate_user_roles", assignments.toString()).apply()
         gateRolesRevision.value += 1
         addAuditLog("GATE_ROLE_CHANGE", "Zmieniono uprawnienia GATE użytkownika: $cleanName", validRoles.sorted().joinToString(","))

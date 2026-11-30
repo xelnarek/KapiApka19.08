@@ -8,12 +8,21 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -49,54 +58,227 @@ class GateCloudSyncRepository(context: Context) {
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
+    /**
+     * Pushes pending local outbox changes and photos to Firestore/Storage without full collection re-reads.
+     * Ideal while [observeRealtimeUpdates] is active for instant cross-device propagation.
+     */
+    suspend fun flushOutboxAndPhotos(store: GateStore): GateResult<String> = withContext(Dispatchers.IO) {
+        val user = auth.currentUser
+        if (user == null || user.isAnonymous) {
+            return@withContext GateResult.Error("Połącz konto Google, aby wysłać zmiany GATE do chmury.")
+        }
+        val uid = user.uid
+        try {
+            val (pushedOps, uploadedPhotos, photoWarnings) = pushOutboxAndPhotosInternal(store, uid)
+            val summaryMsg = buildString {
+                append("Wysłano do chmury LIVE (operacje: $pushedOps")
+                if (uploadedPhotos > 0) append(", zdjęcia: +$uploadedPhotos")
+                if (photoWarnings > 0) append(", błędy zdjęć: $photoWarnings")
+                append(")")
+            }
+            GateResult.Success(summaryMsg)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            handleFirestoreError(e, "PUSH_OUTBOX", "gate_*")
+            GateResult.Error(e.message ?: "Nie udało się wysłać zmian GATE do chmury.")
+        }
+    }
+
+    /**
+     * Subscribes to all 8 GATE Firestore collections in real time via first-party Query.snapshots().
+     * Never attaches listeners when unauthenticated or anonymous.
+     * Re-merges cached child collections whenever parent deliveries/dispatches update so FK
+     * constraints never drop rows on out-of-order initial snapshots.
+     */
+    fun observeRealtimeUpdates(store: GateStore): Flow<GateRealtimeUpdate> {
+        if (!isSignedInNonAnonymous()) {
+            return flowOf(
+                GateRealtimeUpdate(
+                    isConnected = false,
+                    source = "auth",
+                    errorMessage = null
+                )
+            )
+        }
+
+        val mergeMutex = Mutex()
+        var cachedUnits: List<GateUnit> = emptyList()
+        var cachedDispatchUnits: List<Triple<String, String, Long?>> = emptyList()
+        var cachedPhotos: List<GatePhoto> = emptyList()
+
+        val deliveriesFlow = firestore.collection(COL_DELIVERIES).snapshots().map { snap ->
+            val remoteDeliveries = snap.documents.mapNotNull(::docToDelivery)
+            mergeMutex.withLock {
+                store.mergeRemoteDeliveries(remoteDeliveries)
+                if (cachedUnits.isNotEmpty()) store.mergeRemoteUnits(cachedUnits)
+                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+                if (cachedPhotos.isNotEmpty()) store.mergeRemotePhotos(cachedPhotos)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_DELIVERIES)
+        }
+
+        val dispatchesFlow = firestore.collection(COL_DISPATCHES).snapshots().map { snap ->
+            val remoteDispatches = snap.documents.mapNotNull(::docToDispatch)
+            mergeMutex.withLock {
+                store.mergeRemoteDispatches(remoteDispatches)
+                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_DISPATCHES)
+        }
+
+        val unitsFlow = firestore.collection(COL_UNITS).snapshots().map { snap ->
+            val remoteUnits = snap.documents.mapNotNull(::docToUnit)
+            mergeMutex.withLock {
+                cachedUnits = remoteUnits
+                store.mergeRemoteUnits(remoteUnits)
+                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_UNITS)
+        }
+
+        val dispatchUnitsFlow = firestore.collection(COL_DISPATCH_UNITS).snapshots().map { snap ->
+            val remoteDispatchUnits = snap.documents.mapNotNull { doc ->
+                val dId = doc.getString("dispatchId") ?: return@mapNotNull null
+                val uId = doc.getString("unitId") ?: return@mapNotNull null
+                val loadedAt = doc.getLong("loadedAt")
+                Triple(dId, uId, loadedAt)
+            }
+            mergeMutex.withLock {
+                cachedDispatchUnits = remoteDispatchUnits
+                store.mergeRemoteDispatchUnits(remoteDispatchUnits)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_DISPATCH_UNITS)
+        }
+
+        val photosFlow = firestore.collection(COL_PHOTOS).snapshots().map { snap ->
+            val remotePhotos = snap.documents.mapNotNull(::docToPhoto)
+            mergeMutex.withLock {
+                cachedPhotos = remotePhotos
+                store.mergeRemotePhotos(remotePhotos)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_PHOTOS)
+        }
+
+        val driversFlow = firestore.collection(COL_DRIVERS).snapshots().map { snap ->
+            val remoteDrivers = snap.documents.mapNotNull(::docToDriver)
+            mergeMutex.withLock {
+                store.mergeRemoteDrivers(remoteDrivers)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_DRIVERS)
+        }
+
+        val auditFlow = firestore.collection(COL_AUDIT).limit(200).snapshots().map { snap ->
+            val remoteAudit = snap.documents.mapNotNull(::docToAudit)
+            mergeMutex.withLock {
+                store.mergeRemoteAudit(remoteAudit)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_AUDIT)
+        }
+
+        val reopenFlow = firestore.collection(COL_REOPEN).limit(100).snapshots().map { snap ->
+            val remoteReopen = snap.documents.mapNotNull(::docToReopen)
+            mergeMutex.withLock {
+                store.mergeRemoteReopenHistory(remoteReopen)
+            }
+            GateRealtimeUpdate(isConnected = true, source = COL_REOPEN)
+        }
+
+        return merge(
+            deliveriesFlow,
+            dispatchesFlow,
+            unitsFlow,
+            dispatchUnitsFlow,
+            photosFlow,
+            driversFlow,
+            auditFlow,
+            reopenFlow
+        ).flowOn(Dispatchers.IO).catch { throwable ->
+            // Two-tier CancellationException unwrapping for snapshots() flows:
+            // preserve pure coroutine cancellations while handling Firestore errors wrapped inside them.
+            val firestoreEx = findFirestoreException(throwable)
+            if (throwable is CancellationException && firestoreEx == null) {
+                throw throwable
+            }
+            val handledEx = firestoreEx ?: (throwable as? Exception ?: Exception(throwable.message, throwable))
+            handleFirestoreError(handledEx, "REALTIME_LISTEN", "gate_*")
+            emit(
+                GateRealtimeUpdate(
+                    isConnected = false,
+                    source = "error",
+                    errorMessage = handledEx.localizedMessage ?: "Błąd nasłuchu czasu rzeczywistego GATE."
+                )
+            )
+        }
+    }
+
+    private fun findFirestoreException(throwable: Throwable?): FirebaseFirestoreException? {
+        var cursor: Throwable? = throwable
+        while (cursor != null) {
+            if (cursor is FirebaseFirestoreException) return cursor
+            cursor = cursor.cause
+        }
+        return null
+    }
+
+    private suspend fun pushOutboxAndPhotosInternal(
+        store: GateStore,
+        uid: String
+    ): Triple<Int, Int, Int> {
+        var pushedOps = 0
+        var uploadedPhotos = 0
+        var photoWarnings = 0
+
+        // 1. Push transactional outbox items to Firestore in order
+        val outboxItems = store.listPendingOutbox(200)
+        for (item in outboxItems) {
+            try {
+                pushOutboxItem(store, item, uid)
+                store.markOutboxDone(item.id)
+                pushedOps++
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                handleFirestoreError(e, item.operation, "${item.entityType}/${item.entityId}")
+                store.markOutboxFailed(item.id, e.message ?: "Błąd synchronizacji")
+            }
+        }
+
+        // 2. Upload pending local JPEG photos to Firebase Storage & update Firestore doc
+        val pendingPhotos = store.listPendingPhotoUploads()
+        for (photo in pendingPhotos) {
+            val localFile = resolveGatePhotoFile(appContext, photo.relativePath) ?: continue
+            val targetPath = photo.storagePath?.takeIf { it.isNotBlank() }
+                ?: buildGateStoragePath(photo.deliveryId, photo.id)
+            try {
+                store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCING, targetPath, photo.remoteUrl)
+                val ref = storage.reference.child(targetPath)
+                ref.putBytes(localFile.readBytes()).await()
+                val downloadUrl = runCatching { ref.downloadUrl.await().toString() }.getOrNull()
+                store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, targetPath, downloadUrl)
+                updateRemotePhotoSyncMetadata(photo, uid, targetPath, downloadUrl)
+                uploadedPhotos++
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                handleFirestoreError(e, "UPLOAD", targetPath)
+                store.updatePhotoSyncState(photo.id, GateSyncStatus.ERROR, targetPath, photo.remoteUrl)
+                photoWarnings++
+            }
+        }
+
+        return Triple(pushedOps, uploadedPhotos, photoWarnings)
+    }
+
     suspend fun syncNow(store: GateStore): GateResult<String> = withContext(Dispatchers.IO) {
         val user = auth.currentUser
         if (user == null || user.isAnonymous) {
             return@withContext GateResult.Error("Połącz konto Google, aby zsynchronizować dane GATE z chmurą.")
         }
         val uid = user.uid
-        var pushedOps = 0
-        var uploadedPhotos = 0
-        var photoWarnings = 0
 
         try {
-            // 1. Push transactional outbox items to Firestore in order
-            val outboxItems = store.listPendingOutbox(200)
-            for (item in outboxItems) {
-                try {
-                    pushOutboxItem(store, item, uid)
-                    store.markOutboxDone(item.id)
-                    pushedOps++
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    handleFirestoreError(e, item.operation, "${item.entityType}/${item.entityId}")
-                    store.markOutboxFailed(item.id, e.message ?: "Błąd synchronizacji")
-                }
-            }
-
-            // 2. Upload pending local JPEG photos to Firebase Storage & update Firestore doc
-            val pendingPhotos = store.listPendingPhotoUploads()
-            for (photo in pendingPhotos) {
-                val localFile = resolveGatePhotoFile(appContext, photo.relativePath) ?: continue
-                val targetPath = photo.storagePath?.takeIf { it.isNotBlank() }
-                    ?: buildGateStoragePath(photo.deliveryId, photo.id)
-                try {
-                    store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCING, targetPath, photo.remoteUrl)
-                    val ref = storage.reference.child(targetPath)
-                    ref.putBytes(localFile.readBytes()).await()
-                    val downloadUrl = runCatching { ref.downloadUrl.await().toString() }.getOrNull()
-                    store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, targetPath, downloadUrl)
-                    updateRemotePhotoSyncMetadata(photo, uid, targetPath, downloadUrl)
-                    uploadedPhotos++
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    handleFirestoreError(e, "UPLOAD", targetPath)
-                    store.updatePhotoSyncState(photo.id, GateSyncStatus.ERROR, targetPath, photo.remoteUrl)
-                    photoWarnings++
-                }
-            }
+            val (pushedOps, uploadedPhotos, photoWarnings) = pushOutboxAndPhotosInternal(store, uid)
 
             // 3. Pull remote state (parents before children so FK constraints always pass)
             val deliveriesSnap = firestore.collection(COL_DELIVERIES).get().await()

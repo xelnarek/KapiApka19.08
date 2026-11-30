@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CloudDone
@@ -36,6 +38,7 @@ internal fun GateTeamAndLogTab(
     kpiMetrics: GateKpiMetrics,
     cloudSyncSummary: GateCloudSyncSummary,
     onConnectGoogleAccount: () -> Unit,
+    onDisconnectGoogleAccount: () -> Unit = {},
     onSyncCloudNow: () -> Unit,
     onAssignRoles: (String, Set<String>) -> Boolean,
     onMessage: (String) -> Unit
@@ -107,36 +110,78 @@ internal fun GateTeamAndLogTab(
         }
 
         item(key = "gate_cloud_sync_card") {
+            val statusAccent = when {
+                cloudSyncSummary.isRealtimeActive -> NeonZostaje
+                cloudSyncSummary.isSignedIn -> NeonB25
+                else -> NeonWc
+            }
             GateSectionCard(
-                title = "SYNCHRONIZACJA CHMUROWA GATE (FIREBASE)",
-                subtitle = "Baza SQLite działa offline-first; logowanie Google włącza synchronizację Firestore i Storage.",
-                accent = if (cloudSyncSummary.isSignedIn) NeonZostaje else NeonWc,
+                title = "CHMURA GATE • CZAS RZECZYWISTY (LIVE)",
+                subtitle = "Automatyczna synchronizacja na żywo Firestore (snapshots) i Storage po połączeniu konta Google.",
+                accent = statusAccent,
                 headerAction = {
-                    Icon(
-                        imageVector = if (cloudSyncSummary.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
-                        contentDescription = null,
-                        tint = if (cloudSyncSummary.isSignedIn) NeonZostaje else NeonWc,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .background(statusAccent.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                            .border(1.dp, statusAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        if (cloudSyncSummary.isRealtimeActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(NeonZostaje, CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (cloudSyncSummary.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = statusAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = when {
+                                cloudSyncSummary.isRealtimeActive -> "LIVE AKTYWNY"
+                                cloudSyncSummary.isSignedIn -> "ŁĄCZENIE LIVE..."
+                                else -> "OFFLINE"
+                            },
+                            color = statusAccent,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                 }
             ) {
                 if (cloudSyncSummary.isSignedIn) {
                     Text(
-                        text = "Konto Google: ${cloudSyncSummary.signedInEmail ?: "Połączono"}",
+                        text = "Konto chmury Google: ${cloudSyncSummary.signedInEmail ?: "Połączono"}",
                         color = NeonZostaje,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    Text(
+                        text = if (cloudSyncSummary.isRealtimeActive) {
+                            "Zmiany dostaw, palet, wydań, kierowców i zdjęć odświeżają się natychmiast na wszystkich urządzeniach."
+                        } else {
+                            "Inicjalizowanie strumienia czasu rzeczywistego Firestore..."
+                        },
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
                 } else {
                     Text(
-                        text = "Brak aktywnej sesji Google — zmiany zapisują się bezpiecznie lokalnie w kolejce synchronizacji.",
+                        text = "Brak aktywnej sesji Google — zmiany zapisują się lokalnie i zostaną wysłane natychmiast po połączeniu.",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
                 }
+                val liveTimestamp = cloudSyncSummary.lastRealtimeEventAt ?: cloudSyncSummary.lastSyncedAt
                 Text(
                     text = "Kolejka zapisu: ${cloudSyncSummary.pendingOperations} oper. • Zdjęcia do wysłania: ${cloudSyncSummary.pendingPhotos}" +
-                        (cloudSyncSummary.lastSyncedAt?.let { " • Ostatnio: ${formatGateTimeShort(it)}" } ?: ""),
+                        (liveTimestamp?.let { " • Ostatni impuls LIVE: ${formatGateTimeShort(it)}" } ?: ""),
                     color = TextMuted,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp
@@ -148,49 +193,72 @@ internal fun GateTeamAndLogTab(
                         fontSize = 10.5.sp
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (!cloudSyncSummary.isSignedIn) {
-                        Button(
-                            enabled = !cloudSyncSummary.isSyncing,
-                            onClick = onConnectGoogleAccount,
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25, contentColor = DarkBackground),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("gate_connect_google_button")
-                        ) {
-                            Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("POŁĄCZ KONTO GOOGLE", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
-                    } else {
+                if (!cloudSyncSummary.isSignedIn) {
+                    Button(
+                        enabled = !cloudSyncSummary.isSyncing,
+                        onClick = onConnectGoogleAccount,
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gate_connect_google_button")
+                    ) {
+                        Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("POŁĄCZ KONTO GOOGLE (TRYB LIVE)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = !cloudSyncSummary.isSyncing,
                             onClick = onSyncCloudNow,
                             colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("gate_sync_now_button")
                         ) {
                             Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (cloudSyncSummary.isSyncing) "SYNCHRONIZACJA..." else "SYNCHRONIZUJ Z CHMURĄ",
+                                text = if (cloudSyncSummary.isSyncing) "SYNCHRONIZACJA..." else "WYMUSZ PEŁNĄ SYNCHRONIZACJĘ",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             )
                         }
-                        OutlinedButton(
-                            enabled = !cloudSyncSummary.isSyncing,
-                            onClick = onConnectGoogleAccount,
-                            border = BorderStroke(1.dp, BorderDark),
-                            modifier = Modifier.height(48.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("ZMIEŃ KONTO", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                enabled = !cloudSyncSummary.isSyncing,
+                                onClick = onConnectGoogleAccount,
+                                border = BorderStroke(1.dp, BorderDark),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("gate_switch_google_button")
+                            ) {
+                                Text("ZMIEŃ KONTO", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                enabled = !cloudSyncSummary.isSyncing,
+                                onClick = onDisconnectGoogleAccount,
+                                border = BorderStroke(1.dp, NeonError.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("gate_disconnect_google_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = null,
+                                    tint = NeonError,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text("WYLOGUJ CHMURĘ", color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

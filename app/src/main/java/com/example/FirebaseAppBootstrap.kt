@@ -3,14 +3,9 @@ package com.example
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 
 /**
- * Initializes the default Firebase app from the non-secret AI Studio app configuration.
- *
- * The repository intentionally does not commit google-services.json. Without that file,
- * the Google Services Gradle plugin cannot generate Firebase resources or initialize the
- * default app, which would otherwise make FirebaseAuth/Firestore/Storage unavailable.
+ * Ensures the default FirebaseApp is initialized from google-services.json resources.
  */
 object FirebaseAppBootstrap {
     private const val TAG = "FirebaseAppBootstrap"
@@ -24,17 +19,9 @@ object FirebaseAppBootstrap {
         if (existingDefaultApp != null) return true
 
         return try {
-            val options = FirebaseOptions.Builder()
-                .setApplicationId(appContext.getString(R.string.firebase_app_id))
-                .setApiKey(appContext.getString(R.string.firebase_api_key))
-                .setProjectId(appContext.getString(R.string.firebase_project_id))
-                .setStorageBucket(appContext.getString(R.string.firebase_storage_bucket))
-                .setGcmSenderId(appContext.getString(R.string.firebase_messaging_sender_id))
-                .build()
-
-            FirebaseApp.initializeApp(appContext, options) != null
+            FirebaseApp.initializeApp(appContext) != null
         } catch (error: Exception) {
-            Log.e(TAG, "Firebase initialization from app configuration failed.", error)
+            Log.e(TAG, "Firebase initialization from google-services.json failed.", error)
             false
         }
     }

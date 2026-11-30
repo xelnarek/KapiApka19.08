@@ -289,8 +289,17 @@ data class GateCloudSyncSummary(
     val pendingOperations: Int = 0,
     val pendingPhotos: Int = 0,
     val isSyncing: Boolean = false,
+    val isRealtimeActive: Boolean = false,
+    val lastRealtimeEventAt: Long? = null,
     val lastSyncedAt: Long? = null,
     val lastError: String? = null
+)
+
+data class GateRealtimeUpdate(
+    val isConnected: Boolean,
+    val source: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val errorMessage: String? = null
 )
 
 private const val SLA_GRACE_MINUTES = 5L

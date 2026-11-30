@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -33,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.ui.attemptSilentGoogleSignIn
 import com.example.ui.performGoogleSignIn
+import com.example.ui.performGoogleSignOut
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,6 +97,9 @@ fun GateScreen(
 
     val signedInCloudAccount by syncRepo.authStateFlow().collectAsState(initial = syncRepo.currentSignedInEmail())
     var isSyncingCloud by remember { mutableStateOf(false) }
+    var isConnectingCloud by remember { mutableStateOf(false) }
+    var isRealtimeConnected by remember { mutableStateOf(false) }
+    var lastRealtimeEventAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncError by remember { mutableStateOf<String?>(null) }
 
@@ -101,7 +107,12 @@ fun GateScreen(
     var registryFilter by remember { mutableStateOf(GateUnitFilter.ALL) }
     var registryUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
 
-    var message by remember { mutableStateOf("GATE gotowy — lokalny rejestr operacyjny.") }
+    var message by remember {
+        mutableStateOf(
+            if (syncRepo.isSignedInNonAnonymous()) "GATE ONLINE — łączenie synchronizacji w czasie rzeczywistym..."
+            else "GATE gotowy — połącz konto Google, aby włączyć tryb LIVE w czasie rzeczywistym."
+        )
+    }
     var isErrorMessage by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
@@ -166,14 +177,18 @@ fun GateScreen(
         if (isSyncingCloud) return
         if (!syncRepo.isSignedInNonAnonymous()) {
             if (!silentIfNotSignedIn) {
-                postStatus("Połącz konto Google w zakładce LOG / ROLE, aby zsynchronizować dane.", isError = true)
+                postStatus("Połącz konto Google, aby włączyć synchronizację chmurową GATE.", isError = true)
             }
             return
         }
         scope.launch {
             isSyncingCloud = true
             lastCloudSyncError = null
-            val res = syncRepo.syncNow(store)
+            val res = if (silentIfNotSignedIn && isRealtimeConnected) {
+                syncRepo.flushOutboxAndPhotos(store)
+            } else {
+                syncRepo.syncNow(store)
+            }
             isSyncingCloud = false
             when (res) {
                 is GateResult.Success -> {
@@ -191,11 +206,78 @@ fun GateScreen(
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    fun triggerGoogleCloudConnect() {
+        if (isConnectingCloud) return
+        isConnectingCloud = true
+        scope.launch {
+            performGoogleSignIn(
+                context = context,
+                onSuccess = { _, email ->
+                    isConnectingCloud = false
+                    postStatus("Połączono konto Google LIVE: ${email ?: "aktywne"}")
+                },
+                onError = { err ->
+                    isConnectingCloud = false
+                    postStatus(err, isError = true)
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        refresh()
+        if (!syncRepo.isSignedInNonAnonymous()) {
+            attemptSilentGoogleSignIn(
+                context = context,
+                onSuccess = { _, email ->
+                    postStatus("Automatycznie połączono z chmurą LIVE: ${email ?: "konto Google"}")
+                },
+                onUnauthenticated = { /* User can connect via 1-tap LIVE banner */ }
+            )
+        }
+    }
 
     LaunchedEffect(signedInCloudAccount) {
-        if (!signedInCloudAccount.isNullOrBlank()) {
-            syncCloudNow(silentIfNotSignedIn = true)
+        if (signedInCloudAccount.isNullOrBlank()) {
+            isRealtimeConnected = false
+            lastRealtimeEventAt = null
+            return@LaunchedEffect
+        }
+
+        // 1. Flush any offline outbox changes and perform initial FK-ordered pull
+        isSyncingCloud = true
+        val initialSync = syncRepo.syncNow(store)
+        isSyncingCloud = false
+        when (initialSync) {
+            is GateResult.Success -> {
+                lastCloudSyncAt = System.currentTimeMillis()
+                lastCloudSyncError = null
+                refresh()
+            }
+            is GateResult.Error -> {
+                lastCloudSyncError = initialSync.message
+                postStatus(initialSync.message, isError = true)
+                refresh()
+            }
+        }
+
+        // 2. Attach real-time Firestore snapshot listeners across all 8 GATE collections
+        var announcedLive = false
+        syncRepo.observeRealtimeUpdates(store).collect { update ->
+            isRealtimeConnected = update.isConnected
+            if (update.isConnected) {
+                lastRealtimeEventAt = update.timestamp
+                lastCloudSyncAt = update.timestamp
+                lastCloudSyncError = null
+                if (!announcedLive) {
+                    announcedLive = true
+                    postStatus("GATE ONLINE • Synchronizacja LIVE w czasie rzeczywistym aktywna.")
+                }
+            } else if (!update.errorMessage.isNullOrBlank()) {
+                lastCloudSyncError = update.errorMessage
+                postStatus(update.errorMessage, isError = true)
+            }
+            refresh()
         }
     }
 
@@ -365,6 +447,8 @@ fun GateScreen(
         pendingOperations = stats.pendingSyncCount,
         pendingPhotos = photosByDelivery.values.flatten().count { it.syncStatus != GateSyncStatus.SYNCED },
         isSyncing = isSyncingCloud,
+        isRealtimeActive = isRealtimeConnected,
+        lastRealtimeEventAt = lastRealtimeEventAt,
         lastSyncedAt = lastCloudSyncAt,
         lastError = lastCloudSyncError
     )
@@ -397,24 +481,52 @@ fun GateScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val cloudAccent = when {
+                        isRealtimeConnected -> NeonZostaje
+                        signedInCloudAccount != null -> NeonB25
+                        else -> NeonWc
+                    }
                     OutlinedButton(
                         onClick = {
-                            if (signedInCloudAccount.isNullOrBlank()) selectedTab = GateTab.TEAM_AND_LOG
+                            if (signedInCloudAccount.isNullOrBlank()) triggerGoogleCloudConnect()
                             else syncCloudNow(silentIfNotSignedIn = false)
                         },
-                        border = BorderStroke(1.dp, if (signedInCloudAccount != null) NeonZostaje.copy(alpha = 0.55f) else BorderDark),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                        modifier = Modifier.height(48.dp)
+                        border = BorderStroke(1.dp, cloudAccent.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("gate_cloud_status_button")
                     ) {
-                        Icon(
-                            imageVector = when {
-                                isSyncingCloud -> Icons.Filled.Sync
-                                signedInCloudAccount != null -> Icons.Filled.CloudDone
-                                else -> Icons.Filled.CloudOff
+                        if (isRealtimeConnected && !isSyncingCloud) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(NeonZostaje, CircleShape)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                        } else {
+                            Icon(
+                                imageVector = when {
+                                    isSyncingCloud -> Icons.Filled.Sync
+                                    signedInCloudAccount != null -> Icons.Filled.CloudDone
+                                    else -> Icons.Filled.CloudOff
+                                },
+                                contentDescription = "Status synchronizacji GATE",
+                                tint = cloudAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = when {
+                                isSyncingCloud -> "SYNC"
+                                isRealtimeConnected -> "LIVE"
+                                signedInCloudAccount != null -> "ONLINE"
+                                else -> "OFFLINE"
                             },
-                            contentDescription = "Synchronizacja GATE",
-                            tint = if (signedInCloudAccount != null) NeonZostaje else NeonWc,
-                            modifier = Modifier.size(15.dp)
+                            color = cloudAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                     OutlinedButton(
@@ -437,6 +549,57 @@ fun GateScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Wyloguj", tint = NeonError, modifier = Modifier.size(16.dp))
                     }
+                }
+            }
+        }
+
+        // 1-Tap Online Cloud Connect Banner whenever GATE is running without Google Cloud session
+        if (signedInCloudAccount.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NeonWc.copy(alpha = 0.12f))
+                    .border(1.dp, NeonWc.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CloudOff,
+                    contentDescription = null,
+                    tint = NeonWc,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "TRYB LOKALNY — BRAK SYNCHRONIZACJI LIVE",
+                        color = NeonWc,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Połącz konto Google, aby włączyć chmurę w czasie rzeczywistym.",
+                        color = TextSecondary,
+                        fontSize = 10.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    enabled = !isConnectingCloud,
+                    onClick = { triggerGoogleCloudConnect() },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("gate_banner_connect_google")
+                ) {
+                    Text(
+                        text = if (isConnectingCloud) "..." else "POŁĄCZ",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
@@ -933,18 +1096,13 @@ fun GateScreen(
                     auditEvents = auditEvents,
                     kpiMetrics = kpiMetrics,
                     cloudSyncSummary = cloudSyncSummary,
-                    onConnectGoogleAccount = {
+                    onConnectGoogleAccount = { triggerGoogleCloudConnect() },
+                    onDisconnectGoogleAccount = {
                         scope.launch {
-                            performGoogleSignIn(
-                                context = context,
-                                onSuccess = { _, email ->
-                                    postStatus("Połączono konto Google: ${email ?: "aktywne"}")
-                                    syncCloudNow(silentIfNotSignedIn = false)
-                                },
-                                onError = { err ->
-                                    postStatus(err, isError = true)
-                                }
-                            )
+                            performGoogleSignOut(context)
+                            isRealtimeConnected = false
+                            lastRealtimeEventAt = null
+                            postStatus("Rozłączono konto Google — GATE działa w trybie lokalnym.")
                         }
                     },
                     onSyncCloudNow = { syncCloudNow(silentIfNotSignedIn = false) },
