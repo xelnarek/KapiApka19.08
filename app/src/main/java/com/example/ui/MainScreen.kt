@@ -53,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.PrinterStatusKind
+import com.example.gate.GateScreen
 import com.example.ui.components.AuditLogDialog
 import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.SectorRingGauge
