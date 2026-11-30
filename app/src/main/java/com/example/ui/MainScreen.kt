@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
@@ -63,6 +64,7 @@ import com.example.viewmodel.AppViewModel
 sealed class Screen(val route: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     data object Scan : Screen("scan", "SKANUJ", Icons.Filled.QrCodeScanner)
     data object Import : Screen("import", "BUFOR", Icons.Filled.PhotoCamera)
+    data object Atypical : Screen("t1", "T1", Icons.Filled.Description)
     data object Database : Screen("db", "BAZA", Icons.AutoMirrored.Filled.List)
     data object Summary : Screen("summary", "RAPORT", Icons.Filled.Summarize)
     data object WebAdmin : Screen("web", "WEB", Icons.Filled.Language)
@@ -227,6 +229,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val items = listOf(
         Screen.Scan,
         Screen.Import,
+        Screen.Atypical,
         Screen.Database,
         Screen.Summary,
         Screen.WebAdmin
@@ -673,6 +676,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                 ) {
                     composable(Screen.Scan.route) { ScanTab(viewModel) }
                     composable(Screen.Import.route) { ImportTab(viewModel) }
+                    composable(Screen.Atypical.route) { AtypicalTab(viewModel) }
                     composable(Screen.Database.route) { DatabaseTab(viewModel) }
                     composable(Screen.Summary.route) { SummaryTab(viewModel) }
                     composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }
