@@ -70,3 +70,13 @@ data class GateAuditEvent(
     val details: String,
     val createdAt: Long
 )
+
+
+data class GateDispatchReopenEvent(
+    val id: String,
+    val dispatchId: String,
+    val reason: String,
+    val reopenedBy: String,
+    val previousCompletedAt: Long,
+    val reopenedAt: Long
+)
