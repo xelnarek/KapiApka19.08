@@ -78,6 +78,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudOnline = MutableStateFlow(application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).getBoolean("is_cloud_online", true))
     val activeUsersCount = MutableStateFlow(1)
     val isSyncing = MutableStateFlow(false)
+    val gateRolesRevision = MutableStateFlow(0)
     val carrierScanFilter = MutableStateFlow("ALL") // "ALL", "DHL", "FEDEX"
 
     fun setCarrierScanFilter(filter: String) {
@@ -568,6 +569,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (validRoles.isEmpty()) assignments.remove(cleanName)
         else assignments.put(cleanName, JSONArray(validRoles.sorted()))
         prefs.edit().putString("gate_user_roles", assignments.toString()).apply()
+        gateRolesRevision.value += 1
         addAuditLog("GATE_ROLE_CHANGE", "Zmieniono uprawnienia GATE użytkownika: $cleanName", validRoles.sorted().joinToString(","))
         return true
     }
@@ -2741,6 +2743,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showColliBox = defaultTpl.showColliBox,
             showWeightBox = defaultTpl.showWeightBox,
             showTimestamp = defaultTpl.showTimestamp,
+            useCustomRawZpl = defaultTpl.customRawZplOverride.isNotBlank(),
+            rawZplOverride = defaultTpl.customRawZplOverride,
+            isCustomBlockMode = defaultTpl.isCustomBlockMode,
+            customDesign = defaultTpl.customDesign ?: com.example.data.ZebraDefaultTemplates.defaultCustomDesign()
+        )
+    }
+
+    fun openPrintEditorForGate(
+        code: String,
+        unitType: String,
+        sector: String,
+        weightKg: Double?,
+        note: String
+    ) {
+        val defaultTpl = labelTemplates.value.first()
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        activePrintDraft.value = com.example.data.PrintLabelDraft(
+            awb = code.trim(),
+            carrier = unitType.trim().ifBlank { "GATE" },
+            sector = sector.trim().ifBlank { "GATE" },
+            colliIndex = 1,
+            colliTotal = 1,
+            weightKg = weightKg,
+            operatorName = activeUser.value,
+            timestamp = nowTime,
+            note = note.trim(),
+            locationSlot = sector.trim(),
+            isPriority = defaultTpl.defaultPriority,
+            isFragile = defaultTpl.defaultFragile,
+            headerText = "GATE / E-BRAMA",
+            copies = 1,
+            templateId = defaultTpl.id,
+            layoutStyle = defaultTpl.layoutStyle,
+            barcodeType = defaultTpl.barcodeType,
+            showCarrierBadge = true,
+            showSectorBanner = true,
+            showColliBox = false,
+            showWeightBox = weightKg != null,
+            showTimestamp = true,
             useCustomRawZpl = defaultTpl.customRawZplOverride.isNotBlank(),
             rawZplOverride = defaultTpl.customRawZplOverride,
             isCustomBlockMode = defaultTpl.isCustomBlockMode,

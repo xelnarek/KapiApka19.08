@@ -1,30 +1,52 @@
 package com.example.gate
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
-private val GATE_BG = Color(0xFF0B1118)
-private val GATE_CARD = Color(0xFF151F2B)
-private val GATE_ACCENT = Color(0xFF43D6B5)
-private val GATE_TEXT = Color(0xFFE8F0F6)
-private val GATE_MUTED = Color(0xFF9BAAB8)
+private enum class GateScannerTarget {
+    RECEIVE_UNIT,
+    DISPATCH_CREATE,
+    DISPATCH_LOAD,
+    REGISTRY_SEARCH
+}
+
+private enum class GateCameraAction {
+    NONE,
+    BARCODE_SCANNER,
+    TAKE_PHOTO
+}
 
 @Composable
 fun GateScreen(
@@ -36,391 +58,707 @@ fun GateScreen(
     canManage: Boolean = false,
     users: List<String> = emptyList(),
     roleAssignments: Map<String, Set<String>> = emptyMap(),
-    onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false }
+    onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false },
+    showStandaloneHeader: Boolean = true,
+    zebraIp: String = "",
+    onOpenPrinterConfig: () -> Unit = {},
+    onPrintUnitLabel: (code: String, unitType: String, sector: String, weightKg: Double?, note: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val store = remember(context) { GateStore(context) }
     val scope = rememberCoroutineScope()
+
+    var selectedTab by remember { mutableStateOf(GateTab.DELIVERIES) }
     var deliveries by remember { mutableStateOf(emptyList<GateDelivery>()) }
-    var selected by remember { mutableStateOf<GateDelivery?>(null) }
+    var selectedDelivery by remember { mutableStateOf<GateDelivery?>(null) }
     var units by remember { mutableStateOf(emptyList<GateUnit>()) }
-    var kind by remember { mutableStateOf(GateDeliveryKind.IMPORT) }
-    var reference by remember { mutableStateOf("") }
-    var supplier by remember { mutableStateOf("") }
-    var planned by remember { mutableStateOf("0") }
-    var weight by remember { mutableStateOf("") }
-    var alley by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var unitType by remember { mutableStateOf("PALETA") }
-    var length by remember { mutableStateOf("") }
-    var width by remember { mutableStateOf("") }
-    var height by remember { mutableStateOf("") }
-    var dispatchRef by remember { mutableStateOf("") }
-    var vehicle by remember { mutableStateOf("") }
-    var dispatchCodes by remember { mutableStateOf("") }
-    var activeDispatch by remember { mutableStateOf<String?>(null) }
-    var loadCode by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("GATE gotowy — osobny lokalny rejestr operacyjny.") }
-    var busy by remember { mutableStateOf(false) }
-    var ramp by remember { mutableStateOf("") }
     var photos by remember { mutableStateOf(emptyList<GatePhoto>()) }
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf(emptyList<GateUnit>()) }
-    var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
     var dispatches by remember { mutableStateOf(emptyList<GateDispatch>()) }
-    var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
-    var reopenReason by remember { mutableStateOf("") }
+    var availableStagingUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
+    var activeDispatchId by remember { mutableStateOf<String?>(null) }
+    var activeDispatchUnits by remember { mutableStateOf(emptyList<GateDispatchUnitItem>()) }
     var reopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
     var allReopenHistory by remember { mutableStateOf(emptyList<GateDispatchReopenEvent>()) }
-    var roleAssignmentsLocal by remember { mutableStateOf(roleAssignments) }
-    var roleUser by remember(users) { mutableStateOf(users.firstOrNull().orEmpty()) }
-    var roleReceive by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("RECEIVING" in roleAssignmentsLocal[roleUser].orEmpty()) }
-    var roleDispatch by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("DISPATCH" in roleAssignmentsLocal[roleUser].orEmpty()) }
-    var roleManager by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("MANAGER" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
+    var stats by remember { mutableStateOf(GateStats()) }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val deliveryId = selected?.id
+    var registryQuery by remember { mutableStateOf("") }
+    var registryFilter by remember { mutableStateOf(GateUnitFilter.ALL) }
+    var registryUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
+
+    var message by remember { mutableStateOf("GATE gotowy — lokalny rejestr operacyjny.") }
+    var isErrorMessage by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    // Camera scanner & photo preview state
+    var scannerTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
+    var scannedReceiveCode by remember { mutableStateOf("") }
+    var scannedDispatchCreateCode by remember { mutableStateOf("") }
+    var scannedDispatchLoadCode by remember { mutableStateOf("") }
+    var previewPhoto by remember { mutableStateOf<GatePhoto?>(null) }
+    var inspectedTrace by remember { mutableStateOf<GateUnitTrace?>(null) }
+
+    var pendingCameraAction by remember { mutableStateOf(GateCameraAction.NONE) }
+    var pendingCameraTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
+    var pendingCameraPhotoFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun postStatus(text: String, isError: Boolean = false) {
+        message = text
+        isErrorMessage = isError
+    }
+
+    fun refresh(overrideActiveDispatchId: String? = activeDispatchId) {
+        scope.launch {
+            val loadedDeliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
+            val loadedDispatches = withContext(Dispatchers.IO) { store.listDispatches() }
+            val currentDelivery = selectedDelivery?.let { old -> loadedDeliveries.firstOrNull { it.id == old.id } }
+            val effectiveActiveDispatchId = overrideActiveDispatchId?.takeIf { id ->
+                loadedDispatches.any { it.id == id && it.completedAt == null }
+            } ?: loadedDispatches.firstOrNull { it.completedAt == null }?.id
+
+            val stateEnum = when (registryFilter) {
+                GateUnitFilter.ALL -> null
+                GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
+                GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
+                GateUnitFilter.LOADED -> GateUnitState.LOADED
+            }
+
+            deliveries = loadedDeliveries
+            selectedDelivery = currentDelivery
+            dispatches = loadedDispatches
+            activeDispatchId = effectiveActiveDispatchId
+            units = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(currentDelivery.id) }
+            photos = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(currentDelivery.id) }
+            availableStagingUnits = withContext(Dispatchers.IO) { store.listAvailableStagingUnits() }
+            activeDispatchUnits = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(effectiveActiveDispatchId) }
+            allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
+            auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
+            stats = withContext(Dispatchers.IO) { store.getStats() }
+            registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    LaunchedEffect(registryQuery, registryFilter) {
+        val stateEnum = when (registryFilter) {
+            GateUnitFilter.ALL -> null
+            GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
+            GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
+            GateUnitFilter.LOADED -> GateUnitState.LOADED
+        }
+        registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        val deliveryId = selectedDelivery?.id
         if (uri != null && deliveryId != null) {
             scope.launch {
                 busy = true
                 val result = withContext(Dispatchers.IO) {
                     val relativePath = copyGatePhotoToPrivateStorage(context, uri)
-                    if (relativePath == null) GateResult.Error("Nie udało się skopiować zdjęcia do pamięci aplikacji.")
-                    else store.addDeliveryPhoto(deliveryId, relativePath, uri.lastPathSegment ?: "Zdjęcie dostawy")
+                    if (relativePath == null) GateResult.Error("Nie udało się zapisać skompresowanego zdjęcia.")
+                    else store.addDeliveryPhoto(deliveryId, relativePath, "Zdjęcie z galerii", activeUser)
                 }
                 busy = false
                 when (result) {
-                    is GateResult.Success -> message = "Dodano zdjęcie do dokumentacji dostawy."
-                    is GateResult.Error -> message = result.message
+                    is GateResult.Success -> postStatus("Dodano zdjęcie do dokumentacji dostawy.")
+                    is GateResult.Error -> postStatus(result.message, isError = true)
                 }
-                photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(deliveryId) }
-                auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
+                refresh()
             }
         }
     }
 
-    fun refresh() {
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val deliveryId = selectedDelivery?.id
+        val capturedUri = pendingCameraPhotoUri
+        val tempFile = pendingCameraPhotoFile
+        pendingCameraPhotoUri = null
+        pendingCameraPhotoFile = null
+        if (saved && deliveryId != null && capturedUri != null) {
+            scope.launch {
+                busy = true
+                val result = withContext(Dispatchers.IO) {
+                    val relativePath = copyGatePhotoToPrivateStorage(context, capturedUri)
+                    runCatching { tempFile?.delete() }
+                    if (relativePath == null) GateResult.Error("Nie udało się zapisać zdjęcia z aparatu.")
+                    else store.addDeliveryPhoto(deliveryId, relativePath, "Zdjęcie z aparatu", activeUser)
+                }
+                busy = false
+                when (result) {
+                    is GateResult.Success -> postStatus("Zapisano skompresowane zdjęcie z aparatu.")
+                    is GateResult.Error -> postStatus(result.message, isError = true)
+                }
+                refresh()
+            }
+        } else {
+            runCatching { tempFile?.delete() }
+        }
+    }
+
+    fun launchCameraPhotoInternal() {
+        val pair = createGateCameraTempUri(context)
+        if (pair == null) {
+            postStatus("Nie udało się przygotować pliku zdjęcia.", isError = true)
+            return
+        }
+        pendingCameraPhotoUri = pair.first
+        pendingCameraPhotoFile = pair.second
+        takePictureLauncher.launch(pair.first)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingCameraAction
+        val target = pendingCameraTarget
+        pendingCameraAction = GateCameraAction.NONE
+        pendingCameraTarget = null
+        if (!granted) {
+            postStatus("Brak uprawnienia do aparatu — użyj wpisu ręcznego lub zezwól w ustawieniach.", isError = true)
+            return@rememberLauncherForActivityResult
+        }
+        when (action) {
+            GateCameraAction.BARCODE_SCANNER -> scannerTarget = target
+            GateCameraAction.TAKE_PHOTO -> launchCameraPhotoInternal()
+            GateCameraAction.NONE -> Unit
+        }
+    }
+
+    fun requestCameraBarcodeScanner(target: GateScannerTarget) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            scannerTarget = target
+        } else {
+            pendingCameraAction = GateCameraAction.BARCODE_SCANNER
+            pendingCameraTarget = target
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    fun requestCameraPhotoCapture() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraPhotoInternal()
+        } else {
+            pendingCameraAction = GateCameraAction.TAKE_PHOTO
+            pendingCameraTarget = null
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    fun openUnitTrace(unit: GateUnit) {
         scope.launch {
-            deliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
-            val current = selected
-            units = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(current.id) }
-            photos = if (current == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(current.id) }
-            auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
-            dispatches = withContext(Dispatchers.IO) { store.listDispatches() }
-            allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
-            selected = current?.let { old -> deliveries.firstOrNull { it.id == old.id } }
+            inspectedTrace = withContext(Dispatchers.IO) { store.getUnitTrace(unit.id) }
         }
     }
-    LaunchedEffect(Unit) { refresh() }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = GATE_ACCENT, background = GATE_BG, surface = GATE_CARD, onPrimary = GATE_BG, onBackground = GATE_TEXT, onSurface = GATE_TEXT)) {
-        Column(Modifier.fillMaxSize().background(GATE_BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = GATE_TEXT, fontWeight = FontWeight.Black)
-                    Text("DOSTAWY • KODY E-BRAMY • WYDANIA • ZAŁADUNEK", color = GATE_ACCENT, style = MaterialTheme.typography.labelSmall)
-                    Text("Operator: $activeUser • " + when {
-                        isAdmin -> "ADMINISTRATOR"
-                        canManage -> "KIEROWNIK"
-                        canReceive && canDispatch -> "PRZYJĘCIE + WYDANIE"
-                        canReceive -> "PRZYJĘCIE"
-                        else -> "WYDANIE"
-                    }, color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
+    fun triggerPrintUnit(unit: GateUnit, delivery: GateDelivery?) {
+        val sector = buildString {
+            append(delivery?.alley?.ifBlank { "GATE" } ?: "GATE")
+            delivery?.ramp?.takeIf { it.isNotBlank() }?.let { append(" R:$it") }
+        }
+        val note = "Jednostka ${unit.unitType} • Dostawa ${delivery?.reference ?: unit.deliveryId.take(8)} • ${formatUnitDimensions(unit)}"
+        onPrintUnitLabel(unit.externalCode, unit.unitType, sector, delivery?.grossWeightKg, note)
+    }
+
+    val hasAnyAccess = isAdmin || canReceive || canDispatch || canManage
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DarkBackground)
+            .then(if (showStandaloneHeader) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (showStandaloneHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("GATE / BRAMA", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Black)
+                    Text(
+                        text = "$activeUser • ${gateRoleLabel(isAdmin, canManage, canReceive, canDispatch)}",
+                        color = NeonZostaje,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                OutlinedButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text("WYLOGUJ", color = GATE_ACCENT, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            Text(message, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (canReceive) item {
-                    GatePanel("01 / NOWA AWIZACJA") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GateChoice("IMPORT", kind == GateDeliveryKind.IMPORT, Modifier.weight(1f)) { kind = GateDeliveryKind.IMPORT }
-                            GateChoice("EXPORT", kind == GateDeliveryKind.EXPORT, Modifier.weight(1f)) { kind = GateDeliveryKind.EXPORT }
-                        }
-                        GateField(reference, { reference = it }, "Numer awizacji / referencja")
-                        GateField(supplier, { supplier = it }, "Dostawca / kontrahent")
-                        GateField(planned, { planned = it.filter(Char::isDigit) }, "Planowana liczba jednostek")
-                        GateField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "Waga całkowita dostawy (kg)")
-                        GateField(alley, { alley = it }, "Alejka / strefa tymczasowa")
-                        Button(enabled = !busy && reference.isNotBlank() && alley.isNotBlank(), onClick = {
-                            busy = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    store.createDelivery(reference, kind, supplier, planned.toIntOrNull() ?: 0, weight.replace(',', '.').toDoubleOrNull(), alley, "")
-                                }
-                                busy = false
-                                when (result) {
-                                    is GateResult.Success -> { message = "Zapisano awizację " + result.value.reference; reference = ""; supplier = ""; planned = "0"; weight = ""; alley = ""; refresh() }
-                                    is GateResult.Error -> message = result.message
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("ZAPISZ AWIZACJĘ") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = onOpenPrinterConfig,
+                        border = BorderStroke(1.dp, BorderDark),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Print, contentDescription = "Drukarka Zebra", tint = NeonB25, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (zebraIp.isNotBlank()) "ZEBRA" else "IP", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                }
-                item {
-                    GatePanel("02 / DOSTAWY — " + deliveries.size) {
-                        if (deliveries.isEmpty()) Text("Brak dostaw.", color = GATE_MUTED)
-                        deliveries.forEach { d ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).border(1.dp, if (selected?.id == d.id) GATE_ACCENT else Color(0xFF405064), RoundedCornerShape(9.dp)).clickable {
-                                selected = d
-                                scope.launch { units = withContext(Dispatchers.IO) { store.listUnits(d.id) } }
-                            }.padding(9.dp)) {
-                                Text(d.kind.name + " • " + d.reference, color = GATE_ACCENT, fontWeight = FontWeight.Bold)
-                                Text(d.supplier + " | Strefa: " + d.alley, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-                                Text("Rzeczywiste: " + d.actualUnits + " / Plan: " + d.plannedUnits + " | Waga: " + (d.grossWeightKg?.toString() ?: "—") + " kg", color = GATE_TEXT, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-                item {
-                    GatePanel("03 / WYSZUKIWARKA KODÓW E-BRAMY") {
-                        GateField(searchQuery, { searchQuery = it }, "Szukaj kodu E-Bramy lub numeru awizacji")
-                        Button(enabled = searchQuery.isNotBlank(), onClick = {
-                            scope.launch { searchResults = withContext(Dispatchers.IO) { store.searchUnits(searchQuery) } }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("SZUKAJ W CAŁYM REJESTRZE") }
-                        searchResults.forEach { found ->
-                            Column(Modifier.fillMaxWidth().clickable {
-                                selected = deliveries.firstOrNull { it.id == found.deliveryId }
-                                scope.launch {
-                                    units = withContext(Dispatchers.IO) { store.listUnits(found.deliveryId) }
-                                    photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(found.deliveryId) }
-                                }
-                            }.padding(vertical = 5.dp)) {
-                                Text(found.externalCode + " • " + found.unitType + " • " + found.state.name, color = GATE_TEXT)
-                                Text("Otwórz dostawę: " + (deliveries.firstOrNull { it.id == found.deliveryId }?.reference ?: found.deliveryId), color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-                if (canReceive && selected != null) item {
-                    GatePanel("04 / PRZYJAZD, RAMPA I ZDJĘCIA — " + selected!!.reference) {
-                        Text(if (selected!!.arrivedAt == null) "Przyjazd niepotwierdzony" else "Przyjazd potwierdzony • rampa: " + (selected!!.ramp ?: "—"), color = if (selected!!.arrivedAt == null) GATE_MUTED else GATE_ACCENT)
-                        GateField(ramp, { ramp = it }, "Numer rampy")
-                        Button(enabled = !busy && ramp.isNotBlank() && selected!!.arrivedAt == null, onClick = {
-                            val deliveryId = selected!!.id
-                            busy = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) { store.confirmArrival(deliveryId, ramp) }
-                                busy = false
-                                when (result) {
-                                    is GateResult.Success -> { message = "Potwierdzono przyjazd. Rampa: " + ramp; ramp = ""; refresh() }
-                                    is GateResult.Error -> message = result.message
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("POTWIERDŹ PRZYJAZD") }
-                        OutlinedButton(enabled = selected!!.arrivedAt != null, onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("DODAJ ZDJĘCIE DOSTAWY")
-                        }
-                        photos.forEach { photo ->
-                            Text("• " + photo.displayName, color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (canReceive && selected != null) item {
-                    GatePanel("03 / JEDNOSTKI — " + selected!!.reference) {
-                        Text("Rejestrujemy wyłącznie istniejące kody E-Bramy. Jeden kod = jedna paleta albo jeden karton.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-                        GateField(code, { code = it }, "Skan / kod E-Bramy")
-                        GateField(unitType, { unitType = it }, "Typ jednostki")
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            GateField(length, { length = it }, "Dł. cm", Modifier.weight(1f))
-                            GateField(width, { width = it }, "Szer. cm", Modifier.weight(1f))
-                            GateField(height, { height = it }, "Wys. cm", Modifier.weight(1f))
-                        }
-                        Button(enabled = !busy && code.isNotBlank(), onClick = {
-                            val deliveryId = selected!!.id
-                            busy = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    store.addUnit(deliveryId, code, unitType, length.replace(',', '.').toDoubleOrNull(), width.replace(',', '.').toDoubleOrNull(), height.replace(',', '.').toDoubleOrNull())
-                                }
-                                busy = false
-                                when (result) {
-                                    is GateResult.Success -> { message = "Dodano kod " + result.value.externalCode; code = ""; length = ""; width = ""; height = ""; refresh() }
-                                    is GateResult.Error -> message = result.message
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("DODAJ ZESKANOWANĄ JEDNOSTKĘ") }
-                        units.forEach { u ->
-                            Text(u.externalCode + " • " + u.unitType + " • " + u.state.name, color = GATE_TEXT, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (canDispatch) item {
-                    GatePanel("04 / WYDANIE I ZAŁADUNEK") {
-                        GateField(dispatchRef, { dispatchRef = it }, "Numer wydania")
-                        GateField(vehicle, { vehicle = it }, "Pojazd / kontener")
-                        GateField(dispatchCodes, { dispatchCodes = it }, "Kody E-Bramy do wydania — oddziel przecinkiem")
-                        Button(enabled = !busy && dispatchRef.isNotBlank() && vehicle.isNotBlank() && dispatchCodes.isNotBlank(), onClick = {
-                            busy = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) { store.createDispatch(dispatchRef, vehicle, "", dispatchCodes.split(',')) }
-                                busy = false
-                                when (result) {
-                                    is GateResult.Success -> { activeDispatch = result.value.id; message = "Wydanie utworzone. Jednostek: " + result.value.unitCount; dispatchCodes = "" }
-                                    is GateResult.Error -> message = result.message
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("UTWÓRZ WYDANIE") }
-                        if (activeDispatch != null) {
-                            GateField(loadCode, { loadCode = it }, "Skanuj kod podczas załadunku")
-                            Button(onClick = {
-                                busy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { store.scanForDispatch(activeDispatch!!, loadCode) }
-                                    busy = false
-                                    when (result) {
-                                        is GateResult.Success -> { message = "Potwierdzono załadunek: " + result.value.externalCode; loadCode = "" }
-                                        is GateResult.Error -> message = result.message
-                                    }
-                                }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("POTWIERDŹ SKAN ZAŁADUNKU") }
-                            OutlinedButton(onClick = {
-                                busy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { store.completeDispatch(activeDispatch!!) }
-                                    busy = false
-                                    when (result) {
-                                        is GateResult.Success -> { message = "Wydanie zamknięte — wszystkie jednostki zeskanowane."; activeDispatch = null; dispatchRef = ""; vehicle = "" }
-                                        is GateResult.Error -> message = result.message
-                                    }
-                                }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("ZAMKNIJ WYDANIE") }
-                        }
-                    }
-                }
-                if (canManage) item {
-                    GatePanel("05 / KONTROLA KIEROWNIKA — PONOWNE OTWARCIE WYDANIA") {
-                        Text("Ponowne otwarcie resetuje potwierdzenia skanów załadunku. Wszystkie jednostki danego wydania trzeba zeskanować ponownie. Powód i osoba kierownika zostaną zapisane w historii.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-                        val closedDispatches = dispatches.filter { it.completedAt != null }
-                        if (closedDispatches.isEmpty()) Text("Brak zamkniętych wydań.", color = GATE_MUTED)
-                        closedDispatches.forEach { dispatch ->
-                            GateChoice(
-                                dispatch.reference + " • " + dispatch.loadedCount + "/" + dispatch.unitCount,
-                                selectedReopenDispatch?.id == dispatch.id,
-                                Modifier.fillMaxWidth()
-                            ) {
-                                selectedReopenDispatch = dispatch
-                                reopenReason = ""
-                                scope.launch { reopenHistory = withContext(Dispatchers.IO) { store.listDispatchReopenHistory(dispatch.id) } }
-                            }
-                        }
-                        if (selectedReopenDispatch != null) {
-                            GateField(reopenReason, { reopenReason = it }, "Powód ponownego otwarcia")
-                            Button(
-                                enabled = !busy && reopenReason.trim().length >= 8,
-                                onClick = {
-                                    val dispatchId = selectedReopenDispatch!!.id
-                                    busy = true
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            store.reopenDispatch(dispatchId, reopenReason, activeUser)
-                                        }
-                                        busy = false
-                                        when (result) {
-                                            is GateResult.Success -> {
-                                                activeDispatch = dispatchId
-                                                message = "Wydanie ponownie otwarte. Wymagane ponowne skanowanie wszystkich jednostek."
-                                                selectedReopenDispatch = null
-                                                reopenReason = ""
-                                                refresh()
-                                            }
-                                            is GateResult.Error -> message = result.message
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("OTWÓRZ PONOWNIE JAKO KIEROWNIK") }
-                            reopenHistory.forEach { event ->
-                                Text(
-                                    event.reopenedBy + " • " + event.reason + " • " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.reopenedAt)),
-                                    color = GATE_MUTED,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                        if (allReopenHistory.isNotEmpty()) {
-                            Divider(color = Color(0xFF405064))
-                            Text("HISTORIA PONOWNYCH OTWARĆ", color = GATE_ACCENT, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                            allReopenHistory.forEach { event ->
-                                Text(
-                                    "Wydanie " + event.dispatchId.take(8) + " • " + event.reopenedBy + " • " + event.reason + " • " +
-                                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.reopenedAt)),
-                                    color = GATE_MUTED,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
-                if (isAdmin) item {
-                    GatePanel("06 / ADMINISTRACJA RÓL GATE") {
-                        Text("Przypisuj dostęp niezależnie od uprawnień do części paczkowej. Zmiany zapisują się lokalnie na tym urządzeniu.", color = GATE_MUTED, style = MaterialTheme.typography.bodySmall)
-                        users.forEach { user ->
-                            GateChoice(user, roleUser == user, Modifier.fillMaxWidth()) { roleUser = user }
-                        }
-                        if (roleUser.isNotBlank()) {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(checked = roleReceive, onCheckedChange = { roleReceive = it })
-                                Text("PRZYJĘCIE", color = GATE_TEXT)
-                            }
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(checked = roleDispatch, onCheckedChange = { roleDispatch = it })
-                                Text("WYDANIE / ZAŁADUNEK", color = GATE_TEXT)
-                            }
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(checked = roleManager, onCheckedChange = { roleManager = it })
-                                Text("KIEROWNIK (pełne uprawnienia GATE)", color = GATE_TEXT)
-                            }
-                            Button(
-                                onClick = {
-                                    val roles = buildSet {
-                                        if (roleReceive) add("RECEIVING")
-                                        if (roleDispatch) add("DISPATCH")
-                                        if (roleManager) add("MANAGER")
-                                    }
-                                    message = if (onAssignRoles(roleUser, roles)) {
-                                        roleAssignmentsLocal = roleAssignmentsLocal + (roleUser to roles)
-                                        "Zapisano role GATE dla: $roleUser"
-                                    } else {
-                                        "Nie udało się zapisać ról GATE."
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("ZAPISZ UPRAWNIENIA") }
-                        }
+                    OutlinedButton(
+                        onClick = onLogout,
+                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("gate_logout_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Wyloguj", tint = NeonError, modifier = Modifier.size(16.dp))
                     }
                 }
             }
-            GatePanel("07 / DZIENNIK OPERACYJNY — ostatnie zdarzenia") {
-                if (auditEvents.isEmpty()) Text("Brak zarejestrowanych zdarzeń.", color = GATE_MUTED)
-                auditEvents.take(15).forEach { event ->
-                    Text(event.action + " • " + event.details, color = GATE_TEXT, style = MaterialTheme.typography.bodySmall)
+        }
+
+        if (!hasAnyAccess) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                GateSectionCard(
+                    title = "BRAK UPRAWNIEŃ DO MODUŁU GATE",
+                    subtitle = "Konto $activeUser nie ma przypisanej roli bramowej.",
+                    accent = NeonError
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = NeonError, modifier = Modifier.size(20.dp))
+                        Text(
+                            "Poproś administratora o przypisanie roli PRZYJĘCIE, WYDANIE lub KIEROWNIK.",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (showStandaloneHeader) {
+                        Button(
+                            onClick = onLogout,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25, contentColor = DarkBackground),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) { Text("WRÓĆ DO LOGOWANIA", fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
-            Text("GATE LOCAL • zdjęcia w pamięci prywatnej aplikacji • brak zapisu do baz KapiKluska / T1.", color = GATE_MUTED, style = MaterialTheme.typography.labelSmall)
+            return@Column
+        }
+
+        // Compact KPI Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(SurfaceDark)
+                .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            GateStatChip("OTWARTE DOST.", stats.openDeliveries, NeonWc)
+            GateStatChip("W STREFIE", stats.stagingUnits, NeonZostaje)
+            GateStatChip("OTW. WYDANIA", stats.openDispatches, NeonB10)
+            GateStatChip("ZDJĘCIA", stats.totalPhotos, NeonB25)
+        }
+
+        // Status Feedback Banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isErrorMessage) NeonError.copy(alpha = 0.14f) else SurfaceVariantDark)
+                .border(1.dp, if (isErrorMessage) NeonError.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = message,
+                color = if (isErrorMessage) NeonError else TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // 4 Internal GATE Sub-Tabs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(DarkBackgroundElevated)
+                .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            GateTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isSelected) SurfaceCardHighlight else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) BorderLight else Color.Transparent,
+                            shape = RoundedCornerShape(9.dp)
+                        )
+                        .clickable { selectedTab = tab }
+                        .testTag("gate_tab_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.title,
+                        color = if (isSelected) TextPrimary else TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (selectedTab) {
+                GateTab.DELIVERIES -> GateDeliveriesTab(
+                    deliveries = deliveries,
+                    selectedDelivery = selectedDelivery,
+                    units = units,
+                    photos = photos,
+                    canReceive = canReceive,
+                    busy = busy,
+                    scannedCodeInput = scannedReceiveCode,
+                    onScannedCodeConsumed = { scannedReceiveCode = "" },
+                    onSelectDelivery = { delivery ->
+                        selectedDelivery = delivery
+                        scope.launch {
+                            units = withContext(Dispatchers.IO) { store.listUnits(delivery.id) }
+                            photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
+                        }
+                    },
+                    onCreateDelivery = { ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                store.createDelivery(ref, kind, supplier, plannedUnits, weightKg, alley, notes, plannedAt, activeUser)
+                            }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    selectedDelivery = result.value
+                                    postStatus("Zapisano awizację ${result.value.reference}.")
+                                    refresh()
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onConfirmArrival = { deliveryId, ramp ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.confirmArrival(deliveryId, ramp, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Potwierdzono przyjazd • Rampa: $ramp")
+                                    refresh()
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onCloseDelivery = { deliveryId ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.closeDelivery(deliveryId, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Zamknięto dostawę ${result.value.reference}.")
+                                    refresh()
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onAddUnit = { deliveryId, code, type, len, wid, hei ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                store.addUnit(deliveryId, code, type, len, wid, hei, activeUser)
+                            }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Dodano jednostkę ${result.value.externalCode}.")
+                                    refresh()
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onRemoveUnit = { unitId ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.removeStagingUnit(unitId, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Usunięto jednostkę z bufora dostawy.")
+                                    refresh()
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onScanUnitCode = { requestCameraBarcodeScanner(GateScannerTarget.RECEIVE_UNIT) },
+                    onTakePhoto = { requestCameraPhotoCapture() },
+                    onPickPhoto = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onPreviewPhoto = { previewPhoto = it },
+                    onInspectUnit = { openUnitTrace(it) },
+                    onPrintUnitLabel = { unit, delivery -> triggerPrintUnit(unit, delivery) }
+                )
+
+                GateTab.DISPATCHES -> GateDispatchesTab(
+                    dispatches = dispatches,
+                    availableStagingUnits = availableStagingUnits,
+                    activeDispatchId = activeDispatchId,
+                    activeDispatchUnits = activeDispatchUnits,
+                    reopenHistory = reopenHistory,
+                    allReopenHistory = allReopenHistory,
+                    canDispatch = canDispatch,
+                    canManage = canManage,
+                    busy = busy,
+                    scannedCreateCode = scannedDispatchCreateCode,
+                    scannedLoadCode = scannedDispatchLoadCode,
+                    onScannedCreateCodeConsumed = { scannedDispatchCreateCode = "" },
+                    onScannedLoadCodeConsumed = { scannedDispatchLoadCode = "" },
+                    onSelectActiveDispatch = { id ->
+                        activeDispatchId = id
+                        scope.launch {
+                            activeDispatchUnits = if (id == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(id) }
+                        }
+                    },
+                    onCreateDispatch = { ref, vehicle, driver, codes ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                store.createDispatch(ref, vehicle, driver, codes, activeUser)
+                            }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Utworzono wydanie ${result.value.reference} (${result.value.unitCount} jedn.).")
+                                    refresh(overrideActiveDispatchId = result.value.id)
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onScanForDispatch = { dispatchId, code ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.scanForDispatch(dispatchId, code, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Potwierdzono załadunek: ${result.value.externalCode}")
+                                    refresh(overrideActiveDispatchId = dispatchId)
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onCompleteDispatch = { dispatchId ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.completeDispatch(dispatchId, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Zamknięto wydanie — załadunek kompletny.")
+                                    refresh(overrideActiveDispatchId = null)
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onSelectReopenDispatch = { dispatch ->
+                        scope.launch {
+                            reopenHistory = if (dispatch == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchReopenHistory(dispatch.id) }
+                        }
+                    },
+                    onReopenDispatch = { dispatchId, reason ->
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.reopenDispatch(dispatchId, reason, activeUser) }
+                            busy = false
+                            when (result) {
+                                is GateResult.Success -> {
+                                    postStatus("Wydanie ponownie otwarte — wymagane ponowne skanowanie.")
+                                    refresh(overrideActiveDispatchId = dispatchId)
+                                }
+                                is GateResult.Error -> postStatus(result.message, isError = true)
+                            }
+                        }
+                    },
+                    onRequestScanForCreate = { requestCameraBarcodeScanner(GateScannerTarget.DISPATCH_CREATE) },
+                    onRequestScanForLoad = { requestCameraBarcodeScanner(GateScannerTarget.DISPATCH_LOAD) }
+                )
+
+                GateTab.REGISTRY -> GateRegistryTab(
+                    deliveries = deliveries,
+                    units = registryUnits,
+                    searchQuery = registryQuery,
+                    unitFilter = registryFilter,
+                    busy = busy,
+                    zebraIp = zebraIp,
+                    onSearchQueryChange = { registryQuery = it },
+                    onUnitFilterChange = { registryFilter = it },
+                    onScanForSearch = { requestCameraBarcodeScanner(GateScannerTarget.REGISTRY_SEARCH) },
+                    onInspectUnit = { openUnitTrace(it) },
+                    onPrintUnitLabel = { unit, delivery -> triggerPrintUnit(unit, delivery) },
+                    onOpenPrinterConfig = onOpenPrinterConfig,
+                    onExportCsv = {
+                        busy = true
+                        scope.launch {
+                            val exportResult = withContext(Dispatchers.IO) {
+                                runCatching { GateCsvExporter.exportReportCsv(context, store) }
+                            }
+                            busy = false
+                            exportResult.onSuccess { file ->
+                                val shareIntent = GateCsvExporter.buildShareIntent(context, file)
+                                runCatching {
+                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Eksport raportu GATE CSV"))
+                                }.onFailure {
+                                    postStatus("Zapisano raport CSV w pamięci cache: ${file.name}")
+                                }
+                                postStatus("Wygenerowano raport CSV: ${file.name}")
+                            }.onFailure { err ->
+                                postStatus("Błąd eksportu CSV: ${err.message}", isError = true)
+                            }
+                        }
+                    }
+                )
+
+                GateTab.TEAM_AND_LOG -> GateTeamAndLogTab(
+                    isAdmin = isAdmin,
+                    users = users,
+                    roleAssignments = roleAssignments,
+                    auditEvents = auditEvents,
+                    onAssignRoles = onAssignRoles,
+                    onMessage = { postStatus(it) }
+                )
+            }
         }
     }
-}
 
-@Composable
-private fun GatePanel(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(GATE_CARD, RoundedCornerShape(13.dp)).border(1.dp, Color(0xFF2C3B4B), RoundedCornerShape(13.dp)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(title, color = GATE_ACCENT, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-        content()
+    val activeScannerTarget = scannerTarget
+    if (activeScannerTarget != null) {
+        GateScannerDialog(
+            title = "SKANER KODU E-BRAMY",
+            subtitle = when (activeScannerTarget) {
+                GateScannerTarget.RECEIVE_UNIT -> "Zeskanuj kod przyjmowanej jednostki"
+                GateScannerTarget.DISPATCH_CREATE -> "Dodaj kod do nowego wydania"
+                GateScannerTarget.DISPATCH_LOAD -> "Potwierdź fizyczny załadunek"
+                GateScannerTarget.REGISTRY_SEARCH -> "Wyszukaj jednostkę w rejestrze"
+            },
+            onCodeScanned = { code ->
+                val clean = code.trim()
+                when (activeScannerTarget) {
+                    GateScannerTarget.RECEIVE_UNIT -> scannedReceiveCode = clean
+                    GateScannerTarget.DISPATCH_CREATE -> scannedDispatchCreateCode = clean
+                    GateScannerTarget.DISPATCH_LOAD -> scannedDispatchLoadCode = clean
+                    GateScannerTarget.REGISTRY_SEARCH -> registryQuery = clean
+                }
+                scannerTarget = null
+            },
+            onDismiss = { scannerTarget = null }
+        )
+    }
+
+    val currentPreviewPhoto = previewPhoto
+    if (currentPreviewPhoto != null) {
+        val deliveryForPhoto = deliveries.firstOrNull { it.id == currentPreviewPhoto.deliveryId }
+        val canDeletePhoto = canReceive && deliveryForPhoto?.closedAt == null
+        GatePhotoPreviewDialog(
+            photo = currentPreviewPhoto,
+            canDelete = canDeletePhoto,
+            onDelete = {
+                previewPhoto = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        val deleted = store.deleteDeliveryPhoto(currentPreviewPhoto.id, activeUser)
+                        if (deleted is GateResult.Success) {
+                            deleteGatePhotoFile(context, deleted.value.relativePath)
+                        }
+                        deleted
+                    }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> postStatus("Usunięto zdjęcie dokumentacji.")
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                    refresh()
+                }
+            },
+            onDismiss = { previewPhoto = null }
+        )
+    }
+
+    val currentTrace = inspectedTrace
+    if (currentTrace != null) {
+        val deliveryForTrace = deliveries.firstOrNull { it.id == currentTrace.unit.deliveryId }
+        GateUnitTraceDialog(
+            trace = currentTrace,
+            onPrintLabel = {
+                inspectedTrace = null
+                triggerPrintUnit(currentTrace.unit, deliveryForTrace)
+            },
+            onOpenDelivery = {
+                inspectedTrace = null
+                if (deliveryForTrace != null) {
+                    selectedDelivery = deliveryForTrace
+                    selectedTab = GateTab.DELIVERIES
+                    scope.launch {
+                        units = withContext(Dispatchers.IO) { store.listUnits(deliveryForTrace.id) }
+                        photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(deliveryForTrace.id) }
+                    }
+                }
+            },
+            onDismiss = { inspectedTrace = null }
+        )
     }
 }
 
 @Composable
-private fun GateField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
-    OutlinedTextField(value, onValueChange, modifier = modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GATE_ACCENT, unfocusedBorderColor = Color(0xFF405064), focusedTextColor = GATE_TEXT, unfocusedTextColor = GATE_TEXT))
+private fun GateStatChip(label: String, count: Int, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = count.toString(),
+            color = color,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(label, color = TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+    }
 }
 
-@Composable
-private fun GateChoice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = modifier.background(if (selected) GATE_ACCENT.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp)).border(1.dp, if (selected) GATE_ACCENT else Color(0xFF405064), RoundedCornerShape(8.dp))) {
-        Text(label, color = if (selected) GATE_ACCENT else GATE_MUTED, fontWeight = FontWeight.Bold)
-    }
+private fun gateRoleLabel(
+    isAdmin: Boolean,
+    canManage: Boolean,
+    canReceive: Boolean,
+    canDispatch: Boolean
+): String = when {
+    isAdmin -> "ADMINISTRATOR"
+    canManage -> "KIEROWNIK"
+    canReceive && canDispatch -> "PRZYJĘCIE + WYDANIE"
+    canReceive -> "PRZYJĘCIE"
+    canDispatch -> "WYDANIE"
+    else -> "BRAK RÓL"
 }

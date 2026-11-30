@@ -681,7 +681,44 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     composable(Screen.Scan.route) { ScanTab(viewModel) }
                     composable(Screen.Import.route) { ImportTab(viewModel) }
                     composable(Screen.Atypical.route) { AtypicalTab(viewModel) }
-                    composable(Screen.Gate.route) { GateScreen() }
+                    composable(Screen.Gate.route) {
+                        val gateRolesRev by viewModel.gateRolesRevision.collectAsState()
+                        val currentOperator by viewModel.activeUser.collectAsState()
+                        val currentAdmin by viewModel.isAdminState.collectAsState()
+                        val currentUsers by viewModel.allowedUsers.collectAsState()
+                        val usersList = remember(currentUsers, currentOperator) {
+                            (currentUsers + currentOperator).distinct().sorted()
+                        }
+                        val assignments = remember(usersList, gateRolesRev) {
+                            usersList.associateWith { viewModel.gateRolesFor(it) }
+                        }
+                        val canReceive = remember(currentOperator, currentAdmin, gateRolesRev) {
+                            currentAdmin || viewModel.canReceiveGate(currentOperator)
+                        }
+                        val canDispatch = remember(currentOperator, currentAdmin, gateRolesRev) {
+                            currentAdmin || viewModel.canDispatchGate(currentOperator)
+                        }
+                        val canManage = remember(currentOperator, currentAdmin, gateRolesRev) {
+                            currentAdmin || viewModel.canManageGate(currentOperator)
+                        }
+                        GateScreen(
+                            onLogout = { viewModel.logout() },
+                            activeUser = currentOperator,
+                            isAdmin = currentAdmin,
+                            canReceive = canReceive,
+                            canDispatch = canDispatch,
+                            canManage = canManage,
+                            users = usersList,
+                            roleAssignments = assignments,
+                            onAssignRoles = { user, roles -> viewModel.assignGateRoles(user, roles) },
+                            showStandaloneHeader = false,
+                            zebraIp = zebraConfig.ipAddress,
+                            onOpenPrinterConfig = { viewModel.openPrinterConfigDialog() },
+                            onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
+                                viewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)
+                            }
+                        )
+                    }
                     composable(Screen.Database.route) { DatabaseTab(viewModel) }
                     composable(Screen.Summary.route) { SummaryTab(viewModel) }
                     composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }

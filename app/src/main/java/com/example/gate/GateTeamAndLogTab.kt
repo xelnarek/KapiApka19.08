@@ -1,0 +1,185 @@
+package com.example.gate
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.*
+
+@Composable
+internal fun GateTeamAndLogTab(
+    isAdmin: Boolean,
+    users: List<String>,
+    roleAssignments: Map<String, Set<String>>,
+    auditEvents: List<GateAuditEvent>,
+    onAssignRoles: (String, Set<String>) -> Boolean,
+    onMessage: (String) -> Unit
+) {
+    var roleAssignmentsLocal by remember(roleAssignments) { mutableStateOf(roleAssignments) }
+    var roleUser by remember(users) { mutableStateOf(users.firstOrNull().orEmpty()) }
+    var roleReceive by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("RECEIVING" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var roleDispatch by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("DISPATCH" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var roleManager by remember(roleUser, roleAssignmentsLocal) { mutableStateOf("MANAGER" in roleAssignmentsLocal[roleUser].orEmpty()) }
+    var auditFilter by remember { mutableStateOf(GateAuditFilter.ALL) }
+
+    val filteredAudit = remember(auditEvents, auditFilter) {
+        auditEvents.filter { ev ->
+            when (auditFilter) {
+                GateAuditFilter.ALL -> true
+                GateAuditFilter.DELIVERY -> ev.action.startsWith("DELIVERY") || ev.action.startsWith("ARRIVAL")
+                GateAuditFilter.UNIT -> ev.action.startsWith("UNIT")
+                GateAuditFilter.DISPATCH -> ev.action.startsWith("DISPATCH")
+                GateAuditFilter.PHOTO -> ev.action.startsWith("PHOTO")
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (isAdmin) {
+            item(key = "gate_admin_roles") {
+                GateSectionCard(
+                    title = "ADMINISTRACJA RÓL GATE",
+                    subtitle = "Uprawnienia działają natychmiast w zakładce GATE i trybie bramowym. Zapisywane lokalnie na urządzeniu.",
+                    accent = NeonPaton
+                ) {
+                    if (users.isEmpty()) {
+                        Text("Brak zdefiniowanych operatorów.", color = TextMuted, fontSize = 11.sp)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            users.forEach { user ->
+                                val currentRoles = roleAssignmentsLocal[user].orEmpty()
+                                val roleSummary = if (currentRoles.isEmpty()) "BRAK DOSTĘPU" else currentRoles.sorted().joinToString(", ")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (roleUser == user) SurfaceCardHighlight else SurfaceInput)
+                                        .border(1.dp, if (roleUser == user) NeonPaton else BorderDark, RoundedCornerShape(10.dp))
+                                        .clickable { roleUser = user }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(user, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(roleSummary, color = if (currentRoles.isEmpty()) TextMuted else NeonZostaje, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        if (roleUser.isNotBlank()) {
+                            HorizontalDivider(color = BorderDark)
+                            Text("ROLE DLA: $roleUser", color = NeonPaton, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { roleReceive = !roleReceive }) {
+                                Checkbox(checked = roleReceive, onCheckedChange = { roleReceive = it })
+                                Text("PRZYJĘCIE (awizacje, rampa, zdjęcia, skany)", color = TextPrimary, fontSize = 12.sp)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { roleDispatch = !roleDispatch }) {
+                                Checkbox(checked = roleDispatch, onCheckedChange = { roleDispatch = it })
+                                Text("WYDANIE / ZAŁADUNEK", color = TextPrimary, fontSize = 12.sp)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { roleManager = !roleManager }) {
+                                Checkbox(checked = roleManager, onCheckedChange = { roleManager = it })
+                                Text("KIEROWNIK (kontrola i ponowne otwarcia)", color = TextPrimary, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    val roles = buildSet {
+                                        if (roleReceive) add("RECEIVING")
+                                        if (roleDispatch) add("DISPATCH")
+                                        if (roleManager) add("MANAGER")
+                                    }
+                                    if (onAssignRoles(roleUser, roles)) {
+                                        roleAssignmentsLocal = roleAssignmentsLocal + (roleUser to roles)
+                                        onMessage("Zapisano uprawnienia GATE dla: $roleUser")
+                                    } else {
+                                        onMessage("Nie udało się zapisać ról GATE.")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonPaton, contentColor = TextPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("gate_save_roles_button")
+                            ) {
+                                Text("ZAPISZ UPRAWNIENIA GATE", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "gate_audit_header") {
+            GateSectionCard(
+                title = "DZIENNIK OPERACYJNY GATE (${filteredAudit.size})",
+                subtitle = "Niezależny rejestr audytowy operacji bramowych."
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GateAuditFilter.entries.forEach { item ->
+                        FilterChip(
+                            selected = auditFilter == item,
+                            onClick = { auditFilter = item },
+                            label = { Text(item.label, fontSize = 10.5.sp) },
+                            modifier = Modifier.height(38.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (filteredAudit.isEmpty()) {
+            item(key = "gate_audit_empty") {
+                GateSectionCard(title = "BRAK ZDARZEŃ") {
+                    Text("Brak wpisów dla wybranego filtra.", color = TextMuted, fontSize = 11.sp)
+                }
+            }
+        } else {
+            items(filteredAudit, key = { it.id }) { event ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = formatGateTimeShort(event.createdAt),
+                        color = TextMuted,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(event.action, color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Text(event.details, color = TextSecondary, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}

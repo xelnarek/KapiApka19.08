@@ -1,0 +1,143 @@
+package com.example.gate
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object GateCsvExporter {
+    fun exportReportCsv(context: Context, store: GateStore): File {
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val file = File(exportDir, "kapikluska_gate_raport_$stamp.csv")
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+        val deliveries = store.listDeliveries()
+        val allUnits = store.listAllUnits()
+        val dispatches = store.listDispatches()
+        val reopenHistory = store.listRecentDispatchReopenHistory(200)
+        val audit = store.listAudit(500)
+        val deliveryById = deliveries.associateBy { it.id }
+
+        val sb = StringBuilder()
+        sb.append('\uFEFF') // UTF-8 BOM for Polish characters in Excel
+
+        sb.appendLine("# SEKCJA: DOSTAWY GATE")
+        sb.appendLine("id;referencja;typ;dostawca;planowane_szt;rzeczywiste_szt;waga_kg;alejka;rampa;przyjazd;zamkniecie;utworzono;uwagi")
+        deliveries.forEach { d ->
+            sb.appendLine(
+                listOf(
+                    d.id,
+                    d.reference,
+                    d.kind.name,
+                    d.supplier,
+                    d.plannedUnits.toString(),
+                    d.actualUnits.toString(),
+                    d.grossWeightKg?.toString().orEmpty(),
+                    d.alley,
+                    d.ramp.orEmpty(),
+                    d.arrivedAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    d.closedAt?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    dateFmt.format(Date(d.createdAt)),
+                    d.notes
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        sb.appendLine()
+        sb.appendLine("# SEKCJA: JEDNOSTKI E-BRAMY")
+        sb.appendLine("id;kod_ebrama;typ;status;referencja_dostawy;id_wydania;dlugosc_cm;szerokosc_cm;wysokosc_cm;utworzono")
+        allUnits.forEach { u ->
+            sb.appendLine(
+                listOf(
+                    u.id,
+                    u.externalCode,
+                    u.unitType,
+                    u.state.name,
+                    deliveryById[u.deliveryId]?.reference ?: u.deliveryId,
+                    u.dispatchId.orEmpty(),
+                    u.lengthCm?.toString().orEmpty(),
+                    u.widthCm?.toString().orEmpty(),
+                    u.heightCm?.toString().orEmpty(),
+                    dateFmt.format(Date(u.createdAt))
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        sb.appendLine()
+        sb.appendLine("# SEKCJA: WYDANIA I ZALADUNEK")
+        sb.appendLine("id;referencja;pojazd;kierowca;liczba_jednostek;zaladowano;utworzono;zamknieto")
+        dispatches.forEach { disp ->
+            sb.appendLine(
+                listOf(
+                    disp.id,
+                    disp.reference,
+                    disp.vehicle,
+                    disp.driver,
+                    disp.unitCount.toString(),
+                    disp.loadedCount.toString(),
+                    dateFmt.format(Date(disp.createdAt)),
+                    disp.completedAt?.let { dateFmt.format(Date(it)) }.orEmpty()
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        if (reopenHistory.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("# SEKCJA: PONOWNE OTWARCIA WYDAN")
+            sb.appendLine("id;id_wydania;kierownik;powod;poprzednie_zamkniecie;otwarto_ponownie")
+            reopenHistory.forEach { ev ->
+                sb.appendLine(
+                    listOf(
+                        ev.id,
+                        ev.dispatchId,
+                        ev.reopenedBy,
+                        ev.reason,
+                        dateFmt.format(Date(ev.previousCompletedAt)),
+                        dateFmt.format(Date(ev.reopenedAt))
+                    ).joinToString(";") { escapeCsv(it) }
+                )
+            }
+        }
+
+        sb.appendLine()
+        sb.appendLine("# SEKCJA: DZIENNIK OPERACYJNY GATE")
+        sb.appendLine("czas;akcja;kod_ebrama;id_dostawy;szczegoly")
+        audit.forEach { ev ->
+            sb.appendLine(
+                listOf(
+                    dateFmt.format(Date(ev.createdAt)),
+                    ev.action,
+                    ev.unitCode.orEmpty(),
+                    ev.deliveryId.orEmpty(),
+                    ev.details
+                ).joinToString(";") { escapeCsv(it) }
+            )
+        }
+
+        file.writeText(sb.toString(), Charsets.UTF_8)
+        return file
+    }
+
+    fun buildShareIntent(context: Context, file: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "KapiKluska GATE — Raport operacyjny (${file.name})")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    private fun escapeCsv(raw: String): String {
+        val sanitized = raw.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+        return if (sanitized.contains(';') || sanitized.contains('"')) {
+            "\"${sanitized.replace("\"", "\"\"")}\""
+        } else {
+            sanitized
+        }
+    }
+}
