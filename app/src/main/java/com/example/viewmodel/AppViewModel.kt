@@ -537,7 +537,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun gateRolesFor(username: String = activeUser.value): Set<String> {
-        if (isAdmin() || username.equals("Admin Piotr", ignoreCase = true) || username.equals("Piotr (ADMIN)", ignoreCase = true)) {
+        if (username.equals("Admin Piotr", ignoreCase = true) || username.equals("Piotr (ADMIN)", ignoreCase = true)) {
             return setOf("RECEIVING", "DISPATCH", "MANAGER")
         }
         val roles = gateRoleAssignments().optJSONArray(username) ?: return emptySet()
