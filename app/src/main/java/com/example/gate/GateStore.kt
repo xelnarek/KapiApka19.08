@@ -255,6 +255,19 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         }
     }
 
+    fun listRecentDispatchReopenHistory(limit: Int = 50): List<GateDispatchReopenEvent> {
+        val result = mutableListOf<GateDispatchReopenEvent>()
+        readableDatabase.rawQuery(
+            "SELECT id,dispatch_id,reason,reopened_by,previous_completed_at,reopened_at FROM gate_dispatch_reopen_history ORDER BY reopened_at DESC LIMIT ?",
+            arrayOf(limit.coerceIn(1, 200).toString())
+        ).use { c ->
+            while (c.moveToNext()) result += GateDispatchReopenEvent(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getLong(5)
+            )
+        }
+        return result
+    }
+
     fun listDispatchReopenHistory(dispatchId: String): List<GateDispatchReopenEvent> {
         val result = mutableListOf<GateDispatchReopenEvent>()
         readableDatabase.rawQuery(
