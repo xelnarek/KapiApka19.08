@@ -229,3 +229,93 @@ test("GATE audit & reopen history are strictly append-only and reject future tim
     })
   );
 });
+
+test("GATE drivers & ramp slots: authenticated operators succeed, invalid statuses and unauthenticated fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const validTs = new Date(Date.now() - 2000);
+  const nowMs = Date.now();
+
+  await assertFails(unauthDb.collection("gate_drivers").get());
+
+  await assertSucceeds(
+    aliceDb.collection("gate_deliveries").doc("del-slot-1").set({
+      reference: "AWZ-SLOT-1",
+      kind: "IMPORT",
+      supplier: "TransLogistics",
+      plannedUnits: 10,
+      alley: "AL-01",
+      notes: "",
+      ramp: "R-01",
+      slotStartTime: nowMs + 3600000,
+      slotEndTime: nowMs + 10800000,
+      plannedAt: nowMs + 3600000,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      createdByUid: ALICE_UID,
+      updatedByUid: ALICE_UID,
+      serverCreatedAt: validTs,
+      serverUpdatedAt: validTs,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("gate_dispatches").doc("disp-slot-1").set({
+      reference: "WYD-SLOT-1",
+      vehicle: "DW 9988A",
+      driver: "Jan Kowalski",
+      ramp: "R-02",
+      slotStartTime: nowMs + 3600000,
+      slotEndTime: nowMs + 10800000,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      createdByUid: ALICE_UID,
+      updatedByUid: ALICE_UID,
+      serverCreatedAt: validTs,
+      serverUpdatedAt: validTs,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("gate_drivers").doc("drv-1").set({
+      name: "Jan Kowalski",
+      company: "TransPol",
+      licensePlate: "DW 9988A",
+      phone: "+48600100200",
+      badgeNumber: "P-14",
+      deliveryId: "del-slot-1",
+      checkInTime: nowMs,
+      status: "CHECKED_IN",
+      notes: "",
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      createdByUid: ALICE_UID,
+      updatedByUid: ALICE_UID,
+      serverCreatedAt: validTs,
+      serverUpdatedAt: validTs,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("gate_drivers").doc("drv-1").update({
+      status: "AT_RAMP",
+      notes: "Rampa: R-01",
+      updatedAt: nowMs + 1000,
+      updatedByUid: BOB_UID,
+      serverUpdatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("gate_drivers").doc("drv-1").update({
+      status: "UNKNOWN_STATUS",
+      updatedAt: nowMs + 2000,
+      updatedByUid: BOB_UID,
+      serverUpdatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(aliceDb.collection("gate_drivers").doc("drv-1").delete());
+});
+

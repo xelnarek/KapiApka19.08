@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LockOpen
@@ -27,6 +29,7 @@ import com.example.ui.theme.*
 @Composable
 internal fun GateDispatchesTab(
     dispatches: List<GateDispatch>,
+    deliveries: List<GateDelivery>,
     availableStagingUnits: List<GateUnit>,
     activeDispatchId: String?,
     activeDispatchUnits: List<GateDispatchUnitItem>,
@@ -40,7 +43,15 @@ internal fun GateDispatchesTab(
     onScannedCreateCodeConsumed: () -> Unit,
     onScannedLoadCodeConsumed: () -> Unit,
     onSelectActiveDispatch: (String?) -> Unit,
-    onCreateDispatch: (reference: String, vehicle: String, driver: String, codes: List<String>) -> Unit,
+    onCreateDispatch: (
+        reference: String,
+        vehicle: String,
+        driver: String,
+        codes: List<String>,
+        ramp: String?,
+        slotStartTime: Long?,
+        slotEndTime: Long?
+    ) -> Unit,
     onScanForDispatch: (dispatchId: String, code: String) -> Unit,
     onCompleteDispatch: (dispatchId: String) -> Unit,
     onPrintDispatchManifest: (GateDispatch) -> Unit,
@@ -56,9 +67,18 @@ internal fun GateDispatchesTab(
     var loadCode by remember { mutableStateOf("") }
     var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
     var reopenReason by remember { mutableStateOf("") }
+    var slotDayOffset by remember { mutableStateOf<Int?>(null) }
+    var slotRamp by remember { mutableStateOf(GATE_STANDARD_RAMPS.first()) }
+    var slotWindow by remember { mutableStateOf(GATE_SLOT_WINDOWS[1]) }
 
     val selectedCodesSet = remember(dispatchCodesText) {
         dispatchCodesText.split(',', '\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    }
+    val forecastForDispatch = remember(deliveries, dispatches, slotDayOffset) {
+        slotDayOffset?.let { computeForecastSlots(it, deliveries, dispatches) }.orEmpty()
+    }
+    val selectedSlotOccupancy = remember(forecastForDispatch, slotRamp, slotWindow) {
+        forecastForDispatch.firstOrNull { it.ramp == slotRamp && it.windowLabel == slotWindow.label }
     }
 
     LaunchedEffect(scannedCreateCode) {
@@ -117,6 +137,17 @@ internal fun GateDispatchesTab(
                                         if (d.driver.isNotBlank()) {
                                             Text("Kierowca: ${d.driver}", color = TextMuted, fontSize = 10.5.sp)
                                         }
+                                        if (d.slotStartTime != null || !d.ramp.isNullOrBlank()) {
+                                            Text(
+                                                text = listOfNotNull(
+                                                    d.ramp?.let { "Rampa $it" },
+                                                    d.slotStartTime?.let { formatSlotRange(it, d.slotEndTime) }
+                                                ).joinToString(" • "),
+                                                color = NeonB25,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
                                     GateStatusBadge("${d.loadedCount}/${d.unitCount}", if (d.loadedCount == d.unitCount) NeonZostaje else NeonWc)
                                 }
@@ -130,7 +161,11 @@ internal fun GateDispatchesTab(
                 item(key = "gate_active_loading_${activeDispatch.id}") {
                     GateSectionCard(
                         title = "ZAŁADUNEK: ${activeDispatch.reference} (${activeDispatch.loadedCount}/${activeDispatch.unitCount})",
-                        subtitle = "Pojazd / kontener: ${activeDispatch.vehicle}",
+                        subtitle = buildString {
+                            append("Pojazd / kontener: ${activeDispatch.vehicle}")
+                            activeDispatch.ramp?.let { append(" • Rampa: $it") }
+                            activeDispatch.slotStartTime?.let { append(" (${formatSlotRange(it, activeDispatch.slotEndTime)})") }
+                        },
                         accent = NeonZostaje,
                         headerAction = {
                             IconButton(
@@ -257,6 +292,62 @@ internal fun GateDispatchesTab(
                         GateTextField(driver, { driver = it }, "Kierowca", Modifier.weight(1f))
                     }
 
+                    Text("Rezerwacja slotu załadunkowego (opcjonalnie):", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = slotDayOffset == null,
+                            onClick = { slotDayOffset = null },
+                            label = { Text("Bez slotu", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = slotDayOffset == 0,
+                            onClick = { slotDayOffset = 0 },
+                            label = { Text("Dziś", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = slotDayOffset == 1,
+                            onClick = { slotDayOffset = 1 },
+                            label = { Text("Jutro", fontSize = 10.sp) }
+                        )
+                    }
+                    if (slotDayOffset != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GATE_STANDARD_RAMPS.forEach { r ->
+                                val occ = forecastForDispatch.firstOrNull { it.ramp == r && it.windowLabel == slotWindow.label }
+                                val isBusy = occ != null && !occ.isFree
+                                FilterChip(
+                                    selected = slotRamp == r,
+                                    onClick = { slotRamp = r },
+                                    label = { Text(if (isBusy) "$r (zaj.)" else r, fontSize = 10.sp, color = if (isBusy) NeonError else TextPrimary) }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GATE_SLOT_WINDOWS.forEach { w ->
+                                val peak = forecastForDispatch.firstOrNull { it.windowLabel == w.label }?.isPeakHour == true
+                                FilterChip(
+                                    selected = slotWindow == w,
+                                    onClick = { slotWindow = w },
+                                    label = { Text(if (peak) "${w.label} ★" else w.label, fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                        if (selectedSlotOccupancy != null && !selectedSlotOccupancy.isFree) {
+                            Text(
+                                "Rampa $slotRamp zajęta przez ${selectedSlotOccupancy.occupiedByRef}.",
+                                color = NeonError,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
                     if (availableStagingUnits.isNotEmpty()) {
                         Text("DOSTĘPNE W STREFIE (FIFO — kliknij, aby dodać/usunąć):", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -325,14 +416,25 @@ internal fun GateDispatchesTab(
                         }
                     }
 
+                    val slotConflict = slotDayOffset != null && selectedSlotOccupancy != null && !selectedSlotOccupancy.isFree
                     Button(
-                        enabled = !busy && dispatchRef.isNotBlank() && vehicle.isNotBlank() && selectedCodesSet.isNotEmpty(),
+                        enabled = !busy && dispatchRef.isNotBlank() && vehicle.isNotBlank() && selectedCodesSet.isNotEmpty() && !slotConflict,
                         onClick = {
-                            onCreateDispatch(dispatchRef, vehicle, driver, selectedCodesSet.toList())
+                            val bounds = slotDayOffset?.let { slotBoundsForDay(it, slotWindow) }
+                            onCreateDispatch(
+                                dispatchRef,
+                                vehicle,
+                                driver,
+                                selectedCodesSet.toList(),
+                                if (bounds != null) slotRamp else null,
+                                bounds?.first,
+                                bounds?.second
+                            )
                             dispatchRef = ""
                             vehicle = ""
                             driver = ""
                             dispatchCodesText = ""
+                            slotDayOffset = null
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonB10, contentColor = TextPrimary),
                         modifier = Modifier
@@ -367,7 +469,11 @@ internal fun GateDispatchesTab(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${d.reference} • ${d.vehicle}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text(
-                                        text = "Załadowano: ${d.loadedCount}/${d.unitCount} • ${d.completedAt?.let(::formatGateDateTime) ?: ""}",
+                                        text = buildString {
+                                            append("Załadowano: ${d.loadedCount}/${d.unitCount}")
+                                            d.ramp?.let { append(" • $it") }
+                                            d.completedAt?.let { append(" • ${formatGateDateTime(it)}") }
+                                        },
                                         color = TextMuted,
                                         fontSize = 10.sp
                                     )

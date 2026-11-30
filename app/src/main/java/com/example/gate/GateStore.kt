@@ -232,18 +232,33 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         alley: String,
         notes: String,
         plannedAt: Long? = null,
-        operatorName: String = ""
+        operatorName: String = "",
+        ramp: String? = null,
+        slotStartTime: Long? = null,
+        slotEndTime: Long? = null
     ): GateResult<GateDelivery> {
         val ref = reference.trim()
         if (ref.isBlank()) return GateResult.Error("Podaj numer awizacji / referencję.")
         if (plannedUnits < 0) return GateResult.Error("Planowana liczba jednostek nie może być ujemna.")
         if (grossWeightKg != null && grossWeightKg < 0.0) return GateResult.Error("Waga całkowita nie może być ujemna.")
         if (alley.isBlank()) return GateResult.Error("Podaj tymczasową alejkę lub strefę.")
+        val cleanRamp = ramp?.trim()?.takeIf { it.isNotBlank() }
+        if (slotStartTime != null && slotEndTime != null && slotEndTime <= slotStartTime) {
+            return GateResult.Error("Koniec okna czasowego musi być późniejszy niż początek.")
+        }
+        val effectivePlannedAt = plannedAt ?: slotStartTime
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
+            if (cleanRamp != null && slotStartTime != null) {
+                val effectiveEnd = slotEndTime ?: (slotStartTime + 7_200_000L)
+                val conflictRef = findRampSlotConflict(db, cleanRamp, slotStartTime, effectiveEnd)
+                if (conflictRef != null) {
+                    return GateResult.Error("Rampa $cleanRamp jest zajęta w wybranym oknie ($conflictRef). Wybierz inny termin lub rampę.")
+                }
+            }
             db.beginTransaction()
             try {
                 db.insertOrThrow("gate_deliveries", null, ContentValues().apply {
@@ -256,11 +271,15 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("alley", alley.trim())
                     put("notes", notes.trim())
                     put("created_at", now)
-                    if (plannedAt != null) put("planned_at", plannedAt)
+                    if (effectivePlannedAt != null) put("planned_at", effectivePlannedAt)
+                    if (cleanRamp != null) put("ramp", cleanRamp)
+                    if (slotStartTime != null) put("slot_start_time", slotStartTime)
+                    if (slotEndTime != null) put("slot_end_time", slotEndTime)
                     put("updated_at", now)
                 })
                 enqueueOutbox(db, ENTITY_DELIVERY, id, OP_UPSERT, now)
-                writeAudit(db, id, null, "DELIVERY_CREATED", "Utworzono awizację $ref / ${kind.name} (plan: $plannedUnits szt., strefa: ${alley.trim()})$bySuffix", now)
+                val slotPart = if (cleanRamp != null && slotStartTime != null) " • slot $cleanRamp (${formatSlotRange(slotStartTime, slotEndTime)})" else ""
+                writeAudit(db, id, null, "DELIVERY_CREATED", "Utworzono awizację $ref / ${kind.name} (plan: $plannedUnits szt., strefa: ${alley.trim()}$slotPart)$bySuffix", now)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -276,13 +295,67 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     alley = alley.trim(),
                     notes = notes.trim(),
                     createdAt = now,
-                    plannedAt = plannedAt,
+                    ramp = cleanRamp,
+                    plannedAt = effectivePlannedAt,
+                    slotStartTime = slotStartTime,
+                    slotEndTime = slotEndTime,
                     updatedAt = now
                 )
             )
         } catch (_: Exception) {
             GateResult.Error("Nie udało się zapisać dostawy. Sprawdź referencję.")
         }
+    }
+
+    @Synchronized
+    fun assignDeliverySlot(
+        deliveryId: String,
+        ramp: String,
+        slotStartTime: Long,
+        slotEndTime: Long,
+        operatorName: String = ""
+    ): GateResult<GateDelivery> {
+        val cleanRamp = ramp.trim()
+        if (cleanRamp.isBlank()) return GateResult.Error("Wybierz rampę dla okna czasowego.")
+        if (slotEndTime <= slotStartTime) return GateResult.Error("Nieprawidłowy przedział czasu slotu.")
+        val db = writableDatabase
+        val existing = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie znaleziono dostawy.")
+        if (existing.closedAt != null) return GateResult.Error("Dostawa jest już zamknięta.")
+        val conflictRef = findRampSlotConflict(db, cleanRamp, slotStartTime, slotEndTime, excludeDeliveryId = deliveryId)
+        if (conflictRef != null) {
+            return GateResult.Error("Konflikt slotu: rampa $cleanRamp zajęta przez $conflictRef.")
+        }
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        db.beginTransaction()
+        try {
+            db.update(
+                "gate_deliveries",
+                ContentValues().apply {
+                    put("ramp", cleanRamp)
+                    put("slot_start_time", slotStartTime)
+                    put("slot_end_time", slotEndTime)
+                    if (existing.plannedAt == null) put("planned_at", slotStartTime)
+                    put("updated_at", now)
+                },
+                "id=? AND closed_at IS NULL",
+                arrayOf(deliveryId)
+            )
+            enqueueOutbox(db, ENTITY_DELIVERY, deliveryId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                deliveryId,
+                null,
+                "DELIVERY_SLOT_ASSIGNED",
+                "Zarezerwowano slot ${formatSlotRange(slotStartTime, slotEndTime)} na rampie $cleanRamp dla ${existing.reference}$bySuffix",
+                now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        val updated = getDeliveryById(deliveryId) ?: return GateResult.Error("Nie udało się odczytać zaktualizowanej dostawy.")
+        return GateResult.Success(updated)
     }
 
     @Synchronized
@@ -557,7 +630,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val result = mutableListOf<GateDelivery>()
         readableDatabase.rawQuery(
             """SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,
-               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at
+               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at,d.slot_start_time,d.slot_end_time
                FROM gate_deliveries d ORDER BY d.created_at DESC""",
             null
         ).use { c ->
@@ -569,7 +642,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     fun getDeliveryById(deliveryId: String): GateDelivery? {
         return readableDatabase.rawQuery(
             """SELECT d.id,d.reference,d.kind,d.supplier,d.planned_units,d.gross_weight_kg,d.alley,d.notes,d.created_at,d.closed_at,
-               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at
+               (SELECT COUNT(*) FROM gate_units u WHERE u.delivery_id=d.id),d.ramp,d.arrival_at,d.planned_at,d.updated_at,d.slot_start_time,d.slot_end_time
                FROM gate_deliveries d WHERE d.id=?""",
             arrayOf(deliveryId)
         ).use { c -> if (c.moveToFirst()) c.toGateDelivery() else null }
@@ -705,14 +778,28 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         vehicle: String,
         driver: String,
         scannedCodes: List<String>,
-        operatorName: String = ""
+        operatorName: String = "",
+        ramp: String? = null,
+        slotStartTime: Long? = null,
+        slotEndTime: Long? = null
     ): GateResult<GateDispatch> {
         val codes = scannedCodes.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (reference.isBlank() || vehicle.isBlank()) return GateResult.Error("Numer wydania i pojazd są wymagane.")
         if (codes.isEmpty()) return GateResult.Error("Zeskanuj co najmniej jeden kod E-Bramy.")
+        val cleanRamp = ramp?.trim()?.takeIf { it.isNotBlank() }
+        if (slotStartTime != null && slotEndTime != null && slotEndTime <= slotStartTime) {
+            return GateResult.Error("Koniec okna czasowego musi być późniejszy niż początek.")
+        }
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
+            if (cleanRamp != null && slotStartTime != null) {
+                val effectiveEnd = slotEndTime ?: (slotStartTime + 7_200_000L)
+                val conflictRef = findRampSlotConflict(db, cleanRamp, slotStartTime, effectiveEnd)
+                if (conflictRef != null) {
+                    return GateResult.Error("Rampa $cleanRamp jest zajęta w wybranym oknie ($conflictRef). Wybierz inny termin lub rampę.")
+                }
+            }
             val dispatchId = UUID.randomUUID().toString()
             val now = System.currentTimeMillis()
             db.beginTransaction()
@@ -737,6 +824,9 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("vehicle", vehicle.trim())
                     put("driver", driver.trim())
                     put("created_at", now)
+                    if (cleanRamp != null) put("ramp", cleanRamp)
+                    if (slotStartTime != null) put("slot_start_time", slotStartTime)
+                    if (slotEndTime != null) put("slot_end_time", slotEndTime)
                     put("updated_at", now)
                 })
                 enqueueOutbox(db, ENTITY_DISPATCH, dispatchId, OP_UPSERT, now)
@@ -758,9 +848,23 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     enqueueOutbox(db, ENTITY_DISPATCH_UNIT, assignmentDocId(dispatchId, unitId), OP_UPSERT, now)
                     enqueueOutbox(db, ENTITY_UNIT, unitId, OP_UPSERT, now)
                 }
-                writeAudit(db, null, null, "DISPATCH_CREATED", "Wydanie ${reference.trim()}: ${unitIds.size} jedn., pojazd ${vehicle.trim()}$bySuffix", now)
+                val slotPart = if (cleanRamp != null && slotStartTime != null) " • slot $cleanRamp (${formatSlotRange(slotStartTime, slotEndTime)})" else ""
+                writeAudit(db, null, null, "DISPATCH_CREATED", "Wydanie ${reference.trim()}: ${unitIds.size} jedn., pojazd ${vehicle.trim()}$slotPart$bySuffix", now)
                 db.setTransactionSuccessful()
-                GateResult.Success(GateDispatch(dispatchId, reference.trim(), vehicle.trim(), driver.trim(), now, unitCount = unitIds.size, updatedAt = now))
+                GateResult.Success(
+                    GateDispatch(
+                        id = dispatchId,
+                        reference = reference.trim(),
+                        vehicle = vehicle.trim(),
+                        driver = driver.trim(),
+                        createdAt = now,
+                        unitCount = unitIds.size,
+                        slotStartTime = slotStartTime,
+                        slotEndTime = slotEndTime,
+                        ramp = cleanRamp,
+                        updatedAt = now
+                    )
+                )
             } finally {
                 if (db.inTransaction()) db.endTransaction()
             }
@@ -857,7 +961,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val result = mutableListOf<GateDispatch>()
         readableDatabase.rawQuery(
             """SELECT d.id,d.reference,d.vehicle,d.driver,d.created_at,d.completed_at,COUNT(du.unit_id),
-                      COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END),0),d.updated_at
+                      COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END),0),d.updated_at,
+                      d.slot_start_time,d.slot_end_time,d.ramp
                FROM gate_dispatches d LEFT JOIN gate_dispatch_units du ON du.dispatch_id=d.id
                GROUP BY d.id ORDER BY d.created_at DESC""",
             null
@@ -871,6 +976,9 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 completedAt = if (c.isNull(5)) null else c.getLong(5),
                 unitCount = c.getInt(6),
                 loadedCount = c.getInt(7),
+                slotStartTime = if (c.isNull(9)) null else c.getLong(9),
+                slotEndTime = if (c.isNull(10)) null else c.getLong(10),
+                ramp = if (c.isNull(11)) null else c.getString(11),
                 updatedAt = c.getLong(8)
             )
         }
@@ -880,7 +988,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     fun getDispatchById(dispatchId: String): GateDispatch? {
         return readableDatabase.rawQuery(
             """SELECT d.id,d.reference,d.vehicle,d.driver,d.created_at,d.completed_at,COUNT(du.unit_id),
-                      COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END),0),d.updated_at
+                      COALESCE(SUM(CASE WHEN du.loaded_at IS NOT NULL THEN 1 ELSE 0 END),0),d.updated_at,
+                      d.slot_start_time,d.slot_end_time,d.ramp
                FROM gate_dispatches d LEFT JOIN gate_dispatch_units du ON du.dispatch_id=d.id
                WHERE d.id=? GROUP BY d.id""",
             arrayOf(dispatchId)
@@ -895,6 +1004,9 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 completedAt = if (c.isNull(5)) null else c.getLong(5),
                 unitCount = c.getInt(6),
                 loadedCount = c.getInt(7),
+                slotStartTime = if (c.isNull(9)) null else c.getLong(9),
+                slotEndTime = if (c.isNull(10)) null else c.getLong(10),
+                ramp = if (c.isNull(11)) null else c.getString(11),
                 updatedAt = c.getLong(8)
             )
         }
@@ -1201,6 +1313,10 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val blockedUnits = db.rawQuery("SELECT COUNT(*) FROM gate_units WHERE state=?", arrayOf(GateUnitState.BLOCKED.name)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val openDispatches = db.rawQuery("SELECT COUNT(*) FROM gate_dispatches WHERE completed_at IS NULL", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val totalPhotos = db.rawQuery("SELECT COUNT(*) FROM gate_photos", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val activeDrivers = db.rawQuery(
+            "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?)",
+            arrayOf(GateDriverStatus.CHECKED_IN.name, GateDriverStatus.AT_RAMP.name)
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val pendingSync = db.rawQuery("SELECT COUNT(*) FROM gate_sync_outbox", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
         val now = System.currentTimeMillis()
@@ -1219,7 +1335,53 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             blockedUnits = blockedUnits,
             agingAlertUnits = agingAlerts,
             delayedDeliveries = delayedDeliveries,
+            activeDrivers = activeDrivers,
             pendingSyncCount = pendingSync
+        )
+    }
+
+    fun getKpiMetrics(nowMillis: Long = System.currentTimeMillis()): GateKpiMetrics {
+        val deliveries = listDeliveries()
+        val dispatches = listDispatches()
+        val allUnits = listAllUnits(2000)
+        val drivers = listDrivers()
+
+        val scheduled = deliveries.filter { it.plannedAt != null }
+        val onTimeCount = scheduled.count { computeDeliveryTimeliness(it, nowMillis).status == GateSlaStatus.ON_TIME }
+        val onTimePercent = if (scheduled.isEmpty()) 100 else ((onTimeCount * 100.0) / scheduled.size).toInt().coerceIn(0, 100)
+
+        val discrepancyCount = deliveries.count { it.closedAt != null && it.actualUnits != it.plannedUnits }
+        val totalLoaded = allUnits.count { it.state == GateUnitState.LOADED }
+        val blockedCount = allUnits.count { it.state == GateUnitState.BLOCKED }
+
+        val activeDriversCount = drivers.count { it.status == GateDriverStatus.CHECKED_IN || it.status == GateDriverStatus.AT_RAMP }
+        val dwellSamples = drivers.map { d ->
+            val end = d.checkOutTime ?: nowMillis
+            ((end - d.checkInTime).coerceAtLeast(0L)) / 60_000L
+        }
+        val avgDwell = if (dwellSamples.isEmpty()) 0L else dwellSamples.sum() / dwellSamples.size
+
+        val todaySlots = computeForecastSlots(0, deliveries, dispatches, nowMillis)
+        val busiestSlot = todaySlots
+            .filter { it.windowTotalBookings > 0 }
+            .maxByOrNull { it.windowTotalBookings }
+        val peakSlotLabel = when {
+            busiestSlot == null -> "Brak rezerwacji"
+            busiestSlot.isPeakHour -> "${busiestSlot.windowLabel} (SZCZYT: ${busiestSlot.windowTotalBookings} ramp)"
+            else -> "${busiestSlot.windowLabel} (${busiestSlot.windowTotalBookings} ramp)"
+        }
+
+        return GateKpiMetrics(
+            totalDeliveries = deliveries.size,
+            closedDeliveries = deliveries.count { it.closedAt != null },
+            onTimePercent = onTimePercent,
+            discrepancyCount = discrepancyCount,
+            totalUnitsRegistered = allUnits.size,
+            totalUnitsLoaded = totalLoaded,
+            blockedUnits = blockedCount,
+            activeDriversCount = activeDriversCount,
+            avgDriverDwellMinutes = avgDwell,
+            peakSlotLabel = peakSlotLabel
         )
     }
 
@@ -1327,6 +1489,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     if (remote.ramp != null) put("ramp", remote.ramp) else putNull("ramp")
                     if (remote.arrivedAt != null) put("arrival_at", remote.arrivedAt) else putNull("arrival_at")
                     if (remote.plannedAt != null) put("planned_at", remote.plannedAt) else putNull("planned_at")
+                    if (remote.slotStartTime != null) put("slot_start_time", remote.slotStartTime) else putNull("slot_start_time")
+                    if (remote.slotEndTime != null) put("slot_end_time", remote.slotEndTime) else putNull("slot_end_time")
                     put("updated_at", remote.updatedAt)
                 }
                 if (localUpdatedAt == null) {
@@ -1406,6 +1570,9 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("driver", remote.driver)
                     put("created_at", remote.createdAt)
                     if (remote.completedAt != null) put("completed_at", remote.completedAt) else putNull("completed_at")
+                    if (remote.slotStartTime != null) put("slot_start_time", remote.slotStartTime) else putNull("slot_start_time")
+                    if (remote.slotEndTime != null) put("slot_end_time", remote.slotEndTime) else putNull("slot_end_time")
+                    if (remote.ramp != null) put("ramp", remote.ramp) else putNull("ramp")
                     put("updated_at", remote.updatedAt)
                 }
                 if (localUpdatedAt == null) {
@@ -1594,6 +1761,51 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         enqueueOutbox(db, ENTITY_AUDIT, auditId, OP_UPSERT, at)
     }
 
+    private fun findRampSlotConflict(
+        db: SQLiteDatabase,
+        ramp: String,
+        slotStartTime: Long,
+        slotEndTime: Long,
+        excludeDeliveryId: String? = null,
+        excludeDispatchId: String? = null
+    ): String? {
+        val cleanRamp = ramp.trim()
+        if (cleanRamp.isBlank()) return null
+        db.rawQuery(
+            """SELECT id, reference, slot_start_time, slot_end_time FROM gate_deliveries
+               WHERE closed_at IS NULL AND ramp IS NOT NULL AND LOWER(TRIM(ramp)) = LOWER(?)
+               AND slot_start_time IS NOT NULL""",
+            arrayOf(cleanRamp)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0)
+                if (id == excludeDeliveryId) continue
+                val start = c.getLong(2)
+                val end = if (c.isNull(3)) start + 7_200_000L else c.getLong(3)
+                if (start < slotEndTime && end > slotStartTime) {
+                    return c.getString(1)
+                }
+            }
+        }
+        db.rawQuery(
+            """SELECT id, reference, slot_start_time, slot_end_time FROM gate_dispatches
+               WHERE completed_at IS NULL AND ramp IS NOT NULL AND LOWER(TRIM(ramp)) = LOWER(?)
+               AND slot_start_time IS NOT NULL""",
+            arrayOf(cleanRamp)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0)
+                if (id == excludeDispatchId) continue
+                val start = c.getLong(2)
+                val end = if (c.isNull(3)) start + 7_200_000L else c.getLong(3)
+                if (start < slotEndTime && end > slotStartTime) {
+                    return c.getString(1)
+                }
+            }
+        }
+        return null
+    }
+
     private fun android.database.Cursor.toGateDelivery(): GateDelivery = GateDelivery(
         id = getString(0),
         reference = getString(1),
@@ -1609,6 +1821,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         ramp = if (isNull(11)) null else getString(11),
         arrivedAt = if (isNull(12)) null else getLong(12),
         plannedAt = if (isNull(13)) null else getLong(13),
+        slotStartTime = if (isNull(15)) null else getLong(15),
+        slotEndTime = if (isNull(16)) null else getLong(16),
         updatedAt = getLong(14)
     )
 
@@ -1658,13 +1872,20 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     ): GateResult<GateDriver> {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return GateResult.Error("Podaj imię i nazwisko kierowcy.")
-        val plate = licensePlate.trim()
+        val plate = licensePlate.trim().uppercase()
         if (plate.isBlank()) return GateResult.Error("Podaj numer rejestracyjny pojazdu.")
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
+            val alreadyActive = db.rawQuery(
+                "SELECT name FROM gate_drivers WHERE UPPER(TRIM(license_plate))=? AND status IN (?,?)",
+                arrayOf(plate, GateDriverStatus.CHECKED_IN.name, GateDriverStatus.AT_RAMP.name)
+            ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            if (alreadyActive != null) {
+                return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive).")
+            }
             db.beginTransaction()
             try {
                 db.insertOrThrow("gate_drivers", null, ContentValues().apply {
@@ -1707,6 +1928,124 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         } catch (e: Exception) {
             GateResult.Error(e.message ?: "Nie udało się zarejestrować wejścia kierowcy.")
         }
+    }
+
+    @Synchronized
+    fun assignDriverToRamp(
+        driverId: String,
+        ramp: String,
+        deliveryId: String? = null,
+        operatorName: String = ""
+    ): GateResult<GateDriver> {
+        val cleanRamp = ramp.trim()
+        if (cleanRamp.isBlank()) return GateResult.Error("Wybierz numer rampy.")
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        var updatedDriver: GateDriver? = null
+        db.beginTransaction()
+        try {
+            val driver = db.rawQuery("SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(driverId)).use { c ->
+                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono kierowcy.")
+                c.toGateDriver()
+            }
+            if (driver.status == GateDriverStatus.CHECKED_OUT) {
+                return GateResult.Error("Kierowca opuścił już teren.")
+            }
+            if (driver.status == GateDriverStatus.BLOCKED) {
+                return GateResult.Error("Kierowca jest zablokowany na bramie.")
+            }
+            val effectiveDeliveryId = deliveryId ?: driver.deliveryId
+            val cleanedNotes = driver.notes
+                .split(" • ")
+                .filterNot { it.startsWith("Rampa:") }
+                .plus("Rampa: $cleanRamp")
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+            val rows = db.update(
+                "gate_drivers",
+                ContentValues().apply {
+                    put("status", GateDriverStatus.AT_RAMP.name)
+                    if (effectiveDeliveryId != null) put("delivery_id", effectiveDeliveryId)
+                    put("notes", cleanedNotes)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(driverId)
+            )
+            if (rows != 1) return GateResult.Error("Nie udało się skierować kierowcy na rampę.")
+            enqueueOutbox(db, ENTITY_DRIVER, driverId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                effectiveDeliveryId,
+                null,
+                "DRIVER_AT_RAMP",
+                "Skierowano kierowcę ${driver.name} (${driver.licensePlate}) na rampę $cleanRamp$bySuffix",
+                now
+            )
+            updatedDriver = driver.copy(
+                status = GateDriverStatus.AT_RAMP,
+                deliveryId = effectiveDeliveryId,
+                notes = cleanedNotes,
+                updatedAt = now
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        return updatedDriver?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd aktualizacji statusu kierowcy.")
+    }
+
+    @Synchronized
+    fun blockDriver(
+        driverId: String,
+        reason: String,
+        operatorName: String = ""
+    ): GateResult<GateDriver> {
+        val cleanReason = reason.trim()
+        if (cleanReason.length < 5) return GateResult.Error("Podaj powód blokady (min. 5 znaków).")
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        var updatedDriver: GateDriver? = null
+        db.beginTransaction()
+        try {
+            val driver = db.rawQuery("SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(driverId)).use { c ->
+                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono kierowcy.")
+                c.toGateDriver()
+            }
+            if (driver.status == GateDriverStatus.CHECKED_OUT) {
+                return GateResult.Error("Kierowca opuścił już teren.")
+            }
+            val updatedNotes = listOf(driver.notes.trim(), "BLOKADA: $cleanReason")
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+            val rows = db.update(
+                "gate_drivers",
+                ContentValues().apply {
+                    put("status", GateDriverStatus.BLOCKED.name)
+                    put("notes", updatedNotes)
+                    put("updated_at", now)
+                },
+                "id=?",
+                arrayOf(driverId)
+            )
+            if (rows != 1) return GateResult.Error("Nie udało się zablokować kierowcy.")
+            enqueueOutbox(db, ENTITY_DRIVER, driverId, OP_UPSERT, now)
+            writeAudit(
+                db,
+                driver.deliveryId,
+                null,
+                "DRIVER_BLOCKED",
+                "Zablokowano wjazd kierowcy ${driver.name} (${driver.licensePlate}): $cleanReason$bySuffix",
+                now
+            )
+            updatedDriver = driver.copy(status = GateDriverStatus.BLOCKED, notes = updatedNotes, updatedAt = now)
+            db.setTransactionSuccessful()
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+        return updatedDriver?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd blokady kierowcy.")
     }
 
     @Synchronized

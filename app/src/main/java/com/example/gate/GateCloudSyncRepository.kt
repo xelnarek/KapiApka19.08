@@ -192,6 +192,8 @@ class GateCloudSyncRepository(context: Context) {
                         delivery.ramp?.let { put("ramp", it) }
                         delivery.arrivedAt?.let { put("arrivedAt", it) }
                         delivery.plannedAt?.let { put("plannedAt", it) }
+                        delivery.slotStartTime?.let { put("slotStartTime", it) }
+                        delivery.slotEndTime?.let { put("slotEndTime", it) }
                         put("createdByUid", uid)
                         put("updatedByUid", uid)
                         put("serverCreatedAt", FieldValue.serverTimestamp())
@@ -212,6 +214,8 @@ class GateCloudSyncRepository(context: Context) {
                         "ramp" to (delivery.ramp ?: FieldValue.delete()),
                         "arrivedAt" to (delivery.arrivedAt ?: FieldValue.delete()),
                         "plannedAt" to (delivery.plannedAt ?: FieldValue.delete()),
+                        "slotStartTime" to (delivery.slotStartTime ?: FieldValue.delete()),
+                        "slotEndTime" to (delivery.slotEndTime ?: FieldValue.delete()),
                         "updatedByUid" to uid,
                         "serverUpdatedAt" to FieldValue.serverTimestamp()
                     )
@@ -282,6 +286,9 @@ class GateCloudSyncRepository(context: Context) {
                         put("createdAt", dispatch.createdAt)
                         put("updatedAt", dispatch.updatedAt)
                         dispatch.completedAt?.let { put("completedAt", it) }
+                        dispatch.ramp?.let { put("ramp", it) }
+                        dispatch.slotStartTime?.let { put("slotStartTime", it) }
+                        dispatch.slotEndTime?.let { put("slotEndTime", it) }
                         put("createdByUid", uid)
                         put("updatedByUid", uid)
                         put("serverCreatedAt", FieldValue.serverTimestamp())
@@ -295,6 +302,9 @@ class GateCloudSyncRepository(context: Context) {
                         "driver" to dispatch.driver,
                         "updatedAt" to dispatch.updatedAt,
                         "completedAt" to (dispatch.completedAt ?: FieldValue.delete()),
+                        "ramp" to (dispatch.ramp ?: FieldValue.delete()),
+                        "slotStartTime" to (dispatch.slotStartTime ?: FieldValue.delete()),
+                        "slotEndTime" to (dispatch.slotEndTime ?: FieldValue.delete()),
                         "updatedByUid" to uid,
                         "serverUpdatedAt" to FieldValue.serverTimestamp()
                     )
@@ -530,6 +540,8 @@ class GateCloudSyncRepository(context: Context) {
             ramp = doc.getString("ramp"),
             arrivedAt = doc.getLong("arrivedAt"),
             plannedAt = doc.getLong("plannedAt"),
+            slotStartTime = doc.getLong("slotStartTime"),
+            slotEndTime = doc.getLong("slotEndTime"),
             updatedAt = doc.getLong("updatedAt") ?: createdAt
         )
     }
@@ -572,6 +584,9 @@ class GateCloudSyncRepository(context: Context) {
             driver = doc.getString("driver").orEmpty(),
             createdAt = createdAt,
             completedAt = doc.getLong("completedAt"),
+            slotStartTime = doc.getLong("slotStartTime"),
+            slotEndTime = doc.getLong("slotEndTime"),
+            ramp = doc.getString("ramp"),
             updatedAt = doc.getLong("updatedAt") ?: createdAt
         )
     }

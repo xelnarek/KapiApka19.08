@@ -76,7 +76,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'reference', 'kind', 'supplier', 'plannedUnits', 'grossWeightKg', 'alley', 'notes',
-          'createdAt', 'updatedAt', 'closedAt', 'ramp', 'arrivedAt', 'plannedAt',
+          'createdAt', 'updatedAt', 'closedAt', 'ramp', 'arrivedAt', 'plannedAt', 'slotStartTime', 'slotEndTime',
           'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
         && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120
@@ -94,7 +94,9 @@ service cloud.firestore {
         && (!('closedAt' in data) || (data.closedAt is int && data.closedAt >= 0))
         && (!('ramp' in data) || (data.ramp is string && data.ramp.size() <= 50))
         && (!('arrivedAt' in data) || (data.arrivedAt is int && data.arrivedAt >= 0))
-        && (!('plannedAt' in data) || (data.plannedAt is int && data.plannedAt >= 0));
+        && (!('plannedAt' in data) || (data.plannedAt is int && data.plannedAt >= 0))
+        && (!('slotStartTime' in data) || (data.slotStartTime is int && data.slotStartTime >= 0))
+        && (!('slotEndTime' in data) || (data.slotEndTime is int && data.slotEndTime >= 0));
     }
 
     function isValidGateUnit(data) {
@@ -131,7 +133,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'reference', 'vehicle', 'driver',
-          'createdAt', 'updatedAt', 'completedAt',
+          'createdAt', 'updatedAt', 'completedAt', 'ramp', 'slotStartTime', 'slotEndTime',
           'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
         && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120
@@ -142,7 +144,10 @@ service cloud.firestore {
         && data.createdByUid is string && data.createdByUid.size() >= 1
         && data.updatedByUid is string && data.updatedByUid.size() >= 1
         && isValidServerTimestamps(data)
-        && (!('completedAt' in data) || (data.completedAt is int && data.completedAt >= 0));
+        && (!('completedAt' in data) || (data.completedAt is int && data.completedAt >= 0))
+        && (!('ramp' in data) || (data.ramp is string && data.ramp.size() <= 50))
+        && (!('slotStartTime' in data) || (data.slotStartTime is int && data.slotStartTime >= 0))
+        && (!('slotEndTime' in data) || (data.slotEndTime is int && data.slotEndTime >= 0));
     }
 
     function isValidGateDispatchUnit(data) {
@@ -209,6 +214,36 @@ service cloud.firestore {
         && data.reopenedAt is int && data.reopenedAt >= 0
         && data.createdByUid is string && data.createdByUid.size() >= 1
         && data.serverCreatedAt is timestamp && data.serverCreatedAt <= request.time;
+    }
+
+    function isValidGateDriver(data) {
+      return data.keys().hasAll([
+          'name', 'company', 'licensePlate', 'phone', 'badgeNumber',
+          'checkInTime', 'status', 'notes', 'createdAt', 'updatedAt',
+          'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'company', 'licensePlate', 'phone', 'badgeNumber',
+          'deliveryId', 'dispatchId', 'checkInTime', 'checkOutTime',
+          'status', 'notes', 'createdAt', 'updatedAt',
+          'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.company is string && data.company.size() <= 160
+        && data.licensePlate is string && data.licensePlate.size() >= 1 && data.licensePlate.size() <= 40
+        && data.phone is string && data.phone.size() <= 40
+        && data.badgeNumber is string && data.badgeNumber.size() <= 60
+        && data.checkInTime is int && data.checkInTime >= 0
+        && data.status in ['CHECKED_IN', 'AT_RAMP', 'CHECKED_OUT', 'BLOCKED']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is int && data.createdAt >= 0
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('deliveryId' in data) || (data.deliveryId is string && data.deliveryId.size() <= 140))
+        && (!('dispatchId' in data) || (data.dispatchId is string && data.dispatchId.size() <= 140))
+        && (!('checkOutTime' in data) || (data.checkOutTime is int && data.checkOutTime >= 0));
     }
 
     match /gate_deliveries/{deliveryId} {
@@ -302,6 +337,20 @@ service cloud.firestore {
         && request.resource.data.createdByUid == request.auth.uid
         && isValidGateReopenEvent(request.resource.data);
       allow update, delete: if false;
+    }
+
+    match /gate_drivers/{driverId} {
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(driverId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateDriver(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(driverId)
+        && immutableCreatorPreserved()
+        && isValidGateDriver(request.resource.data);
+      allow delete: if false;
     }
   }
 }

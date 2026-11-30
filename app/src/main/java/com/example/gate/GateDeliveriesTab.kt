@@ -43,6 +43,7 @@ import java.util.Locale
 @Composable
 internal fun GateDeliveriesTab(
     deliveries: List<GateDelivery>,
+    dispatches: List<GateDispatch>,
     selectedDelivery: GateDelivery?,
     units: List<GateUnit>,
     photos: List<GatePhoto>,
@@ -61,8 +62,12 @@ internal fun GateDeliveriesTab(
         grossWeightKg: Double?,
         alley: String,
         notes: String,
-        plannedAt: Long?
+        plannedAt: Long?,
+        ramp: String?,
+        slotStartTime: Long?,
+        slotEndTime: Long?
     ) -> Unit,
+    onAssignDeliverySlot: (deliveryId: String, ramp: String, slotStartTime: Long, slotEndTime: Long) -> Unit,
     onConfirmArrival: (deliveryId: String, ramp: String) -> Unit,
     onCloseDelivery: (deliveryId: String) -> Unit,
     onAddUnit: (
@@ -96,6 +101,9 @@ internal fun GateDeliveriesTab(
     var alley by remember { mutableStateOf("") }
     var plannedDateText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var slotDayOffset by remember { mutableStateOf<Int?>(null) } // null = no slot, 0 = today, 1 = tomorrow
+    var slotRamp by remember { mutableStateOf(GATE_STANDARD_RAMPS.first()) }
+    var slotWindow by remember { mutableStateOf(GATE_SLOT_WINDOWS[1]) }
 
     // Receiving / unit registration state
     var ramp by remember(selectedDelivery?.id) { mutableStateOf(selectedDelivery?.ramp.orEmpty()) }
@@ -105,6 +113,14 @@ internal fun GateDeliveriesTab(
     var width by remember { mutableStateOf("") }
     var height by remember { mutableStateOf("") }
     var showCloseDialog by remember { mutableStateOf(false) }
+    var showSlotDialog by remember { mutableStateOf(false) }
+
+    val forecastForCreate = remember(deliveries, dispatches, slotDayOffset) {
+        slotDayOffset?.let { offset -> computeForecastSlots(offset, deliveries, dispatches) }.orEmpty()
+    }
+    val selectedCreateSlotOccupancy = remember(forecastForCreate, slotRamp, slotWindow) {
+        forecastForCreate.firstOrNull { it.ramp == slotRamp && it.windowLabel == slotWindow.label }
+    }
 
     LaunchedEffect(scannedCodeInput) {
         if (scannedCodeInput.isNotBlank()) {
@@ -200,16 +216,106 @@ internal fun GateDeliveriesTab(
                             )
                         }
                         GateTextField(alley, { alley = it }, "Alejka / strefa tymczasowa *", testTagName = "gate_delivery_alley_input")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GATE_STANDARD_ALLEYS.forEach { presetAlley ->
+                                FilterChip(
+                                    selected = alley.equals(presetAlley, ignoreCase = true),
+                                    onClick = { alley = presetAlley },
+                                    label = { Text(presetAlley, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                                )
+                            }
+                        }
+
+                        Text("Okno czasowe rampy (Forecast E-Bramy):", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = slotDayOffset == null,
+                                onClick = { slotDayOffset = null },
+                                label = { Text("Bez slotu", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = slotDayOffset == 0,
+                                onClick = { slotDayOffset = 0 },
+                                label = { Text("Dziś", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = slotDayOffset == 1,
+                                onClick = { slotDayOffset = 1 },
+                                label = { Text("Jutro", fontSize = 10.sp) }
+                            )
+                        }
+                        if (slotDayOffset != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                GATE_STANDARD_RAMPS.forEach { r ->
+                                    val occ = forecastForCreate.firstOrNull { it.ramp == r && it.windowLabel == slotWindow.label }
+                                    val isBusy = occ != null && !occ.isFree
+                                    FilterChip(
+                                        selected = slotRamp == r,
+                                        onClick = { slotRamp = r },
+                                        label = {
+                                            Text(
+                                                text = if (isBusy) "$r (zaj.)" else r,
+                                                fontSize = 10.sp,
+                                                color = if (isBusy) NeonError else TextPrimary
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                GATE_SLOT_WINDOWS.forEach { w ->
+                                    val windowPeak = forecastForCreate.firstOrNull { it.windowLabel == w.label }?.isPeakHour == true
+                                    FilterChip(
+                                        selected = slotWindow == w,
+                                        onClick = { slotWindow = w },
+                                        label = {
+                                            Text(
+                                                text = if (windowPeak) "${w.label} ★" else w.label,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            if (selectedCreateSlotOccupancy != null && !selectedCreateSlotOccupancy.isFree) {
+                                Text(
+                                    text = "Rampa $slotRamp w oknie ${slotWindow.label} zajęta przez ${selectedCreateSlotOccupancy.occupiedByRef}. Wybierz inną.",
+                                    color = NeonError,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else if (selectedCreateSlotOccupancy?.isPeakHour == true) {
+                                Text(
+                                    text = "Godzina szczytu na terminalu — zalecana punktualność.",
+                                    color = NeonWc,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        }
+
                         GateTextField(
                             value = plannedDateText,
                             onValueChange = { plannedDateText = it },
-                            label = "Planowana data/godz. (np. 30.11.2026 14:00)"
+                            label = "Planowana data/godz. (opcj., np. 30.11.2026 14:00)"
                         )
                         GateTextField(notes, { notes = it }, "Uwagi operacyjne (opcjonalnie)", singleLine = false)
+                        val slotConflict = slotDayOffset != null && selectedCreateSlotOccupancy != null && !selectedCreateSlotOccupancy.isFree
                         Button(
-                            enabled = !busy && reference.isNotBlank() && alley.isNotBlank(),
+                            enabled = !busy && reference.isNotBlank() && alley.isNotBlank() && !slotConflict,
                             onClick = {
-                                val parsedPlannedAt = parsePlannedDateMillis(plannedDateText)
+                                val bounds = slotDayOffset?.let { slotBoundsForDay(it, slotWindow) }
+                                val parsedPlannedAt = parsePlannedDateMillis(plannedDateText) ?: bounds?.first
                                 onCreateDelivery(
                                     reference,
                                     kind,
@@ -218,7 +324,10 @@ internal fun GateDeliveriesTab(
                                     weight.replace(',', '.').toDoubleOrNull(),
                                     alley,
                                     notes,
-                                    parsedPlannedAt
+                                    parsedPlannedAt,
+                                    if (bounds != null) slotRamp else null,
+                                    bounds?.first,
+                                    bounds?.second
                                 )
                                 reference = ""
                                 supplier = ""
@@ -227,6 +336,7 @@ internal fun GateDeliveriesTab(
                                 alley = ""
                                 plannedDateText = ""
                                 notes = ""
+                                slotDayOffset = null
                                 showCreateForm = false
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
@@ -342,14 +452,19 @@ internal fun GateDeliveriesTab(
                                         fontSize = 10.5.sp
                                     )
                                 }
-                                if (d.plannedAt != null) {
+                                if (d.plannedAt != null || d.slotStartTime != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Plan: ${formatGateDateTime(d.plannedAt)}", color = TextMuted, fontSize = 10.sp)
-                                        GateDeliverySlaBadge(sla)
+                                        val schedText = if (d.slotStartTime != null) {
+                                            "Slot: ${formatSlotRange(d.slotStartTime, d.slotEndTime)}${d.ramp?.let { " • $it" }.orEmpty()}"
+                                        } else {
+                                            "Plan: ${formatGateDateTime(d.plannedAt!!)}"
+                                        }
+                                        Text(schedText, color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                        if (d.plannedAt != null) GateDeliverySlaBadge(sla)
                                     }
                                 }
                                 if (deliveryPhotos.isNotEmpty()) {
@@ -402,14 +517,38 @@ internal fun GateDeliveriesTab(
                         )
                     }
                 ) {
-                    if (selectedDelivery.plannedAt != null) {
+                    if (selectedDelivery.plannedAt != null || selectedDelivery.slotStartTime != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Plan awizacji: ${formatGateDateTime(selectedDelivery.plannedAt)}", color = TextMuted, fontSize = 10.5.sp)
-                            GateDeliverySlaBadge(selectedSla)
+                            val schedLabel = if (selectedDelivery.slotStartTime != null) {
+                                "Slot: ${formatSlotRange(selectedDelivery.slotStartTime, selectedDelivery.slotEndTime)}${selectedDelivery.ramp?.let { " • Rampa $it" }.orEmpty()}"
+                            } else {
+                                "Plan awizacji: ${formatGateDateTime(selectedDelivery.plannedAt!!)}"
+                            }
+                            Text(schedLabel, color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            if (selectedDelivery.plannedAt != null) GateDeliverySlaBadge(selectedSla)
+                        }
+                    }
+
+                    if (canReceive && !isClosed) {
+                        OutlinedButton(
+                            onClick = { showSlotDialog = true },
+                            enabled = !busy,
+                            border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("gate_assign_delivery_slot_btn")
+                        ) {
+                            Text(
+                                text = if (selectedDelivery.slotStartTime != null) "ZMIEŃ OKNO CZASOWE RAMPY" else "ZAREZERWUJ SLOT RAMPY (E-BRAMA)",
+                                color = NeonB25,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp
+                            )
                         }
                     }
 
@@ -425,6 +564,20 @@ internal fun GateDeliveriesTab(
                     }
 
                     if (canReceive && !isClosed && selectedDelivery.arrivedAt == null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GATE_STANDARD_RAMPS.forEach { presetRamp ->
+                                FilterChip(
+                                    selected = ramp.equals(presetRamp, ignoreCase = true),
+                                    onClick = { ramp = presetRamp },
+                                    label = { Text(presetRamp, fontWeight = FontWeight.Bold, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -545,18 +698,22 @@ internal fun GateDeliveriesTab(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AssistChip(
-                                onClick = { length = "120"; width = "80"; height = "140"; unitType = "PALETA" },
-                                label = { Text("EUR 120x80x140", fontSize = 10.sp) }
-                            )
-                            AssistChip(
-                                onClick = { length = "120"; width = "100"; height = "160"; unitType = "PALETA" },
-                                label = { Text("ISO 120x100x160", fontSize = 10.sp) }
-                            )
-                            AssistChip(
-                                onClick = { length = "60"; width = "40"; height = "40"; unitType = "KARTON" },
-                                label = { Text("Karton 60x40x40", fontSize = 10.sp) }
-                            )
+                            GATE_UNIT_PRESETS.forEach { preset ->
+                                val lenInt = preset.lengthCm.toInt().toString()
+                                val widInt = preset.widthCm.toInt().toString()
+                                val heiInt = preset.heightCm.toInt().toString()
+                                val isChosen = unitType == preset.unitType && length == lenInt && width == widInt && height == heiInt
+                                FilterChip(
+                                    selected = isChosen,
+                                    onClick = {
+                                        unitType = preset.unitType
+                                        length = lenInt
+                                        width = widInt
+                                        height = heiInt
+                                    },
+                                    label = { Text(preset.label, fontSize = 10.sp) }
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GateTextField(
@@ -739,6 +896,113 @@ internal fun GateDeliveriesTab(
             }
         )
     }
+
+    if (showSlotDialog && selectedDelivery != null) {
+        GateAssignDeliverySlotDialog(
+            delivery = selectedDelivery,
+            deliveries = deliveries,
+            dispatches = dispatches,
+            onDismiss = { showSlotDialog = false },
+            onConfirm = { chosenRamp, sStart, sEnd ->
+                showSlotDialog = false
+                onAssignDeliverySlot(selectedDelivery.id, chosenRamp, sStart, sEnd)
+            }
+        )
+    }
+}
+
+@Composable
+private fun GateAssignDeliverySlotDialog(
+    delivery: GateDelivery,
+    deliveries: List<GateDelivery>,
+    dispatches: List<GateDispatch>,
+    onDismiss: () -> Unit,
+    onConfirm: (ramp: String, slotStartTime: Long, slotEndTime: Long) -> Unit
+) {
+    var dayOffset by remember { mutableIntStateOf(0) }
+    var selectedRamp by remember { mutableStateOf(delivery.ramp?.takeIf { it in GATE_STANDARD_RAMPS } ?: GATE_STANDARD_RAMPS.first()) }
+    var selectedWindow by remember { mutableStateOf(GATE_SLOT_WINDOWS[1]) }
+
+    val forecast = remember(deliveries, dispatches, dayOffset) {
+        computeForecastSlots(dayOffset, deliveries, dispatches)
+    }
+    val occupancy = remember(forecast, selectedRamp, selectedWindow) {
+        forecast.firstOrNull { it.ramp == selectedRamp && it.windowLabel == selectedWindow.label }
+    }
+    val hasConflict = occupancy != null && !occupancy.isFree && occupancy.occupiedByRef != delivery.reference
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        title = { Text("SLOT RAMPY • ${delivery.reference}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GateChoiceButton("DZIŚ", dayOffset == 0, Modifier.weight(1f), NeonB25) { dayOffset = 0 }
+                    GateChoiceButton("JUTRO", dayOffset == 1, Modifier.weight(1f), NeonB10) { dayOffset = 1 }
+                }
+                Text("Rampa:", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GATE_STANDARD_RAMPS.forEach { r ->
+                        val occ = forecast.firstOrNull { it.ramp == r && it.windowLabel == selectedWindow.label }
+                        val busyOther = occ != null && !occ.isFree && occ.occupiedByRef != delivery.reference
+                        FilterChip(
+                            selected = selectedRamp == r,
+                            onClick = { selectedRamp = r },
+                            label = {
+                                Text(
+                                    text = if (busyOther) "$r (zaj.)" else r,
+                                    fontSize = 10.sp,
+                                    color = if (busyOther) NeonError else TextPrimary
+                                )
+                            }
+                        )
+                    }
+                }
+                Text("Okno czasowe:", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GATE_SLOT_WINDOWS.forEach { w ->
+                        val peak = forecast.firstOrNull { it.windowLabel == w.label }?.isPeakHour == true
+                        FilterChip(
+                            selected = selectedWindow == w,
+                            onClick = { selectedWindow = w },
+                            label = { Text(if (peak) "${w.label} ★" else w.label, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                if (hasConflict) {
+                    Text(
+                        "Konflikt: rampa zajęta przez ${occupancy?.occupiedByRef}.",
+                        color = NeonError,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (occupancy?.isPeakHour == true) {
+                    Text("Uwaga: wybrane okno przypada w godzinie szczytu.", color = NeonWc, fontSize = 10.5.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !hasConflict,
+                onClick = {
+                    val (sStart, sEnd) = slotBoundsForDay(dayOffset, selectedWindow)
+                    onConfirm(selectedRamp, sStart, sEnd)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
+                modifier = Modifier.height(48.dp)
+            ) { Text("REZERWUJ SLOT", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) { Text("ANULUJ", color = TextMuted) }
+        }
+    )
 }
 
 private fun parsePlannedDateMillis(input: String): Long? {

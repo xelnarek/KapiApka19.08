@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Sync
@@ -32,6 +33,7 @@ internal fun GateTeamAndLogTab(
     users: List<String>,
     roleAssignments: Map<String, Set<String>>,
     auditEvents: List<GateAuditEvent>,
+    kpiMetrics: GateKpiMetrics,
     cloudSyncSummary: GateCloudSyncSummary,
     onConnectGoogleAccount: () -> Unit,
     onSyncCloudNow: () -> Unit,
@@ -63,6 +65,47 @@ internal fun GateTeamAndLogTab(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item(key = "gate_kpi_management_card") {
+            GateSectionCard(
+                title = "ZARZĄDZANIE — KPI I STATYSTYKI E-BRAMY",
+                subtitle = "Bieżąca skuteczność operacyjna terminalu, terminowość SLA i obciążenie ramp.",
+                accent = NeonB25,
+                headerAction = {
+                    Icon(
+                        imageVector = Icons.Filled.Analytics,
+                        contentDescription = null,
+                        tint = NeonB25,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    GateStatChip("SLA NA CZAS", "${kpiMetrics.onTimePercent}%", if (kpiMetrics.onTimePercent >= 85) NeonZostaje else NeonWc)
+                    GateStatChip("DOSTAWY", "${kpiMetrics.closedDeliveries}/${kpiMetrics.totalDeliveries}", NeonB25)
+                    GateStatChip("ROZBIEŻN.", kpiMetrics.discrepancyCount, if (kpiMetrics.discrepancyCount > 0) NeonWc else TextMuted)
+                    GateStatChip("BLOKADY", kpiMetrics.blockedUnits, if (kpiMetrics.blockedUnits > 0) NeonError else TextMuted)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    GateStatChip("JEDN. ZAŁAD.", "${kpiMetrics.totalUnitsLoaded}/${kpiMetrics.totalUnitsRegistered}", NeonB10)
+                    GateStatChip("KIER. NA TER.", kpiMetrics.activeDriversCount, NeonPaton)
+                    GateStatChip("ŚR. POBYT", "${kpiMetrics.avgDriverDwellMinutes}m", TextPrimary)
+                }
+                Text(
+                    text = "Szczyt obłożenia (dziś): ${kpiMetrics.peakSlotLabel}",
+                    color = NeonB25,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
         item(key = "gate_cloud_sync_card") {
             GateSectionCard(
                 title = "SYNCHRONIZACJA CHMUROWA GATE (FIREBASE)",
