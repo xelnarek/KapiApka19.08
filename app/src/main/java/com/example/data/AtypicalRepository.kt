@@ -19,8 +19,9 @@ import kotlinx.coroutines.tasks.await
 class AtypicalRepository {
     private val firestore: FirebaseFirestore? by lazy {
         runCatching {
-            FirebaseApp.getInstance()
-            FirebaseFirestore.getInstance()
+            val app = FirebaseApp.getInstance()
+            val dbId = app.applicationContext.getString(com.example.R.string.firestore_database_id)
+            FirebaseFirestore.getInstance(app, dbId)
         }.getOrNull()
     }
 

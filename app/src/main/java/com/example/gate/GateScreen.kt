@@ -1,6 +1,7 @@
 package com.example.gate
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,8 +15,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.ui.performGoogleSignIn
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,10 +67,12 @@ fun GateScreen(
     showStandaloneHeader: Boolean = true,
     zebraIp: String = "",
     onOpenPrinterConfig: () -> Unit = {},
-    onPrintUnitLabel: (code: String, unitType: String, sector: String, weightKg: Double?, note: String) -> Unit = { _, _, _, _, _ -> }
+    onPrintUnitLabel: (code: String, unitType: String, sector: String, weightKg: Double?, note: String) -> Unit = { _, _, _, _, _ -> },
+    onPrintDispatchManifest: (dispatch: GateDispatch, units: List<GateDispatchUnitItem>) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val store = remember(context) { GateStore(context) }
+    val syncRepo = remember(context) { GateCloudSyncRepository(context) }
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableStateOf(GateTab.DELIVERIES) }
@@ -73,6 +80,7 @@ fun GateScreen(
     var selectedDelivery by remember { mutableStateOf<GateDelivery?>(null) }
     var units by remember { mutableStateOf(emptyList<GateUnit>()) }
     var photos by remember { mutableStateOf(emptyList<GatePhoto>()) }
+    var photosByDelivery by remember { mutableStateOf<Map<String, List<GatePhoto>>>(emptyMap()) }
     var dispatches by remember { mutableStateOf(emptyList<GateDispatch>()) }
     var availableStagingUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
     var activeDispatchId by remember { mutableStateOf<String?>(null) }
@@ -82,6 +90,11 @@ fun GateScreen(
     var auditEvents by remember { mutableStateOf(emptyList<GateAuditEvent>()) }
     var stats by remember { mutableStateOf(GateStats()) }
 
+    val signedInCloudAccount by syncRepo.authStateFlow().collectAsState(initial = syncRepo.currentSignedInEmail())
+    var isSyncingCloud by remember { mutableStateOf(false) }
+    var lastCloudSyncAt by remember { mutableStateOf<Long?>(null) }
+    var lastCloudSyncError by remember { mutableStateOf<String?>(null) }
+
     var registryQuery by remember { mutableStateOf("") }
     var registryFilter by remember { mutableStateOf(GateUnitFilter.ALL) }
     var registryUnits by remember { mutableStateOf(emptyList<GateUnit>()) }
@@ -90,18 +103,21 @@ fun GateScreen(
     var isErrorMessage by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    // Camera scanner & photo preview state
+    // Camera scanner, photo preview, quarantine block & trace dialogs
     var scannerTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
     var scannedReceiveCode by remember { mutableStateOf("") }
     var scannedDispatchCreateCode by remember { mutableStateOf("") }
     var scannedDispatchLoadCode by remember { mutableStateOf("") }
     var previewPhoto by remember { mutableStateOf<GatePhoto?>(null) }
     var inspectedTrace by remember { mutableStateOf<GateUnitTrace?>(null) }
+    var blockDialogUnit by remember { mutableStateOf<GateUnit?>(null) }
 
     var pendingCameraAction by remember { mutableStateOf(GateCameraAction.NONE) }
     var pendingCameraTarget by remember { mutableStateOf<GateScannerTarget?>(null) }
     var pendingCameraPhotoFile by remember { mutableStateOf<File?>(null) }
     var pendingCameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val canModifyBlock = isAdmin || canReceive || canManage
 
     fun postStatus(text: String, isError: Boolean = false) {
         message = text
@@ -122,6 +138,7 @@ fun GateScreen(
                 GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
                 GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
                 GateUnitFilter.LOADED -> GateUnitState.LOADED
+                GateUnitFilter.BLOCKED -> GateUnitState.BLOCKED
             }
 
             deliveries = loadedDeliveries
@@ -130,6 +147,7 @@ fun GateScreen(
             activeDispatchId = effectiveActiveDispatchId
             units = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(currentDelivery.id) }
             photos = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(currentDelivery.id) }
+            photosByDelivery = withContext(Dispatchers.IO) { store.listPhotosByDeliveryMap() }
             availableStagingUnits = withContext(Dispatchers.IO) { store.listAvailableStagingUnits() }
             activeDispatchUnits = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(effectiveActiveDispatchId) }
             allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
@@ -139,7 +157,42 @@ fun GateScreen(
         }
     }
 
+    fun syncCloudNow(silentIfNotSignedIn: Boolean = false) {
+        if (isSyncingCloud) return
+        if (!syncRepo.isSignedInNonAnonymous()) {
+            if (!silentIfNotSignedIn) {
+                postStatus("Połącz konto Google w zakładce LOG / ROLE, aby zsynchronizować dane.", isError = true)
+            }
+            return
+        }
+        scope.launch {
+            isSyncingCloud = true
+            lastCloudSyncError = null
+            val res = syncRepo.syncNow(store)
+            isSyncingCloud = false
+            when (res) {
+                is GateResult.Success -> {
+                    lastCloudSyncAt = System.currentTimeMillis()
+                    lastCloudSyncError = null
+                    if (!silentIfNotSignedIn) postStatus(res.value)
+                    refresh()
+                }
+                is GateResult.Error -> {
+                    lastCloudSyncError = res.message
+                    if (!silentIfNotSignedIn) postStatus(res.message, isError = true)
+                    refresh()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) { refresh() }
+
+    LaunchedEffect(signedInCloudAccount) {
+        if (!signedInCloudAccount.isNullOrBlank()) {
+            syncCloudNow(silentIfNotSignedIn = true)
+        }
+    }
 
     LaunchedEffect(registryQuery, registryFilter) {
         val stateEnum = when (registryFilter) {
@@ -147,6 +200,7 @@ fun GateScreen(
             GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
             GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
             GateUnitFilter.LOADED -> GateUnitState.LOADED
+            GateUnitFilter.BLOCKED -> GateUnitState.BLOCKED
         }
         registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
     }
@@ -163,10 +217,16 @@ fun GateScreen(
                 }
                 busy = false
                 when (result) {
-                    is GateResult.Success -> postStatus("Dodano zdjęcie do dokumentacji dostawy.")
-                    is GateResult.Error -> postStatus(result.message, isError = true)
+                    is GateResult.Success -> {
+                        postStatus("Dodano skompresowane zdjęcie do dokumentacji.")
+                        refresh()
+                        syncCloudNow(silentIfNotSignedIn = true)
+                    }
+                    is GateResult.Error -> {
+                        postStatus(result.message, isError = true)
+                        refresh()
+                    }
                 }
-                refresh()
             }
         }
     }
@@ -188,10 +248,16 @@ fun GateScreen(
                 }
                 busy = false
                 when (result) {
-                    is GateResult.Success -> postStatus("Zapisano skompresowane zdjęcie z aparatu.")
-                    is GateResult.Error -> postStatus(result.message, isError = true)
+                    is GateResult.Success -> {
+                        postStatus("Zapisano skompresowane zdjęcie JPEG z aparatu.")
+                        refresh()
+                        syncCloudNow(silentIfNotSignedIn = true)
+                    }
+                    is GateResult.Error -> {
+                        postStatus(result.message, isError = true)
+                        refresh()
+                    }
                 }
-                refresh()
             }
         } else {
             runCatching { tempFile?.delete() }
@@ -253,6 +319,25 @@ fun GateScreen(
         }
     }
 
+    fun handleUnblockUnit(unit: GateUnit) {
+        busy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { store.unblockUnit(unit.id, "Odblokowano w GATE", activeUser) }
+            busy = false
+            when (res) {
+                is GateResult.Success -> {
+                    postStatus("Odblokowano jednostkę ${res.value.externalCode} do strefy.")
+                    inspectedTrace = inspectedTrace?.takeIf { it.unit.id == unit.id }?.let {
+                        withContext(Dispatchers.IO) { store.getUnitTrace(unit.id) }
+                    }
+                    refresh()
+                    syncCloudNow(silentIfNotSignedIn = true)
+                }
+                is GateResult.Error -> postStatus(res.message, isError = true)
+            }
+        }
+    }
+
     fun triggerPrintUnit(unit: GateUnit, delivery: GateDelivery?) {
         val sector = buildString {
             append(delivery?.alley?.ifBlank { "GATE" } ?: "GATE")
@@ -261,6 +346,23 @@ fun GateScreen(
         val note = "Jednostka ${unit.unitType} • Dostawa ${delivery?.reference ?: unit.deliveryId.take(8)} • ${formatUnitDimensions(unit)}"
         onPrintUnitLabel(unit.externalCode, unit.unitType, sector, delivery?.grossWeightKg, note)
     }
+
+    fun triggerPrintDispatchManifest(dispatch: GateDispatch) {
+        scope.launch {
+            val dispUnits = withContext(Dispatchers.IO) { store.listDispatchUnits(dispatch.id) }
+            onPrintDispatchManifest(dispatch, dispUnits)
+        }
+    }
+
+    val cloudSyncSummary = GateCloudSyncSummary(
+        isSignedIn = !signedInCloudAccount.isNullOrBlank(),
+        signedInEmail = signedInCloudAccount,
+        pendingOperations = stats.pendingSyncCount,
+        pendingPhotos = photosByDelivery.values.flatten().count { it.syncStatus != GateSyncStatus.SYNCED },
+        isSyncing = isSyncingCloud,
+        lastSyncedAt = lastCloudSyncAt,
+        lastError = lastCloudSyncError
+    )
 
     val hasAnyAccess = isAdmin || canReceive || canDispatch || canManage
 
@@ -290,6 +392,26 @@ fun GateScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = {
+                            if (signedInCloudAccount.isNullOrBlank()) selectedTab = GateTab.TEAM_AND_LOG
+                            else syncCloudNow(silentIfNotSignedIn = false)
+                        },
+                        border = BorderStroke(1.dp, if (signedInCloudAccount != null) NeonZostaje.copy(alpha = 0.55f) else BorderDark),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isSyncingCloud -> Icons.Filled.Sync
+                                signedInCloudAccount != null -> Icons.Filled.CloudDone
+                                else -> Icons.Filled.CloudOff
+                            },
+                            contentDescription = "Synchronizacja GATE",
+                            tint = if (signedInCloudAccount != null) NeonZostaje else NeonWc,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                     OutlinedButton(
                         onClick = onOpenPrinterConfig,
                         border = BorderStroke(1.dp, BorderDark),
@@ -356,9 +478,11 @@ fun GateScreen(
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            GateStatChip("OTWARTE DOST.", stats.openDeliveries, NeonWc)
+            GateStatChip("DOST.", stats.openDeliveries, NeonWc)
             GateStatChip("W STREFIE", stats.stagingUnits, NeonZostaje)
-            GateStatChip("OTW. WYDANIA", stats.openDispatches, NeonB10)
+            GateStatChip("ALERTY", stats.agingAlertUnits + stats.delayedDeliveries, if (stats.agingAlertUnits + stats.delayedDeliveries > 0) NeonWc else TextMuted)
+            GateStatChip("ZABLOK.", stats.blockedUnits, if (stats.blockedUnits > 0) NeonError else TextMuted)
+            GateStatChip("WYDANIA", stats.openDispatches, NeonB10)
             GateStatChip("ZDJĘCIA", stats.totalPhotos, NeonB25)
         }
 
@@ -371,13 +495,30 @@ fun GateScreen(
                 .border(1.dp, if (isErrorMessage) NeonError.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
-            Text(
-                text = message,
-                color = if (isErrorMessage) NeonError else TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message,
+                    color = if (isErrorMessage) NeonError else TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (stats.pendingSyncCount > 0 || isSyncingCloud) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isSyncingCloud) "SYNC..." else "OUTBOX:${stats.pendingSyncCount}",
+                        color = if (signedInCloudAccount != null) NeonB25 else NeonWc,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // 4 Internal GATE Sub-Tabs
@@ -426,7 +567,9 @@ fun GateScreen(
                     selectedDelivery = selectedDelivery,
                     units = units,
                     photos = photos,
+                    photosByDelivery = photosByDelivery,
                     canReceive = canReceive,
+                    canModifyBlock = canModifyBlock,
                     busy = busy,
                     scannedCodeInput = scannedReceiveCode,
                     onScannedCodeConsumed = { scannedReceiveCode = "" },
@@ -449,6 +592,7 @@ fun GateScreen(
                                     selectedDelivery = result.value
                                     postStatus("Zapisano awizację ${result.value.reference}.")
                                     refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -463,6 +607,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Potwierdzono przyjazd • Rampa: $ramp")
                                     refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -477,6 +622,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Zamknięto dostawę ${result.value.reference}.")
                                     refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -493,6 +639,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Dodano jednostkę ${result.value.externalCode}.")
                                     refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -507,11 +654,14 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Usunięto jednostkę z bufora dostawy.")
                                     refresh()
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
                         }
                     },
+                    onBlockUnit = { unit -> blockDialogUnit = unit },
+                    onUnblockUnit = { unit -> handleUnblockUnit(unit) },
                     onScanUnitCode = { requestCameraBarcodeScanner(GateScannerTarget.RECEIVE_UNIT) },
                     onTakePhoto = { requestCameraPhotoCapture() },
                     onPickPhoto = {
@@ -553,6 +703,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Utworzono wydanie ${result.value.reference} (${result.value.unitCount} jedn.).")
                                     refresh(overrideActiveDispatchId = result.value.id)
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -567,6 +718,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Potwierdzono załadunek: ${result.value.externalCode}")
                                     refresh(overrideActiveDispatchId = dispatchId)
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -581,11 +733,13 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Zamknięto wydanie — załadunek kompletny.")
                                     refresh(overrideActiveDispatchId = null)
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
                         }
                     },
+                    onPrintDispatchManifest = { disp -> triggerPrintDispatchManifest(disp) },
                     onSelectReopenDispatch = { dispatch ->
                         scope.launch {
                             reopenHistory = if (dispatch == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchReopenHistory(dispatch.id) }
@@ -600,6 +754,7 @@ fun GateScreen(
                                 is GateResult.Success -> {
                                     postStatus("Wydanie ponownie otwarte — wymagane ponowne skanowanie.")
                                     refresh(overrideActiveDispatchId = dispatchId)
+                                    syncCloudNow(silentIfNotSignedIn = true)
                                 }
                                 is GateResult.Error -> postStatus(result.message, isError = true)
                             }
@@ -612,14 +767,19 @@ fun GateScreen(
                 GateTab.REGISTRY -> GateRegistryTab(
                     deliveries = deliveries,
                     units = registryUnits,
+                    photosByDelivery = photosByDelivery,
                     searchQuery = registryQuery,
                     unitFilter = registryFilter,
+                    canModifyBlock = canModifyBlock,
                     busy = busy,
                     zebraIp = zebraIp,
                     onSearchQueryChange = { registryQuery = it },
                     onUnitFilterChange = { registryFilter = it },
                     onScanForSearch = { requestCameraBarcodeScanner(GateScannerTarget.REGISTRY_SEARCH) },
                     onInspectUnit = { openUnitTrace(it) },
+                    onPreviewPhoto = { previewPhoto = it },
+                    onBlockUnit = { unit -> blockDialogUnit = unit },
+                    onUnblockUnit = { unit -> handleUnblockUnit(unit) },
                     onPrintUnitLabel = { unit, delivery -> triggerPrintUnit(unit, delivery) },
                     onOpenPrinterConfig = onOpenPrinterConfig,
                     onExportCsv = {
@@ -632,13 +792,33 @@ fun GateScreen(
                             exportResult.onSuccess { file ->
                                 val shareIntent = GateCsvExporter.buildShareIntent(context, file)
                                 runCatching {
-                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Eksport raportu GATE CSV"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu GATE CSV"))
                                 }.onFailure {
                                     postStatus("Zapisano raport CSV w pamięci cache: ${file.name}")
                                 }
                                 postStatus("Wygenerowano raport CSV: ${file.name}")
                             }.onFailure { err ->
                                 postStatus("Błąd eksportu CSV: ${err.message}", isError = true)
+                            }
+                        }
+                    },
+                    onExportPdf = {
+                        busy = true
+                        scope.launch {
+                            val exportResult = withContext(Dispatchers.IO) {
+                                runCatching { GatePdfExporter.exportReportPdf(context, store, activeUser) }
+                            }
+                            busy = false
+                            exportResult.onSuccess { file ->
+                                val shareIntent = GatePdfExporter.buildShareIntent(context, file)
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "Eksport raportu GATE PDF"))
+                                }.onFailure {
+                                    postStatus("Zapisano raport PDF w pamięci cache: ${file.name}")
+                                }
+                                postStatus("Wygenerowano raport PDF: ${file.name}")
+                            }.onFailure { err ->
+                                postStatus("Błąd eksportu PDF: ${err.message}", isError = true)
                             }
                         }
                     }
@@ -649,6 +829,22 @@ fun GateScreen(
                     users = users,
                     roleAssignments = roleAssignments,
                     auditEvents = auditEvents,
+                    cloudSyncSummary = cloudSyncSummary,
+                    onConnectGoogleAccount = {
+                        scope.launch {
+                            performGoogleSignIn(
+                                context = context,
+                                onSuccess = { _, email ->
+                                    postStatus("Połączono konto Google: ${email ?: "aktywne"}")
+                                    syncCloudNow(silentIfNotSignedIn = false)
+                                },
+                                onError = { err ->
+                                    postStatus(err, isError = true)
+                                }
+                            )
+                        }
+                    },
+                    onSyncCloudNow = { syncCloudNow(silentIfNotSignedIn = false) },
                     onAssignRoles = onAssignRoles,
                     onMessage = { postStatus(it) }
                 )
@@ -687,6 +883,7 @@ fun GateScreen(
         GatePhotoPreviewDialog(
             photo = currentPreviewPhoto,
             canDelete = canDeletePhoto,
+            onEnsureLocalFile = { photoToFetch -> syncRepo.ensurePhotoLocalFile(store, photoToFetch) },
             onDelete = {
                 previewPhoto = null
                 busy = true
@@ -700,10 +897,16 @@ fun GateScreen(
                     }
                     busy = false
                     when (res) {
-                        is GateResult.Success -> postStatus("Usunięto zdjęcie dokumentacji.")
-                        is GateResult.Error -> postStatus(res.message, isError = true)
+                        is GateResult.Success -> {
+                            postStatus("Usunięto zdjęcie dokumentacji.")
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> {
+                            postStatus(res.message, isError = true)
+                            refresh()
+                        }
                     }
-                    refresh()
                 }
             },
             onDismiss = { previewPhoto = null }
@@ -715,6 +918,15 @@ fun GateScreen(
         val deliveryForTrace = deliveries.firstOrNull { it.id == currentTrace.unit.deliveryId }
         GateUnitTraceDialog(
             trace = currentTrace,
+            canModifyBlock = canModifyBlock,
+            onToggleBlockUnit = {
+                if (currentTrace.unit.state == GateUnitState.BLOCKED) {
+                    handleUnblockUnit(currentTrace.unit)
+                } else {
+                    blockDialogUnit = currentTrace.unit
+                }
+            },
+            onPreviewPhoto = { photo -> previewPhoto = photo },
             onPrintLabel = {
                 inspectedTrace = null
                 triggerPrintUnit(currentTrace.unit, deliveryForTrace)
@@ -731,6 +943,33 @@ fun GateScreen(
                 }
             },
             onDismiss = { inspectedTrace = null }
+        )
+    }
+
+    val currentBlockTarget = blockDialogUnit
+    if (currentBlockTarget != null) {
+        GateBlockUnitDialog(
+            unit = currentBlockTarget,
+            onConfirmBlock = { reason ->
+                blockDialogUnit = null
+                busy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) { store.blockUnit(currentBlockTarget.id, reason, activeUser) }
+                    busy = false
+                    when (res) {
+                        is GateResult.Success -> {
+                            postStatus("Zablokowano jednostkę ${res.value.externalCode}.")
+                            if (inspectedTrace?.unit?.id == currentBlockTarget.id) {
+                                inspectedTrace = withContext(Dispatchers.IO) { store.getUnitTrace(currentBlockTarget.id) }
+                            }
+                            refresh()
+                            syncCloudNow(silentIfNotSignedIn = true)
+                        }
+                        is GateResult.Error -> postStatus(res.message, isError = true)
+                    }
+                }
+            },
+            onDismiss = { blockDialogUnit = null }
         )
     }
 }

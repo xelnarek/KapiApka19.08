@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
                                 onOpenPrinterConfig = { appViewModel.openPrinterConfigDialog() },
                                 onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
                                     appViewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)
+                                },
+                                onPrintDispatchManifest = { dispatch, dispatchUnits ->
+                                    appViewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
                                 }
                             )
 

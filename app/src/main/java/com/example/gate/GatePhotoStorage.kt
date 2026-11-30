@@ -3,8 +3,10 @@ package com.example.gate
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -15,13 +17,14 @@ private const val MAX_PHOTO_DIMENSION_PX = 1280
 private const val PHOTO_JPEG_QUALITY = 82
 
 /**
- * Copies and compresses a user-selected or camera-captured image into app-private
- * storage (`filesDir/gate/photos/`). No public gallery path is retained.
+ * Copies, normalizes EXIF orientation, scales down to max 1280px, and compresses
+ * a user-selected or system-camera captured image into JPEG inside app-private
+ * storage (`filesDir/gate/photos/`).
  */
 fun copyGatePhotoToPrivateStorage(context: Context, uri: Uri): String? {
     return try {
         val directory = File(context.filesDir, GATE_PHOTOS_SUBDIR).apply { mkdirs() }
-        val compressedBitmap = decodeSampledAndScaledBitmap(context, uri, MAX_PHOTO_DIMENSION_PX)
+        val compressedBitmap = decodeOrientedAndScaledBitmap(context, uri, MAX_PHOTO_DIMENSION_PX)
         if (compressedBitmap != null) {
             val target = File(directory, "${UUID.randomUUID()}.jpg")
             try {
@@ -38,14 +41,7 @@ fun copyGatePhotoToPrivateStorage(context: Context, uri: Uri): String? {
                 "$GATE_PHOTOS_SUBDIR/${target.name}"
             }
         } else {
-            val mime = context.contentResolver.getType(uri).orEmpty()
-            val extension = when (mime.lowercase()) {
-                "image/png" -> ".png"
-                "image/webp" -> ".webp"
-                "image/heic", "image/heif" -> ".heic"
-                else -> ".jpg"
-            }
-            val target = File(directory, "${UUID.randomUUID()}$extension")
+            val target = File(directory, "${UUID.randomUUID()}.jpg")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             } ?: return null
@@ -80,12 +76,35 @@ fun resolveGatePhotoFile(context: Context, relativePath: String): File? {
     return candidate.takeIf { it.exists() && it.isFile }
 }
 
+fun resolveGatePhotoDestination(context: Context, relativePath: String): File? {
+    if (relativePath.isBlank()) return null
+    val baseDir = File(context.filesDir, GATE_PHOTOS_SUBDIR).apply { mkdirs() }.canonicalFile
+    val candidate = File(context.filesDir, relativePath).canonicalFile
+    if (!candidate.path.startsWith(baseDir.path)) return null
+    candidate.parentFile?.mkdirs()
+    return candidate
+}
+
+fun saveDownloadedGatePhotoBytes(context: Context, relativePath: String, bytes: ByteArray): File? {
+    if (bytes.isEmpty()) return null
+    val dest = resolveGatePhotoDestination(context, relativePath) ?: return null
+    return runCatching {
+        dest.writeBytes(bytes)
+        dest.takeIf { it.exists() && it.length() > 0L }
+    }.getOrNull()
+}
+
 fun deleteGatePhotoFile(context: Context, relativePath: String): Boolean {
     val file = resolveGatePhotoFile(context, relativePath) ?: return false
     return runCatching { file.delete() }.getOrDefault(false)
 }
 
-private fun decodeSampledAndScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+fun buildGateStoragePath(deliveryId: String, photoId: String): String =
+    "gate_photos/$deliveryId/$photoId.jpg"
+
+private fun decodeOrientedAndScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    val orientation = readExifOrientation(context, uri)
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { stream ->
         BitmapFactory.decodeStream(stream, null, bounds)
@@ -106,13 +125,53 @@ private fun decodeSampledAndScaledBitmap(context: Context, uri: Uri, maxDim: Int
         BitmapFactory.decodeStream(stream, null, decodeOptions)
     } ?: return null
 
-    val maxActual = maxOf(decoded.width, decoded.height)
-    if (maxActual <= maxDim) return decoded
+    val oriented = applyExifOrientation(decoded, orientation)
+    if (oriented !== decoded) decoded.recycle()
+
+    val maxActual = maxOf(oriented.width, oriented.height)
+    if (maxActual <= maxDim) return oriented
 
     val scale = maxDim.toFloat() / maxActual.toFloat()
-    val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
-    val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
-    val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
-    if (scaled !== decoded) decoded.recycle()
+    val targetW = (oriented.width * scale).toInt().coerceAtLeast(1)
+    val targetH = (oriented.height * scale).toInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(oriented, targetW, targetH, true)
+    if (scaled !== oriented) oriented.recycle()
     return scaled
+}
+
+private fun readExifOrientation(context: Context, uri: Uri): Int {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } ?: ExifInterface.ORIENTATION_NORMAL
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+}
+
+private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+            matrix.setRotate(180f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(-90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+        else -> return bitmap
+    }
+    return runCatching {
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }.getOrDefault(bitmap)
 }

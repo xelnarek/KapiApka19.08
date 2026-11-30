@@ -420,10 +420,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        val currentUserName = activeUser.value
         isLoggedIn.value = false
         isAdminState.value = false
         prefs.edit().putBoolean("is_logged_in", false).putBoolean("is_admin", false).apply()
-        addAuditLog("LOGOUT", "Wylogowano użytkownika: ${activeUser.value}")
+        addAuditLog("LOGOUT", "Wylogowano użytkownika: $currentUserName")
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    androidx.credentials.CredentialManager.create(getApplication())
+                        .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
+                }
+                runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().signOut() }
+            }
+        }
     }
 
     fun setGeminiApiKey(key: String) {
@@ -2786,6 +2796,115 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             rawZplOverride = defaultTpl.customRawZplOverride,
             isCustomBlockMode = defaultTpl.isCustomBlockMode,
             customDesign = defaultTpl.customDesign ?: com.example.data.ZebraDefaultTemplates.defaultCustomDesign()
+        )
+    }
+
+    fun openPrintEditorForGateDispatch(
+        dispatch: com.example.gate.GateDispatch,
+        units: List<com.example.gate.GateDispatchUnitItem>
+    ) {
+        val nowTime = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        val codesList = units.map { item ->
+            val mark = if (item.loadedAt != null) "[OK]" else "[  ]"
+            "$mark ${item.unit.externalCode} (${item.unit.unitType})"
+        }
+        val manifestQr = buildString {
+            append("GATE|WYD:${dispatch.reference}|POJ:${dispatch.vehicle}")
+            if (dispatch.driver.isNotBlank()) append("|KIER:${dispatch.driver}")
+            append("|SZT:${dispatch.loadedCount}/${dispatch.unitCount}|")
+            append(units.joinToString(",") { it.unit.externalCode }.take(180))
+        }
+        val blocks = mutableListOf(
+            com.example.data.LabelBlock(
+                id = "gd_hdr",
+                type = com.example.data.LabelBlockType.HEADER_BANNER,
+                text = "ETYKIETA ZBIORCZA WYDANIA GATE",
+                align = com.example.data.LabelTextAlign.LEFT,
+                fontSize = com.example.data.LabelFontSize.S,
+                bannerStyle = com.example.data.BannerVisualStyle.PLAIN_BOLD
+            ),
+            com.example.data.LabelBlock(
+                id = "gd_ref",
+                type = com.example.data.LabelBlockType.HEADER_BANNER,
+                text = "{{AWB}}",
+                align = com.example.data.LabelTextAlign.CENTER,
+                fontSize = com.example.data.LabelFontSize.L,
+                bannerStyle = com.example.data.BannerVisualStyle.INVERTED_SOLID
+            ),
+            com.example.data.LabelBlock(
+                id = "gd_kv1",
+                type = com.example.data.LabelBlockType.KEY_VALUE_ROW,
+                text = "POJAZD / KONTENER",
+                secondaryLabel = "{{SECTOR}}",
+                secondaryValue = "KIEROWCA | ${dispatch.driver.ifBlank { "---" }}"
+            ),
+            com.example.data.LabelBlock(
+                id = "gd_kv2",
+                type = com.example.data.LabelBlockType.KEY_VALUE_ROW,
+                text = "ZAŁADUNEK",
+                secondaryLabel = "${dispatch.loadedCount}/${dispatch.unitCount} szt.",
+                secondaryValue = "STATUS | ${if (dispatch.completedAt != null) "ZAMKNIĘTE" else "AKTYWNE"}"
+            ),
+            com.example.data.LabelBlock(
+                id = "gd_qr",
+                type = com.example.data.LabelBlockType.BARCODE,
+                secondaryLabel = "MANIFEST WYDANIA (QR)",
+                barcodeSymbology = com.example.service.BarcodeSymbology.QR_CODE,
+                barcodeData = manifestQr,
+                barcodeModuleWidth = 4,
+                align = com.example.data.LabelTextAlign.CENTER,
+                barcodeShowHumanText = false
+            )
+        )
+        codesList.chunked(2).take(5).forEachIndexed { idx, chunk ->
+            blocks += com.example.data.LabelBlock(
+                id = "gd_u_$idx",
+                type = com.example.data.LabelBlockType.TEXT,
+                text = chunk.joinToString("  •  "),
+                align = com.example.data.LabelTextAlign.LEFT,
+                fontSize = com.example.data.LabelFontSize.XS
+            )
+        }
+        if (codesList.size > 10) {
+            blocks += com.example.data.LabelBlock(
+                id = "gd_more",
+                type = com.example.data.LabelBlockType.TEXT,
+                text = "... oraz ${codesList.size - 10} kolejnych jednostek",
+                align = com.example.data.LabelTextAlign.LEFT,
+                fontSize = com.example.data.LabelFontSize.XS
+            )
+        }
+        blocks += com.example.data.LabelBlock(
+            id = "gd_meta",
+            type = com.example.data.LabelBlockType.TEXT,
+            text = "OP: {{OPERATOR}} • {{TIME}}",
+            align = com.example.data.LabelTextAlign.LEFT,
+            fontSize = com.example.data.LabelFontSize.XS
+        )
+
+        val customDesign = com.example.data.CustomLabelDesign(
+            borderStyle = com.example.data.LabelBorderStyle.THIN,
+            marginDots = 22,
+            density = com.example.data.LabelDensityPreset.COMPACT,
+            blocks = blocks
+        )
+        activePrintDraft.value = com.example.data.PrintLabelDraft(
+            awb = dispatch.reference,
+            carrier = "WYDANIE",
+            sector = dispatch.vehicle,
+            colliIndex = maxOf(1, dispatch.loadedCount),
+            colliTotal = maxOf(1, dispatch.unitCount),
+            weightKg = null,
+            operatorName = activeUser.value,
+            timestamp = nowTime,
+            note = "Pojazd: ${dispatch.vehicle} • ${dispatch.loadedCount}/${dispatch.unitCount} jedn.",
+            locationSlot = dispatch.vehicle,
+            referenceCode = dispatch.reference,
+            headerText = "GATE • WYDANIE ZBIORCZE",
+            copies = 1,
+            templateId = "custom_barcode_studio",
+            isCustomBlockMode = true,
+            customDesign = customDesign
         )
     }
 

@@ -23,7 +23,11 @@ class FirestoreRepository {
 
     private val db: FirebaseFirestore? by lazy { 
         if (isFirebaseInitialized) {
-            try { FirebaseFirestore.getInstance() } catch (e: Throwable) { null }
+            try {
+                val app = FirebaseApp.getInstance()
+                val dbId = app.applicationContext.getString(com.example.R.string.firestore_database_id)
+                FirebaseFirestore.getInstance(app, dbId)
+            } catch (e: Throwable) { null }
         } else null 
     }
     private val packagesRef by lazy { db?.collection("packages") }

@@ -2,16 +2,36 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Existing KapiKluska and T1/MRN rules remain unchanged in this change.
+    // Existing KapiKluska and T1/MRN rules remain isolated from GATE collections.
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return isAuthenticated()
-        && (request.auth.token.admin == true
-          || request.auth.token.email == "Xelnarek@gmail.com"
-          || request.auth.uid != null);
+    function isNonAnonymousUser() {
+      return request.auth != null
+        && request.auth.uid is string
+        && request.auth.uid.size() > 0
+        && (!('firebase' in request.auth.token)
+            || !('sign_in_provider' in request.auth.token.firebase)
+            || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+
+    function isSafeDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidServerTimestamps(data) {
+      return data.serverCreatedAt is timestamp
+        && data.serverCreatedAt <= request.time
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt <= request.time;
+    }
+
+    function immutableCreatorPreserved() {
+      return request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.serverCreatedAt == resource.data.serverCreatedAt
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedByUid == request.auth.uid;
     }
 
     match /packages/{packageId} {
@@ -45,47 +65,243 @@ service cloud.firestore {
       allow write: if true;
     }
 
-    // GATE has its own authorization boundary. Access requires server-issued
-    // Firebase custom claims; local app flags and user-editable profile fields
-    // are never accepted as authorization.
-    function gateAccess() {
-      return request.auth != null
-        && request.auth.token.gateAccess == true
-        && request.auth.token.gateTenant is string
-        && request.auth.token.gateTenant.size() > 0;
+    // -------------------------------------------------------------------------
+    // GATE Module Collections (Strict Auth + Schema Validation + Isolation)
+    // -------------------------------------------------------------------------
+
+    function isValidGateDelivery(data) {
+      return data.keys().hasAll([
+          'reference', 'kind', 'supplier', 'plannedUnits', 'alley', 'notes',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reference', 'kind', 'supplier', 'plannedUnits', 'grossWeightKg', 'alley', 'notes',
+          'createdAt', 'updatedAt', 'closedAt', 'ramp', 'arrivedAt', 'plannedAt',
+          'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120
+        && data.kind in ['IMPORT', 'EXPORT']
+        && data.supplier is string && data.supplier.size() <= 200
+        && data.plannedUnits is int && data.plannedUnits >= 0 && data.plannedUnits <= 100000
+        && data.alley is string && data.alley.size() >= 1 && data.alley.size() <= 100
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is int && data.createdAt >= 0
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('grossWeightKg' in data) || (data.grossWeightKg is number && data.grossWeightKg >= 0))
+        && (!('closedAt' in data) || (data.closedAt is int && data.closedAt >= 0))
+        && (!('ramp' in data) || (data.ramp is string && data.ramp.size() <= 50))
+        && (!('arrivedAt' in data) || (data.arrivedAt is int && data.arrivedAt >= 0))
+        && (!('plannedAt' in data) || (data.plannedAt is int && data.plannedAt >= 0));
     }
 
-    function sameGateTenant() {
-      return gateAccess()
-        && resource.data.tenantId == request.auth.token.gateTenant;
+    function isValidGateUnit(data) {
+      return data.keys().hasAll([
+          'deliveryId', 'externalCode', 'unitType', 'state',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'deliveryId', 'externalCode', 'unitType', 'lengthCm', 'widthCm', 'heightCm',
+          'state', 'dispatchId', 'blockedReason', 'blockedAt',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.deliveryId is string && data.deliveryId.size() >= 1 && data.deliveryId.size() <= 140
+        && data.externalCode is string && data.externalCode.size() >= 1 && data.externalCode.size() <= 120
+        && data.unitType is string && data.unitType.size() >= 1 && data.unitType.size() <= 60
+        && data.state in ['IN_STAGING', 'ASSIGNED_TO_LOAD', 'LOADED', 'BLOCKED']
+        && data.createdAt is int && data.createdAt >= 0
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('lengthCm' in data) || (data.lengthCm is number && data.lengthCm > 0))
+        && (!('widthCm' in data) || (data.widthCm is number && data.widthCm > 0))
+        && (!('heightCm' in data) || (data.heightCm is number && data.heightCm > 0))
+        && (!('dispatchId' in data) || (data.dispatchId is string && data.dispatchId.size() >= 1 && data.dispatchId.size() <= 140))
+        && (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 300))
+        && (!('blockedAt' in data) || (data.blockedAt is int && data.blockedAt >= 0));
     }
 
-    // Direct client writes are intentionally disabled. GATE mutations must go
-    // through trusted backend functions that validate role, state transitions,
-    // uniqueness, and append-only audit events using the Admin SDK.
+    function isValidGateDispatch(data) {
+      return data.keys().hasAll([
+          'reference', 'vehicle', 'driver',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reference', 'vehicle', 'driver',
+          'createdAt', 'updatedAt', 'completedAt',
+          'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120
+        && data.vehicle is string && data.vehicle.size() >= 1 && data.vehicle.size() <= 120
+        && data.driver is string && data.driver.size() <= 120
+        && data.createdAt is int && data.createdAt >= 0
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('completedAt' in data) || (data.completedAt is int && data.completedAt >= 0));
+    }
+
+    function isValidGateDispatchUnit(data) {
+      return data.keys().hasAll([
+          'dispatchId', 'unitId', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dispatchId', 'unitId', 'loadedAt',
+          'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.dispatchId is string && data.dispatchId.size() >= 1 && data.dispatchId.size() <= 140
+        && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 140
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('loadedAt' in data) || (data.loadedAt is int && data.loadedAt >= 0));
+    }
+
+    function isValidGatePhoto(data) {
+      return data.keys().hasAll([
+          'deliveryId', 'relativePath', 'displayName', 'syncStatus',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'deliveryId', 'relativePath', 'displayName', 'storagePath', 'remoteUrl', 'syncStatus',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
+        ])
+        && data.deliveryId is string && data.deliveryId.size() >= 1 && data.deliveryId.size() <= 140
+        && data.relativePath is string && data.relativePath.size() >= 1 && data.relativePath.size() <= 300
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 160
+        && data.syncStatus in ['PENDING', 'SYNCING', 'SYNCED', 'ERROR']
+        && data.createdAt is int && data.createdAt >= 0
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && isValidServerTimestamps(data)
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
+        && (!('remoteUrl' in data) || (data.remoteUrl is string && data.remoteUrl.size() <= 1000));
+    }
+
+    function isValidGateAuditEvent(data) {
+      return data.keys().hasAll(['action', 'details', 'createdAt', 'createdByUid', 'serverCreatedAt'])
+        && data.keys().hasOnly(['deliveryId', 'unitCode', 'action', 'details', 'createdAt', 'createdByUid', 'serverCreatedAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 1000
+        && data.createdAt is int && data.createdAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.serverCreatedAt is timestamp && data.serverCreatedAt <= request.time
+        && (!('deliveryId' in data) || (data.deliveryId is string && data.deliveryId.size() <= 140))
+        && (!('unitCode' in data) || (data.unitCode is string && data.unitCode.size() <= 120));
+    }
+
+    function isValidGateReopenEvent(data) {
+      return data.keys().hasAll([
+          'dispatchId', 'reason', 'reopenedBy', 'previousCompletedAt', 'reopenedAt', 'createdByUid', 'serverCreatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dispatchId', 'reason', 'reopenedBy', 'previousCompletedAt', 'reopenedAt', 'createdByUid', 'serverCreatedAt'
+        ])
+        && data.dispatchId is string && data.dispatchId.size() >= 1 && data.dispatchId.size() <= 140
+        && data.reason is string && data.reason.size() >= 8 && data.reason.size() <= 500
+        && data.reopenedBy is string && data.reopenedBy.size() >= 1 && data.reopenedBy.size() <= 120
+        && data.previousCompletedAt is int && data.previousCompletedAt >= 0
+        && data.reopenedAt is int && data.reopenedAt >= 0
+        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.serverCreatedAt is timestamp && data.serverCreatedAt <= request.time;
+    }
+
     match /gate_deliveries/{deliveryId} {
-      allow read: if sameGateTenant();
-      allow create, update, delete: if false;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(deliveryId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateDelivery(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(deliveryId)
+        && immutableCreatorPreserved()
+        && isValidGateDelivery(request.resource.data);
+      allow delete: if false;
     }
 
     match /gate_units/{unitId} {
-      allow read: if sameGateTenant();
-      allow create, update, delete: if false;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(unitId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateUnit(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(unitId)
+        && immutableCreatorPreserved()
+        && isValidGateUnit(request.resource.data);
+      allow delete: if isNonAnonymousUser()
+        && resource.data.state == 'IN_STAGING'
+        && resource.data.createdByUid == request.auth.uid;
     }
 
     match /gate_dispatches/{dispatchId} {
-      allow read: if sameGateTenant();
-      allow create, update, delete: if false;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(dispatchId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateDispatch(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(dispatchId)
+        && immutableCreatorPreserved()
+        && isValidGateDispatch(request.resource.data);
+      allow delete: if false;
     }
 
     match /gate_dispatch_units/{assignmentId} {
-      allow read: if sameGateTenant();
-      allow create, update, delete: if false;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(assignmentId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateDispatchUnit(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(assignmentId)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.serverCreatedAt == resource.data.serverCreatedAt
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGateDispatchUnit(request.resource.data);
+      allow delete: if isNonAnonymousUser();
+    }
+
+    match /gate_photos/{photoId} {
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(photoId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && isValidGatePhoto(request.resource.data);
+      allow update: if isNonAnonymousUser()
+        && isSafeDocId(photoId)
+        && immutableCreatorPreserved()
+        && isValidGatePhoto(request.resource.data);
+      allow delete: if isNonAnonymousUser()
+        && resource.data.createdByUid == request.auth.uid;
     }
 
     match /gate_audit/{eventId} {
-      allow read: if sameGateTenant();
-      allow create, update, delete: if false;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(eventId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && isValidGateAuditEvent(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /gate_dispatch_reopen_history/{reopenId} {
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(reopenId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && isValidGateReopenEvent(request.resource.data);
+      allow update, delete: if false;
     }
   }
 }

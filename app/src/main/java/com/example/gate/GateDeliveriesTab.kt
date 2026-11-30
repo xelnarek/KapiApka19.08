@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -29,15 +30,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -48,7 +46,9 @@ internal fun GateDeliveriesTab(
     selectedDelivery: GateDelivery?,
     units: List<GateUnit>,
     photos: List<GatePhoto>,
+    photosByDelivery: Map<String, List<GatePhoto>>,
     canReceive: Boolean,
+    canModifyBlock: Boolean,
     busy: Boolean,
     scannedCodeInput: String,
     onScannedCodeConsumed: () -> Unit,
@@ -74,6 +74,8 @@ internal fun GateDeliveriesTab(
         heightCm: Double?
     ) -> Unit,
     onRemoveUnit: (unitId: String) -> Unit,
+    onBlockUnit: (GateUnit) -> Unit,
+    onUnblockUnit: (GateUnit) -> Unit,
     onScanUnitCode: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickPhoto: () -> Unit,
@@ -81,7 +83,6 @@ internal fun GateDeliveriesTab(
     onInspectUnit: (GateUnit) -> Unit,
     onPrintUnitLabel: (GateUnit, GateDelivery) -> Unit
 ) {
-    val context = LocalContext.current
     var showCreateForm by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(GateDeliveryFilter.ALL) }
     var searchText by remember { mutableStateOf("") }
@@ -279,6 +280,8 @@ internal fun GateDeliveriesTab(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         filteredDeliveries.forEach { d ->
                             val isSelected = selectedDelivery?.id == d.id
+                            val deliveryPhotos = photosByDelivery[d.id].orEmpty()
+                            val sla = computeDeliveryTimeliness(d)
                             val (statusText, statusColor) = when {
                                 d.closedAt != null -> "ZAMKNIĘTA" to TextMuted
                                 d.arrivedAt != null -> "RAMPA ${d.ramp ?: "—"}" to NeonZostaje
@@ -322,7 +325,8 @@ internal fun GateDeliveriesTab(
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = "Przyjęto: ${d.actualUnits} / Plan: ${d.plannedUnits}",
@@ -338,8 +342,40 @@ internal fun GateDeliveriesTab(
                                         fontSize = 10.5.sp
                                     )
                                 }
-                                d.plannedAt?.let {
-                                    Text("Planowany termin: ${formatGateDateTime(it)}", color = TextMuted, fontSize = 10.sp)
+                                if (d.plannedAt != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Plan: ${formatGateDateTime(d.plannedAt)}", color = TextMuted, fontSize = 10.sp)
+                                        GateDeliverySlaBadge(sla)
+                                    }
+                                }
+                                if (deliveryPhotos.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        deliveryPhotos.take(4).forEachIndexed { idx, p ->
+                                            val extra = if (idx == 3 && deliveryPhotos.size > 4) deliveryPhotos.size - 4 else 0
+                                            GatePhotoThumbnail(
+                                                photo = p,
+                                                extraCount = extra,
+                                                modifier = Modifier.size(44.dp),
+                                                onClick = { onPreviewPhoto(p) }
+                                            )
+                                        }
+                                        Text(
+                                            text = "${deliveryPhotos.size} zdj.",
+                                            color = NeonB25,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -350,6 +386,7 @@ internal fun GateDeliveriesTab(
 
         if (selectedDelivery != null) {
             val isClosed = selectedDelivery.closedAt != null
+            val selectedSla = computeDeliveryTimeliness(selectedDelivery)
             item(key = "gate_selected_delivery_ops_${selectedDelivery.id}") {
                 GateSectionCard(
                     title = "OBSŁUGA DOSTAWY • ${selectedDelivery.reference}",
@@ -365,6 +402,17 @@ internal fun GateDeliveriesTab(
                         )
                     }
                 ) {
+                    if (selectedDelivery.plannedAt != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Plan awizacji: ${formatGateDateTime(selectedDelivery.plannedAt)}", color = TextMuted, fontSize = 10.5.sp)
+                            GateDeliverySlaBadge(selectedSla)
+                        }
+                    }
+
                     if (selectedDelivery.arrivedAt == null) {
                         Text("Przyjazd niepotwierdzony — przypisz rampę, aby odblokować skanowanie jednostek i zdjęcia.", color = NeonWc, fontSize = 11.sp)
                     } else {
@@ -441,28 +489,11 @@ internal fun GateDeliveriesTab(
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(photos, key = { it.id }) { photo ->
-                                val file = resolveGatePhotoFile(context, photo.relativePath)
-                                Box(
-                                    modifier = Modifier
-                                        .size(84.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SurfaceInput)
-                                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                                        .clickable { onPreviewPhoto(photo) }
-                                ) {
-                                    if (file != null) {
-                                        AsyncImage(
-                                            model = file,
-                                            contentDescription = photo.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Text("BRAK", color = TextMuted, fontSize = 10.sp)
-                                        }
-                                    }
-                                }
+                                GatePhotoThumbnail(
+                                    photo = photo,
+                                    modifier = Modifier.size(84.dp),
+                                    onClick = { onPreviewPhoto(photo) }
+                                )
                             }
                         }
                     }
@@ -564,19 +595,29 @@ internal fun GateDeliveriesTab(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             units.forEach { u ->
+                                val stagingAge = remember(u) { computeStagingAge(u) }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(SurfaceInput)
-                                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                                        .border(
+                                            1.dp,
+                                            if (u.state == GateUnitState.BLOCKED) NeonError.copy(alpha = 0.55f) else BorderDark,
+                                            RoundedCornerShape(10.dp)
+                                        )
                                         .clickable { onInspectUnit(u) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(u.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 12.sp)
                                         Text("${u.unitType} • ${formatUnitDimensions(u)}", color = TextMuted, fontSize = 10.sp)
+                                        if (u.state == GateUnitState.BLOCKED && !u.blockedReason.isNullOrBlank()) {
+                                            Text("Blokada: ${u.blockedReason}", color = NeonError, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        } else if (u.state == GateUnitState.IN_STAGING && stagingAge.severity != GateStagingAgeSeverity.NORMAL) {
+                                            GateStagingAgeBadge(stagingAge)
+                                        }
                                     }
                                     GateStatusBadge(gateUnitStateLabel(u.state), gateUnitStateColor(u.state))
                                     IconButton(
@@ -584,6 +625,20 @@ internal fun GateDeliveriesTab(
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(Icons.Filled.Print, contentDescription = "Drukuj etykietę Zebra", tint = NeonB25, modifier = Modifier.size(18.dp))
+                                    }
+                                    if (canModifyBlock && u.state != GateUnitState.LOADED) {
+                                        val isBlocked = u.state == GateUnitState.BLOCKED
+                                        IconButton(
+                                            onClick = { if (isBlocked) onUnblockUnit(u) else onBlockUnit(u) },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isBlocked) Icons.Filled.CheckCircle else Icons.Filled.Block,
+                                                contentDescription = if (isBlocked) "Odblokuj jednostkę" else "Zablokuj jednostkę",
+                                                tint = if (isBlocked) NeonZostaje else NeonError,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                     if (canReceive && !isClosed && u.state == GateUnitState.IN_STAGING && u.dispatchId == null) {
                                         IconButton(
@@ -613,7 +668,7 @@ internal fun GateDeliveriesTab(
                             Spacer(Modifier.width(6.dp))
                             Text("ZAMKNIJ PRZYJĘCIE DOSTAWY", color = NeonWc, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
-                    } else if (isClosed && selectedDelivery.closedAt != null) {
+                    } else if (selectedDelivery.closedAt != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
                             Text(

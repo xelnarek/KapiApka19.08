@@ -1,5 +1,6 @@
 package com.example.gate
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +32,9 @@ internal fun GateTeamAndLogTab(
     users: List<String>,
     roleAssignments: Map<String, Set<String>>,
     auditEvents: List<GateAuditEvent>,
+    cloudSyncSummary: GateCloudSyncSummary,
+    onConnectGoogleAccount: () -> Unit,
+    onSyncCloudNow: () -> Unit,
     onAssignRoles: (String, Set<String>) -> Boolean,
     onMessage: (String) -> Unit
 ) {
@@ -53,6 +62,97 @@ internal fun GateTeamAndLogTab(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item(key = "gate_cloud_sync_card") {
+            GateSectionCard(
+                title = "SYNCHRONIZACJA CHMUROWA GATE (FIREBASE)",
+                subtitle = "Baza SQLite działa offline-first; logowanie Google włącza synchronizację Firestore i Storage.",
+                accent = if (cloudSyncSummary.isSignedIn) NeonZostaje else NeonWc,
+                headerAction = {
+                    Icon(
+                        imageVector = if (cloudSyncSummary.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                        contentDescription = null,
+                        tint = if (cloudSyncSummary.isSignedIn) NeonZostaje else NeonWc,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            ) {
+                if (cloudSyncSummary.isSignedIn) {
+                    Text(
+                        text = "Konto Google: ${cloudSyncSummary.signedInEmail ?: "Połączono"}",
+                        color = NeonZostaje,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Text(
+                        text = "Brak aktywnej sesji Google — zmiany zapisują się bezpiecznie lokalnie w kolejce synchronizacji.",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Text(
+                    text = "Kolejka zapisu: ${cloudSyncSummary.pendingOperations} oper. • Zdjęcia do wysłania: ${cloudSyncSummary.pendingPhotos}" +
+                        (cloudSyncSummary.lastSyncedAt?.let { " • Ostatnio: ${formatGateTimeShort(it)}" } ?: ""),
+                    color = TextMuted,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp
+                )
+                if (!cloudSyncSummary.lastError.isNullOrBlank()) {
+                    Text(
+                        text = cloudSyncSummary.lastError,
+                        color = NeonError,
+                        fontSize = 10.5.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!cloudSyncSummary.isSignedIn) {
+                        Button(
+                            enabled = !cloudSyncSummary.isSyncing,
+                            onClick = onConnectGoogleAccount,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25, contentColor = DarkBackground),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("gate_connect_google_button")
+                        ) {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("POŁĄCZ KONTO GOOGLE", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    } else {
+                        Button(
+                            enabled = !cloudSyncSummary.isSyncing,
+                            onClick = onSyncCloudNow,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("gate_sync_now_button")
+                        ) {
+                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (cloudSyncSummary.isSyncing) "SYNCHRONIZACJA..." else "SYNCHRONIZUJ Z CHMURĄ",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                        OutlinedButton(
+                            enabled = !cloudSyncSummary.isSyncing,
+                            onClick = onConnectGoogleAccount,
+                            border = BorderStroke(1.dp, BorderDark),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("ZMIEŃ KONTO", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         if (isAdmin) {
             item(key = "gate_admin_roles") {
                 GateSectionCard(

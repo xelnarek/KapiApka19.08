@@ -28,16 +28,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -542,20 +545,15 @@ suspend fun performGoogleSignIn(
 ) {
     try {
         val credentialManager = CredentialManager.create(context)
-        val webClientId = try {
-            val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-            if (resId != 0) context.getString(resId) else "779943838263-compute@developer.gserviceaccount.com"
-        } catch (e: Throwable) {
-            "779943838263-compute@developer.gserviceaccount.com"
+        val webClientId = context.getString(R.string.default_web_client_id).trim()
+        if (webClientId.isBlank()) {
+            onError("Brak konfiguracji Google Web Client ID.")
+            return
         }
 
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(webClientId)
-            .build()
-
+        val googleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
         val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
+            .addCredentialOption(googleOption)
             .build()
 
         val result = credentialManager.getCredential(context = context, request = request)
@@ -567,17 +565,26 @@ suspend fun performGoogleSignIn(
             val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
             val idToken = googleIdTokenCredential.idToken
             val authCredential = GoogleAuthProvider.getCredential(idToken, null)
-            val authResult = try {
-                FirebaseAuth.getInstance().signInWithCredential(authCredential).await()
-            } catch (e: Throwable) {
-                null
+            val authResult = FirebaseAuth.getInstance().signInWithCredential(authCredential).await()
+            val user = authResult.user
+            if (user == null || user.isAnonymous) {
+                onError("Logowanie Google nie utworzyło prawidłowej sesji.")
+                return
             }
-            val user = authResult?.user
-            onSuccess(user?.displayName ?: googleIdTokenCredential.displayName, user?.email ?: googleIdTokenCredential.id)
+            onSuccess(
+                user.displayName ?: googleIdTokenCredential.displayName,
+                user.email ?: googleIdTokenCredential.id
+            )
         } else {
-            onSuccess("Operator Google (Lokalny)", "google.user@dta.pl")
+            onError("Nieobsługiwany typ poświadczeń Google.")
         }
+    } catch (_: GetCredentialCancellationException) {
+        Log.w("Auth", "Sign-in cancelled")
+        onError("Logowanie przez Google zostało anulowane.")
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Throwable) {
-        onSuccess("Operator Google (Lokalny)", "operator.google@dta.pl")
+        Log.e("Auth", "Google sign-in failed", e)
+        onError("Nie udało się zalogować przez Google: ${e.localizedMessage ?: "sprawdź połączenie"}")
     }
 }

@@ -1,0 +1,613 @@
+package com.example.gate
+
+import android.content.Context
+import android.util.Log
+import com.example.R
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+private const val MAX_PHOTO_DOWNLOAD_BYTES = 5L * 1024L * 1024L
+
+class GateCloudSyncRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
+        appContext.getString(R.string.firestore_database_id)
+    )
+    private val storage: FirebaseStorage = FirebaseStorage.getInstance()
+
+    fun isSignedInNonAnonymous(): Boolean {
+        val user = auth.currentUser
+        return user != null && !user.isAnonymous
+    }
+
+    fun currentSignedInEmail(): String? {
+        val user = auth.currentUser ?: return null
+        if (user.isAnonymous) return null
+        return user.email ?: user.displayName ?: user.uid
+    }
+
+    fun authStateFlow(): Flow<String?> = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { fa ->
+            val u = fa.currentUser
+            trySend(if (u != null && !u.isAnonymous) (u.email ?: u.displayName ?: u.uid) else null)
+        }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    suspend fun syncNow(store: GateStore): GateResult<String> = withContext(Dispatchers.IO) {
+        val user = auth.currentUser
+        if (user == null || user.isAnonymous) {
+            return@withContext GateResult.Error("Połącz konto Google, aby zsynchronizować dane GATE z chmurą.")
+        }
+        val uid = user.uid
+        var pushedOps = 0
+        var uploadedPhotos = 0
+        var photoWarnings = 0
+
+        try {
+            // 1. Push transactional outbox items to Firestore in order
+            val outboxItems = store.listPendingOutbox(200)
+            for (item in outboxItems) {
+                try {
+                    pushOutboxItem(store, item, uid)
+                    store.markOutboxDone(item.id)
+                    pushedOps++
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    handleFirestoreError(e, item.operation, "${item.entityType}/${item.entityId}")
+                    store.markOutboxFailed(item.id, e.message ?: "Błąd synchronizacji")
+                }
+            }
+
+            // 2. Upload pending local JPEG photos to Firebase Storage & update Firestore doc
+            val pendingPhotos = store.listPendingPhotoUploads()
+            for (photo in pendingPhotos) {
+                val localFile = resolveGatePhotoFile(appContext, photo.relativePath) ?: continue
+                val targetPath = photo.storagePath?.takeIf { it.isNotBlank() }
+                    ?: buildGateStoragePath(photo.deliveryId, photo.id)
+                try {
+                    store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCING, targetPath, photo.remoteUrl)
+                    val ref = storage.reference.child(targetPath)
+                    ref.putBytes(localFile.readBytes()).await()
+                    val downloadUrl = runCatching { ref.downloadUrl.await().toString() }.getOrNull()
+                    store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, targetPath, downloadUrl)
+                    updateRemotePhotoSyncMetadata(photo, uid, targetPath, downloadUrl)
+                    uploadedPhotos++
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    handleFirestoreError(e, "UPLOAD", targetPath)
+                    store.updatePhotoSyncState(photo.id, GateSyncStatus.ERROR, targetPath, photo.remoteUrl)
+                    photoWarnings++
+                }
+            }
+
+            // 3. Pull remote state (parents before children so FK constraints always pass)
+            val deliveriesSnap = firestore.collection(COL_DELIVERIES).get().await()
+            val remoteDeliveries = deliveriesSnap.documents.mapNotNull(::docToDelivery)
+            store.mergeRemoteDeliveries(remoteDeliveries)
+
+            val dispatchesSnap = firestore.collection(COL_DISPATCHES).get().await()
+            val remoteDispatches = dispatchesSnap.documents.mapNotNull(::docToDispatch)
+            store.mergeRemoteDispatches(remoteDispatches)
+
+            val unitsSnap = firestore.collection(COL_UNITS).get().await()
+            val remoteUnits = unitsSnap.documents.mapNotNull(::docToUnit)
+            store.mergeRemoteUnits(remoteUnits)
+
+            val dispatchUnitsSnap = firestore.collection(COL_DISPATCH_UNITS).get().await()
+            val remoteDispatchUnits = dispatchUnitsSnap.documents.mapNotNull { doc ->
+                val dId = doc.getString("dispatchId") ?: return@mapNotNull null
+                val uId = doc.getString("unitId") ?: return@mapNotNull null
+                val loadedAt = doc.getLong("loadedAt")
+                Triple(dId, uId, loadedAt)
+            }
+            store.mergeRemoteDispatchUnits(remoteDispatchUnits)
+
+            val photosSnap = firestore.collection(COL_PHOTOS).get().await()
+            val remotePhotos = photosSnap.documents.mapNotNull(::docToPhoto)
+            store.mergeRemotePhotos(remotePhotos)
+
+            val auditSnap = firestore.collection(COL_AUDIT).limit(200).get().await()
+            val remoteAudit = auditSnap.documents.mapNotNull(::docToAudit)
+            store.mergeRemoteAudit(remoteAudit)
+
+            val reopenSnap = firestore.collection(COL_REOPEN).limit(100).get().await()
+            val remoteReopen = reopenSnap.documents.mapNotNull(::docToReopen)
+            store.mergeRemoteReopenHistory(remoteReopen)
+
+            val summaryMsg = buildString {
+                append("Synchronizacja zakończona (wysłano: $pushedOps")
+                if (uploadedPhotos > 0) append(", zdjęcia: +$uploadedPhotos")
+                if (photoWarnings > 0) append(", błędy zdjęć Storage: $photoWarnings")
+                append(")")
+            }
+            GateResult.Success(summaryMsg)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            handleFirestoreError(e, "SYNC", "gate_*")
+            GateResult.Error(e.message ?: "Nie udało się zsynchronizować danych GATE.")
+        }
+    }
+
+    suspend fun ensurePhotoLocalFile(store: GateStore, photo: GatePhoto): File? = withContext(Dispatchers.IO) {
+        resolveGatePhotoFile(appContext, photo.relativePath)?.let { return@withContext it }
+        if (!isSignedInNonAnonymous()) return@withContext null
+        val storagePath = photo.storagePath?.takeIf { it.isNotBlank() }
+            ?: buildGateStoragePath(photo.deliveryId, photo.id)
+        return@withContext try {
+            val bytes = storage.reference.child(storagePath).getBytes(MAX_PHOTO_DOWNLOAD_BYTES).await()
+            val saved = saveDownloadedGatePhotoBytes(appContext, photo.relativePath, bytes)
+            if (saved != null) {
+                store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, storagePath, photo.remoteUrl)
+            }
+            saved
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            handleFirestoreError(e, "DOWNLOAD", storagePath)
+            null
+        }
+    }
+
+    private suspend fun pushOutboxItem(store: GateStore, item: GateOutboxItem, uid: String) {
+        when (item.entityType) {
+            GateStore.ENTITY_DELIVERY -> {
+                val docRef = firestore.collection(COL_DELIVERIES).document(item.entityId)
+                val delivery = store.getDeliveryById(item.entityId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("reference", delivery.reference)
+                        put("kind", delivery.kind.name)
+                        put("supplier", delivery.supplier)
+                        put("plannedUnits", delivery.plannedUnits)
+                        delivery.grossWeightKg?.let { put("grossWeightKg", it) }
+                        put("alley", delivery.alley)
+                        put("notes", delivery.notes)
+                        put("createdAt", delivery.createdAt)
+                        put("updatedAt", delivery.updatedAt)
+                        delivery.closedAt?.let { put("closedAt", it) }
+                        delivery.ramp?.let { put("ramp", it) }
+                        delivery.arrivedAt?.let { put("arrivedAt", it) }
+                        delivery.plannedAt?.let { put("plannedAt", it) }
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "reference" to delivery.reference,
+                        "kind" to delivery.kind.name,
+                        "supplier" to delivery.supplier,
+                        "plannedUnits" to delivery.plannedUnits,
+                        "grossWeightKg" to (delivery.grossWeightKg ?: FieldValue.delete()),
+                        "alley" to delivery.alley,
+                        "notes" to delivery.notes,
+                        "updatedAt" to delivery.updatedAt,
+                        "closedAt" to (delivery.closedAt ?: FieldValue.delete()),
+                        "ramp" to (delivery.ramp ?: FieldValue.delete()),
+                        "arrivedAt" to (delivery.arrivedAt ?: FieldValue.delete()),
+                        "plannedAt" to (delivery.plannedAt ?: FieldValue.delete()),
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
+
+            GateStore.ENTITY_UNIT -> {
+                val docRef = firestore.collection(COL_UNITS).document(item.entityId)
+                if (item.operation == GateStore.OP_DELETE) {
+                    val existing = docRef.get().await()
+                    if (existing.exists()) {
+                        docRef.delete().await()
+                    }
+                    return
+                }
+                val unit = store.getUnitById(item.entityId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("deliveryId", unit.deliveryId)
+                        put("externalCode", unit.externalCode)
+                        put("unitType", unit.unitType)
+                        unit.lengthCm?.let { put("lengthCm", it) }
+                        unit.widthCm?.let { put("widthCm", it) }
+                        unit.heightCm?.let { put("heightCm", it) }
+                        put("state", unit.state.name)
+                        unit.dispatchId?.let { put("dispatchId", it) }
+                        unit.blockedReason?.let { put("blockedReason", it) }
+                        unit.blockedAt?.let { put("blockedAt", it) }
+                        put("createdAt", unit.createdAt)
+                        put("updatedAt", unit.updatedAt)
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "deliveryId" to unit.deliveryId,
+                        "externalCode" to unit.externalCode,
+                        "unitType" to unit.unitType,
+                        "lengthCm" to (unit.lengthCm ?: FieldValue.delete()),
+                        "widthCm" to (unit.widthCm ?: FieldValue.delete()),
+                        "heightCm" to (unit.heightCm ?: FieldValue.delete()),
+                        "state" to unit.state.name,
+                        "dispatchId" to (unit.dispatchId ?: FieldValue.delete()),
+                        "blockedReason" to (unit.blockedReason ?: FieldValue.delete()),
+                        "blockedAt" to (unit.blockedAt ?: FieldValue.delete()),
+                        "updatedAt" to unit.updatedAt,
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
+
+            GateStore.ENTITY_DISPATCH -> {
+                val docRef = firestore.collection(COL_DISPATCHES).document(item.entityId)
+                val dispatch = store.getDispatchById(item.entityId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("reference", dispatch.reference)
+                        put("vehicle", dispatch.vehicle)
+                        put("driver", dispatch.driver)
+                        put("createdAt", dispatch.createdAt)
+                        put("updatedAt", dispatch.updatedAt)
+                        dispatch.completedAt?.let { put("completedAt", it) }
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "reference" to dispatch.reference,
+                        "vehicle" to dispatch.vehicle,
+                        "driver" to dispatch.driver,
+                        "updatedAt" to dispatch.updatedAt,
+                        "completedAt" to (dispatch.completedAt ?: FieldValue.delete()),
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
+
+            GateStore.ENTITY_DISPATCH_UNIT -> {
+                val docRef = firestore.collection(COL_DISPATCH_UNITS).document(item.entityId)
+                if (item.operation == GateStore.OP_DELETE) {
+                    val existing = docRef.get().await()
+                    if (existing.exists()) docRef.delete().await()
+                    return
+                }
+                val parts = item.entityId.split("_")
+                if (parts.size < 2) return
+                val dispatchId = parts[0]
+                val unitId = parts.drop(1).joinToString("_")
+                val row = store.getDispatchUnitRaw(dispatchId, unitId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("dispatchId", row.first)
+                        put("unitId", row.second)
+                        row.third?.let { put("loadedAt", it) }
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "dispatchId" to row.first,
+                        "unitId" to row.second,
+                        "loadedAt" to (row.third ?: FieldValue.delete()),
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
+
+            GateStore.ENTITY_PHOTO -> {
+                val docRef = firestore.collection(COL_PHOTOS).document(item.entityId)
+                if (item.operation == GateStore.OP_DELETE) {
+                    val existing = docRef.get().await()
+                    if (existing.exists()) {
+                        val sp = existing.getString("storagePath")
+                        if (!sp.isNullOrBlank()) {
+                            runCatching { storage.reference.child(sp).delete().await() }
+                        }
+                        docRef.delete().await()
+                    }
+                    return
+                }
+                val photo = store.getPhotoById(item.entityId) ?: return
+                val existing = docRef.get().await()
+                if (!existing.exists()) {
+                    val data = buildMap<String, Any> {
+                        put("deliveryId", photo.deliveryId)
+                        put("relativePath", photo.relativePath)
+                        put("displayName", photo.displayName)
+                        photo.storagePath?.let { put("storagePath", it) }
+                        photo.remoteUrl?.let { put("remoteUrl", it) }
+                        put("syncStatus", photo.syncStatus.name)
+                        put("createdAt", photo.createdAt)
+                        put("updatedAt", photo.updatedAt)
+                        put("createdByUid", uid)
+                        put("updatedByUid", uid)
+                        put("serverCreatedAt", FieldValue.serverTimestamp())
+                        put("serverUpdatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.set(data).await()
+                } else {
+                    val updates = mapOf<String, Any>(
+                        "deliveryId" to photo.deliveryId,
+                        "relativePath" to photo.relativePath,
+                        "displayName" to photo.displayName,
+                        "storagePath" to (photo.storagePath ?: FieldValue.delete()),
+                        "remoteUrl" to (photo.remoteUrl ?: FieldValue.delete()),
+                        "syncStatus" to photo.syncStatus.name,
+                        "updatedAt" to photo.updatedAt,
+                        "updatedByUid" to uid,
+                        "serverUpdatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updates).await()
+                }
+            }
+
+            GateStore.ENTITY_AUDIT -> {
+                val docRef = firestore.collection(COL_AUDIT).document(item.entityId)
+                if (docRef.get().await().exists()) return
+                val ev = store.getAuditById(item.entityId) ?: return
+                val data = buildMap<String, Any> {
+                    ev.deliveryId?.let { put("deliveryId", it) }
+                    ev.unitCode?.let { put("unitCode", it) }
+                    put("action", ev.action)
+                    put("details", ev.details)
+                    put("createdAt", ev.createdAt)
+                    put("createdByUid", uid)
+                    put("serverCreatedAt", FieldValue.serverTimestamp())
+                }
+                docRef.set(data).await()
+            }
+
+            GateStore.ENTITY_REOPEN -> {
+                val docRef = firestore.collection(COL_REOPEN).document(item.entityId)
+                if (docRef.get().await().exists()) return
+                val ev = store.getReopenById(item.entityId) ?: return
+                val data = mapOf<String, Any>(
+                    "dispatchId" to ev.dispatchId,
+                    "reason" to ev.reason,
+                    "reopenedBy" to ev.reopenedBy,
+                    "previousCompletedAt" to ev.previousCompletedAt,
+                    "reopenedAt" to ev.reopenedAt,
+                    "createdByUid" to uid,
+                    "serverCreatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(data).await()
+            }
+        }
+    }
+
+    private suspend fun updateRemotePhotoSyncMetadata(
+        photo: GatePhoto,
+        uid: String,
+        storagePath: String,
+        downloadUrl: String?
+    ) {
+        val docRef = firestore.collection(COL_PHOTOS).document(photo.id)
+        val existing = docRef.get().await()
+        val now = System.currentTimeMillis()
+        if (!existing.exists()) {
+            val data = buildMap<String, Any> {
+                put("deliveryId", photo.deliveryId)
+                put("relativePath", photo.relativePath)
+                put("displayName", photo.displayName)
+                put("storagePath", storagePath)
+                if (!downloadUrl.isNullOrBlank()) put("remoteUrl", downloadUrl)
+                put("syncStatus", GateSyncStatus.SYNCED.name)
+                put("createdAt", photo.createdAt)
+                put("updatedAt", now)
+                put("createdByUid", uid)
+                put("updatedByUid", uid)
+                put("serverCreatedAt", FieldValue.serverTimestamp())
+                put("serverUpdatedAt", FieldValue.serverTimestamp())
+            }
+            docRef.set(data).await()
+        } else {
+            docRef.update(
+                mapOf<String, Any>(
+                    "storagePath" to storagePath,
+                    "remoteUrl" to (downloadUrl ?: FieldValue.delete()),
+                    "syncStatus" to GateSyncStatus.SYNCED.name,
+                    "updatedAt" to now,
+                    "updatedByUid" to uid,
+                    "serverUpdatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+    }
+
+    private fun docToDelivery(doc: DocumentSnapshot): GateDelivery? {
+        val ref = doc.getString("reference") ?: return null
+        val kindStr = doc.getString("kind") ?: return null
+        val kind = runCatching { GateDeliveryKind.valueOf(kindStr) }.getOrNull() ?: return null
+        val createdAt = doc.getLong("createdAt")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        return GateDelivery(
+            id = doc.id,
+            reference = ref,
+            kind = kind,
+            supplier = doc.getString("supplier").orEmpty(),
+            plannedUnits = (doc.getLong("plannedUnits") ?: 0L).toInt(),
+            grossWeightKg = doc.getDouble("grossWeightKg"),
+            alley = doc.getString("alley").orEmpty(),
+            notes = doc.getString("notes").orEmpty(),
+            createdAt = createdAt,
+            closedAt = doc.getLong("closedAt"),
+            ramp = doc.getString("ramp"),
+            arrivedAt = doc.getLong("arrivedAt"),
+            plannedAt = doc.getLong("plannedAt"),
+            updatedAt = doc.getLong("updatedAt") ?: createdAt
+        )
+    }
+
+    private fun docToUnit(doc: DocumentSnapshot): GateUnit? {
+        val deliveryId = doc.getString("deliveryId") ?: return null
+        val externalCode = doc.getString("externalCode") ?: return null
+        val stateStr = doc.getString("state") ?: return null
+        val state = runCatching { GateUnitState.valueOf(stateStr) }.getOrNull() ?: return null
+        val createdAt = doc.getLong("createdAt")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        return GateUnit(
+            id = doc.id,
+            deliveryId = deliveryId,
+            externalCode = externalCode,
+            unitType = doc.getString("unitType") ?: "PALETA",
+            lengthCm = doc.getDouble("lengthCm"),
+            widthCm = doc.getDouble("widthCm"),
+            heightCm = doc.getDouble("heightCm"),
+            state = state,
+            dispatchId = doc.getString("dispatchId"),
+            createdAt = createdAt,
+            blockedReason = doc.getString("blockedReason"),
+            blockedAt = doc.getLong("blockedAt"),
+            updatedAt = doc.getLong("updatedAt") ?: createdAt
+        )
+    }
+
+    private fun docToDispatch(doc: DocumentSnapshot): GateDispatch? {
+        val ref = doc.getString("reference") ?: return null
+        val vehicle = doc.getString("vehicle") ?: return null
+        val createdAt = doc.getLong("createdAt")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        return GateDispatch(
+            id = doc.id,
+            reference = ref,
+            vehicle = vehicle,
+            driver = doc.getString("driver").orEmpty(),
+            createdAt = createdAt,
+            completedAt = doc.getLong("completedAt"),
+            updatedAt = doc.getLong("updatedAt") ?: createdAt
+        )
+    }
+
+    private fun docToPhoto(doc: DocumentSnapshot): GatePhoto? {
+        val deliveryId = doc.getString("deliveryId") ?: return null
+        val createdAt = doc.getLong("createdAt")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        val syncStatus = runCatching { GateSyncStatus.valueOf(doc.getString("syncStatus") ?: "SYNCED") }
+            .getOrDefault(GateSyncStatus.SYNCED)
+        return GatePhoto(
+            id = doc.id,
+            deliveryId = deliveryId,
+            relativePath = doc.getString("relativePath").orEmpty(),
+            displayName = doc.getString("displayName") ?: "Zdjęcie dostawy",
+            createdAt = createdAt,
+            storagePath = doc.getString("storagePath"),
+            remoteUrl = doc.getString("remoteUrl"),
+            syncStatus = syncStatus,
+            updatedAt = doc.getLong("updatedAt") ?: createdAt
+        )
+    }
+
+    private fun docToAudit(doc: DocumentSnapshot): GateAuditEvent? {
+        val action = doc.getString("action") ?: return null
+        val details = doc.getString("details") ?: return null
+        val createdAt = doc.getLong("createdAt")
+            ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: return null
+        return GateAuditEvent(
+            id = doc.id,
+            deliveryId = doc.getString("deliveryId"),
+            unitCode = doc.getString("unitCode"),
+            action = action,
+            details = details,
+            createdAt = createdAt
+        )
+    }
+
+    private fun docToReopen(doc: DocumentSnapshot): GateDispatchReopenEvent? {
+        val dispatchId = doc.getString("dispatchId") ?: return null
+        val reason = doc.getString("reason") ?: return null
+        val reopenedBy = doc.getString("reopenedBy") ?: return null
+        val previousCompletedAt = doc.getLong("previousCompletedAt") ?: return null
+        val reopenedAt = doc.getLong("reopenedAt") ?: return null
+        return GateDispatchReopenEvent(
+            id = doc.id,
+            dispatchId = dispatchId,
+            reason = reason,
+            reopenedBy = reopenedBy,
+            previousCompletedAt = previousCompletedAt,
+            reopenedAt = reopenedAt
+        )
+    }
+
+    private fun handleFirestoreError(exception: Exception, operationType: String, path: String) {
+        val currentUser = auth.currentUser
+        val providerInfo = currentUser?.providerData?.map {
+            mapOf(
+                "providerId" to it.providerId,
+                "displayName" to it.displayName,
+                "email" to it.email
+            )
+        } ?: emptyList()
+
+        val errorJson = JSONObject().apply {
+            put("error", exception.message ?: exception.javaClass.simpleName)
+            put("operationType", operationType)
+            put("path", path)
+            if (exception is FirebaseFirestoreException) {
+                put("code", exception.code.name)
+            }
+            put("authInfo", JSONObject().apply {
+                put("userId", currentUser?.uid)
+                put("email", currentUser?.email)
+                put("emailVerified", currentUser?.isEmailVerified)
+                put("isAnonymous", currentUser?.isAnonymous)
+                put("providerInfo", providerInfo)
+            })
+        }
+        Log.e("FirestoreError", errorJson.toString())
+    }
+
+    companion object {
+        private const val COL_DELIVERIES = "gate_deliveries"
+        private const val COL_UNITS = "gate_units"
+        private const val COL_DISPATCHES = "gate_dispatches"
+        private const val COL_DISPATCH_UNITS = "gate_dispatch_units"
+        private const val COL_PHOTOS = "gate_photos"
+        private const val COL_AUDIT = "gate_audit"
+        private const val COL_REOPEN = "gate_dispatch_reopen_history"
+    }
+}

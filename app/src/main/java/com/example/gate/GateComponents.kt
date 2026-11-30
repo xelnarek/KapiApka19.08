@@ -5,17 +5,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.ui.components.CameraScannerView
 import com.example.ui.theme.*
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -180,6 +190,135 @@ internal fun GateStatusBadge(
 }
 
 @Composable
+internal fun GateStagingAgeBadge(age: GateStagingAgeInfo) {
+    if (age.label.isBlank()) return
+    val color = when (age.severity) {
+        GateStagingAgeSeverity.OVERDUE -> NeonError
+        GateStagingAgeSeverity.WARNING -> NeonWc
+        GateStagingAgeSeverity.NORMAL -> NeonZostaje
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (age.severity != GateStagingAgeSeverity.NORMAL) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = color, modifier = Modifier.size(11.dp))
+        }
+        Text(
+            text = age.label,
+            color = color,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun GateDeliverySlaBadge(timeliness: GateDeliveryTimeliness) {
+    if (timeliness.status == GateSlaStatus.NO_SCHEDULE) return
+    val color = when (timeliness.status) {
+        GateSlaStatus.DELAYED, GateSlaStatus.OVERDUE_WAITING -> NeonError
+        GateSlaStatus.ON_TIME -> NeonZostaje
+        GateSlaStatus.NO_SCHEDULE -> TextMuted
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(Icons.Filled.Schedule, contentDescription = null, tint = color, modifier = Modifier.size(11.dp))
+        Text(
+            text = timeliness.label,
+            color = color,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun GatePhotoThumbnail(
+    photo: GatePhoto?,
+    extraCount: Int = 0,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val localFile = remember(photo?.id, photo?.relativePath) {
+        photo?.let { resolveGatePhotoFile(context, it.relativePath) }
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceInput)
+            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (localFile != null) {
+            AsyncImage(
+                model = localFile,
+                contentDescription = photo?.displayName ?: "Miniaturka zdjęcia",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CameraAlt,
+                    contentDescription = if (photo == null) "Brak zdjęcia" else photo.displayName,
+                    tint = if (photo == null) TextMuted.copy(alpha = 0.5f) else NeonB25,
+                    modifier = Modifier.size(18.dp)
+                )
+                if (photo != null) {
+                    Text(
+                        text = if (photo.syncStatus == GateSyncStatus.SYNCED) "CHMURA" else "BRAK",
+                        color = TextMuted,
+                        fontSize = 7.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        if (extraCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(DarkBackground.copy(alpha = 0.85f))
+                    .border(1.dp, NeonB25.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "+$extraCount",
+                    color = NeonB25,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GateScannerDialog(
     title: String,
     subtitle: String,
@@ -241,11 +380,23 @@ internal fun GateScannerDialog(
 internal fun GatePhotoPreviewDialog(
     photo: GatePhoto,
     canDelete: Boolean,
+    onEnsureLocalFile: (suspend (GatePhoto) -> File?)? = null,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val photoFile = resolveGatePhotoFile(context, photo.relativePath)
+    var resolvedFile by remember(photo.id, photo.relativePath) {
+        mutableStateOf(resolveGatePhotoFile(context, photo.relativePath))
+    }
+    var downloading by remember(photo.id) { mutableStateOf(false) }
+
+    LaunchedEffect(photo.id, resolvedFile) {
+        if (resolvedFile == null && onEnsureLocalFile != null) {
+            downloading = true
+            resolvedFile = onEnsureLocalFile(photo)
+            downloading = false
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -270,15 +421,28 @@ internal fun GatePhotoPreviewDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(photo.displayName, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(formatGateDateTime(photo.createdAt), color = TextMuted, fontSize = 10.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(formatGateDateTime(photo.createdAt), color = TextMuted, fontSize = 10.sp)
+                            Icon(
+                                imageVector = if (photo.syncStatus == GateSyncStatus.SYNCED) Icons.Filled.CloudDone else Icons.Filled.CloudUpload,
+                                contentDescription = photo.syncStatus.name,
+                                tint = when (photo.syncStatus) {
+                                    GateSyncStatus.SYNCED -> NeonZostaje
+                                    GateSyncStatus.ERROR -> NeonError
+                                    else -> NeonWc
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(photo.syncStatus.name, color = TextMuted, fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily)
+                        }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = "Zamknij podgląd", tint = TextPrimary)
                     }
                 }
-                if (photoFile != null) {
+                if (resolvedFile != null) {
                     AsyncImage(
-                        model = photoFile,
+                        model = resolvedFile,
                         contentDescription = photo.displayName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -296,7 +460,14 @@ internal fun GatePhotoPreviewDialog(
                             .background(SurfaceInput),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Plik zdjęcia niedostępny na urządzeniu.", color = TextMuted, fontSize = 12.sp)
+                        if (downloading) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(color = NeonB25, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                Text("Pobieranie zdjęcia z chmury Firebase...", color = TextSecondary, fontSize = 11.sp)
+                            }
+                        } else {
+                            Text("Plik zdjęcia niedostępny na urządzeniu.", color = TextMuted, fontSize = 12.sp)
+                        }
                     }
                 }
                 Row(
@@ -333,12 +504,67 @@ internal fun GatePhotoPreviewDialog(
 }
 
 @Composable
+internal fun GateBlockUnitDialog(
+    unit: GateUnit,
+    onConfirmBlock: (reason: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var reason by remember(unit.id) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.Block, contentDescription = null, tint = NeonError, modifier = Modifier.size(20.dp))
+                Text("ZABLOKUJ JEDNOSTKĘ", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Jednostka ${unit.externalCode} zostanie oznaczona jako uszkodzona / zablokowana i odpięta od aktywnego wydania.",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                GateTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = "Powód blokady (min. 3 znaki) *",
+                    singleLine = false,
+                    testTagName = "gate_block_reason_input"
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = reason.trim().length >= 3,
+                onClick = { onConfirmBlock(reason.trim()) },
+                colors = ButtonDefaults.buttonColors(containerColor = NeonError, contentColor = Color.White),
+                modifier = Modifier.testTag("gate_confirm_block_button")
+            ) {
+                Text("ZABLOKUJ", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ANULUJ", color = TextMuted)
+            }
+        }
+    )
+}
+
+@Composable
 internal fun GateUnitTraceDialog(
     trace: GateUnitTrace,
+    canModifyBlock: Boolean = false,
+    onToggleBlockUnit: () -> Unit = {},
+    onPreviewPhoto: (GatePhoto) -> Unit = {},
     onPrintLabel: () -> Unit,
     onOpenDelivery: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val stagingAge = remember(trace.unit) { computeStagingAge(trace.unit) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -372,6 +598,32 @@ internal fun GateUnitTraceDialog(
                     )
                 }
 
+                if (trace.unit.state == GateUnitState.BLOCKED) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NeonError.copy(alpha = 0.14f))
+                            .border(1.dp, NeonError.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Block, contentDescription = null, tint = NeonError, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("JEDNOSTKA ZABLOKOWANA (KWARANTANNA)", color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = trace.unit.blockedReason ?: "Brak podanego powodu",
+                                color = TextPrimary,
+                                fontSize = 11.sp
+                            )
+                            trace.unit.blockedAt?.let {
+                                Text("Od: ${formatGateDateTime(it)}", color = TextMuted, fontSize = 9.5.sp)
+                            }
+                        }
+                    }
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -385,11 +637,31 @@ internal fun GateUnitTraceDialog(
                     Text("Dostawa: ${trace.deliveryKind.name} • ${trace.deliveryReference} (${trace.supplier.ifBlank { "brak dostawcy" }})", color = TextSecondary, fontSize = 11.sp)
                     Text("Strefa / alejka: ${trace.alley} • Rampa: ${trace.ramp ?: "—"}", color = NeonWc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Text("Przyjęcie: ${trace.arrivedAt?.let(::formatGateDateTime) ?: "niepotwierdzony"}", color = TextMuted, fontSize = 10.5.sp)
+                    trace.plannedAt?.let { planned ->
+                        Text("Planowane SLA dostawy: ${formatGateDateTime(planned)}", color = TextMuted, fontSize = 10.5.sp)
+                    }
+                    if (trace.unit.state == GateUnitState.IN_STAGING && stagingAge.label.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        GateStagingAgeBadge(stagingAge)
+                    }
                     if (!trace.dispatchReference.isNullOrBlank()) {
                         Text("Wydanie: ${trace.dispatchReference} • Pojazd: ${trace.vehicle ?: "—"}", color = NeonB10, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         Text("Załadunek: ${trace.loadedAt?.let(::formatGateDateTime) ?: "oczekuje na skan załadunku"}", color = TextMuted, fontSize = 10.5.sp)
-                    } else {
+                    } else if (trace.unit.state != GateUnitState.BLOCKED) {
                         Text("Wydanie: nieprzypisana (dostępna w strefie)", color = NeonZostaje, fontSize = 10.5.sp)
+                    }
+                }
+
+                if (trace.photos.isNotEmpty()) {
+                    Text("ZDJĘCIA DOSTAWY (${trace.photos.size})", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(trace.photos, key = { it.id }) { photo ->
+                            GatePhotoThumbnail(
+                                photo = photo,
+                                modifier = Modifier.size(64.dp),
+                                onClick = { onPreviewPhoto(photo) }
+                            )
+                        }
                     }
                 }
 
@@ -416,6 +688,32 @@ internal fun GateUnitTraceDialog(
                         Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("DRUKUJ ZEBRA", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (canModifyBlock && trace.unit.state != GateUnitState.LOADED) {
+                    val isBlocked = trace.unit.state == GateUnitState.BLOCKED
+                    OutlinedButton(
+                        onClick = onToggleBlockUnit,
+                        border = BorderStroke(1.dp, if (isBlocked) NeonZostaje.copy(alpha = 0.7f) else NeonError.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gate_trace_block_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (isBlocked) Icons.Filled.CheckCircle else Icons.Filled.Block,
+                            contentDescription = null,
+                            tint = if (isBlocked) NeonZostaje else NeonError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isBlocked) "ODBLOKUJ JEDNOSTKĘ DO STREFY" else "ZABLOKUJ USZKODZONĄ JEDNOSTKĘ",
+                            color = if (isBlocked) NeonZostaje else NeonError,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 

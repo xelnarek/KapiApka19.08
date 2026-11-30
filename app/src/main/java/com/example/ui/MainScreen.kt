@@ -716,6 +716,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             onOpenPrinterConfig = { viewModel.openPrinterConfigDialog() },
                             onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
                                 viewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)
+                            },
+                            onPrintDispatchManifest = { dispatch, dispatchUnits ->
+                                viewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
                             }
                         )
                     }

@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "GateDelivery": {
+      "title": "GateDelivery",
+      "description": "Awizacja i przyjęcie dostawy w module GATE",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "description": "Numer awizacji / referencji" },
+        "kind": { "type": "string", "enum": ["IMPORT", "EXPORT"] },
+        "supplier": { "type": "string" },
+        "plannedUnits": { "type": "integer" },
+        "grossWeightKg": { "type": "number" },
+        "alley": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "closedAt": { "type": "integer" },
+        "ramp": { "type": "string" },
+        "arrivedAt": { "type": "integer" },
+        "plannedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["reference", "kind", "supplier", "plannedUnits", "alley", "notes", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GateUnit": {
+      "title": "GateUnit",
+      "description": "Jednostka logistyczna identyfikowana kodem E-Bramy",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "externalCode": { "type": "string" },
+        "unitType": { "type": "string" },
+        "lengthCm": { "type": "number" },
+        "widthCm": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "state": { "type": "string", "enum": ["IN_STAGING", "ASSIGNED_TO_LOAD", "LOADED", "BLOCKED"] },
+        "dispatchId": { "type": "string" },
+        "blockedReason": { "type": "string" },
+        "blockedAt": { "type": "integer" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deliveryId", "externalCode", "unitType", "state", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GateDispatch": {
+      "title": "GateDispatch",
+      "description": "Operacja wydania i załadunku",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string" },
+        "vehicle": { "type": "string" },
+        "driver": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "completedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "vehicle", "driver", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GateDispatchUnit": {
+      "title": "GateDispatchUnit",
+      "description": "Przypisanie jednostki do wydania i czas załadunku",
+      "type": "object",
+      "properties": {
+        "dispatchId": { "type": "string" },
+        "unitId": { "type": "string" },
+        "loadedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dispatchId", "unitId", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GatePhoto": {
+      "title": "GatePhoto",
+      "description": "Metadane zdjęcia dokumentacji dostawy zsynchronizowanego z Firebase Storage",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "relativePath": { "type": "string" },
+        "displayName": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "remoteUrl": { "type": "string" },
+        "syncStatus": { "type": "string", "enum": ["PENDING", "SYNCING", "SYNCED", "ERROR"] },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deliveryId", "relativePath", "displayName", "syncStatus", "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GateAuditEvent": {
+      "title": "GateAuditEvent",
+      "description": "Niezmienny wpis audytowy operacji GATE",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "unitCode": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "details", "createdAt", "createdByUid", "serverCreatedAt"]
+    },
+    "GateDispatchReopenEvent": {
+      "title": "GateDispatchReopenEvent",
+      "description": "Historia ponownego otwarcia zamkniętego wydania przez kierownika",
+      "type": "object",
+      "properties": {
+        "dispatchId": { "type": "string" },
+        "reason": { "type": "string" },
+        "reopenedBy": { "type": "string" },
+        "previousCompletedAt": { "type": "integer" },
+        "reopenedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dispatchId", "reason", "reopenedBy", "previousCompletedAt", "reopenedAt", "createdByUid", "serverCreatedAt"]
+    }
+  },
+  "firestore": {
+    "/gate_deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/GateDelivery" },
+      "description": "Awizacje i dostawy modułu GATE"
+    },
+    "/gate_units/{unitId}": {
+      "schema": { "$ref": "#/entities/GateUnit" },
+      "description": "Jednostki logistyczne E-Bramy w GATE"
+    },
+    "/gate_dispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/GateDispatch" },
+      "description": "Wydania transportowe GATE"
+    },
+    "/gate_dispatch_units/{assignmentId}": {
+      "schema": { "$ref": "#/entities/GateDispatchUnit" },
+      "description": "Powiązania jednostek z wydaniami GATE"
+    },
+    "/gate_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/GatePhoto" },
+      "description": "Metadane dokumentacji zdjęciowej GATE"
+    },
+    "/gate_audit/{eventId}": {
+      "schema": { "$ref": "#/entities/GateAuditEvent" },
+      "description": "Niezmienny rejestr zdarzeń audytowych GATE"
+    },
+    "/gate_dispatch_reopen_history/{reopenId}": {
+      "schema": { "$ref": "#/entities/GateDispatchReopenEvent" },
+      "description": "Niezmienna historia ponownych otwarć wydań"
+    }
+  }
+}

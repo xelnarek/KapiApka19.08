@@ -3,11 +3,19 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.gate.GateCsvExporter
+import com.example.gate.GateDelivery
 import com.example.gate.GateDeliveryKind
+import com.example.gate.GatePdfExporter
 import com.example.gate.GateResult
+import com.example.gate.GateSlaStatus
+import com.example.gate.GateStagingAgeSeverity
 import com.example.gate.GateStore
+import com.example.gate.GateUnit
 import com.example.gate.GateUnitState
+import com.example.gate.computeDeliveryTimeliness
+import com.example.gate.computeStagingAge
 import com.example.gate.resolveGatePhotoFile
+import com.example.gate.saveDownloadedGatePhotoBytes
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -16,6 +24,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -95,7 +105,7 @@ class GateStoreTest {
         val d = (store.createDelivery("EXP-77", GateDeliveryKind.EXPORT, "Trans", 2, 120.0, "ST-2", "", null, "Anna") as GateResult.Success).value
         store.confirmArrival(d.id, "R-05", "Anna")
         val u1 = (store.addUnit(d.id, "EB-2001", "PALETA", 120.0, 80.0, 100.0, "Anna") as GateResult.Success).value
-        val u2 = (store.addUnit(d.id, "EB-2002", "PALETA", 120.0, 80.0, 100.0, "Anna") as GateResult.Success).value
+        store.addUnit(d.id, "EB-2002", "PALETA", 120.0, 80.0, 100.0, "Anna")
 
         val staging = store.listAvailableStagingUnits()
         assertEquals(2, staging.size)
@@ -154,7 +164,7 @@ class GateStoreTest {
     }
 
     @Test
-    fun `verify photo registration deletion path safety and CSV export`() {
+    fun `verify photo registration deletion path safety and CSV and PDF export`() {
         val d = (store.createDelivery("IMP-CSV", GateDeliveryKind.IMPORT, "Dostawca X", 1, 50.0, "AL-1", "Uwagi", null, "Operator") as GateResult.Success).value
         store.confirmArrival(d.id, "R-1", "Operator")
         store.addUnit(d.id, "EB-3001", "KARTON", null, null, null, "Operator")
@@ -166,6 +176,13 @@ class GateStoreTest {
 
         assertNotNull(resolveGatePhotoFile(context, addedPhoto.relativePath))
         assertNull(resolveGatePhotoFile(context, "../../outside.txt"))
+        assertNull(saveDownloadedGatePhotoBytes(context, "../../outside.jpg", byteArrayOf(1, 2, 3)))
+        val downloaded = saveDownloadedGatePhotoBytes(context, "gate/photos/remote_copy.jpg", byteArrayOf(1, 2, 3, 4))
+        assertNotNull(downloaded)
+        assertTrue(downloaded!!.exists())
+
+        val photoMap = store.listPhotosByDeliveryMap()
+        assertEquals(1, photoMap[d.id]?.size)
 
         val statsBeforeDelete = store.getStats()
         assertEquals(1, statsBeforeDelete.openDeliveries)
@@ -178,9 +195,130 @@ class GateStoreTest {
         assertTrue(csvText.contains("IMP-CSV"))
         assertTrue(csvText.contains("EB-3001"))
 
+        val pdfFile = GatePdfExporter.exportReportPdf(context, store, "Operator Test")
+        assertTrue(pdfFile.exists())
+        assertTrue(pdfFile.length() > 200L)
+        assertTrue(pdfFile.readBytes().copyOfRange(0, 4).decodeToString() == "%PDF")
+
         val deletedPhoto = store.deleteDeliveryPhoto(addedPhoto.id, "Operator")
         assertTrue(deletedPhoto is GateResult.Success)
         assertTrue(store.listDeliveryPhotos(d.id).isEmpty())
         photoFile.delete()
+        downloaded.delete()
+        pdfFile.delete()
+        csvFile.delete()
+    }
+
+    @Test
+    fun `verify quarantine blocking detaches open dispatch rejects loaded and unblocks cleanly`() {
+        val d = (store.createDelivery("IMP-BLK", GateDeliveryKind.IMPORT, "Dostawca Q", 3, 200.0, "AL-2", "", null, "Jan") as GateResult.Success).value
+        store.confirmArrival(d.id, "R-03", "Jan")
+        val uStaging = (store.addUnit(d.id, "EB-B1", "PALETA", null, null, null, "Jan") as GateResult.Success).value
+        val uAssigned = (store.addUnit(d.id, "EB-B2", "PALETA", null, null, null, "Jan") as GateResult.Success).value
+        val uLoaded = (store.addUnit(d.id, "EB-B3", "PALETA", null, null, null, "Jan") as GateResult.Success).value
+
+        // Short reason must fail
+        assertTrue(store.blockUnit(uStaging.id, "ok", "Jan") is GateResult.Error)
+
+        // Block staging unit
+        val blockedStaging = store.blockUnit(uStaging.id, "Zalany karton na palecie", "Jan")
+        assertTrue(blockedStaging is GateResult.Success)
+        assertEquals(GateUnitState.BLOCKED, (blockedStaging as GateResult.Success).value.state)
+        assertEquals(1, store.getStats().blockedUnits)
+
+        // Dispatch cannot include blocked unit
+        assertTrue(store.createDispatch("WYD-BLK-ERR", "WA-11", "", listOf("EB-B1"), "Jan") is GateResult.Error)
+
+        // Create dispatch with B2 and B3, load B3, leave B2 assigned
+        val disp = (store.createDispatch("WYD-BLK", "WA-22", "Kier", listOf("EB-B2", "EB-B3"), "Jan") as GateResult.Success).value
+        assertTrue(store.scanForDispatch(disp.id, "EB-B3", "Jan") is GateResult.Success)
+
+        // Loaded unit cannot be blocked
+        assertTrue(store.blockUnit(uLoaded.id, "Uszkodzenie po załadunku", "Jan") is GateResult.Error)
+
+        // Blocking assigned (not yet loaded) unit detaches it from dispatch
+        val blockedAssigned = store.blockUnit(uAssigned.id, "Pęknięta folia stretch", "Jan")
+        assertTrue(blockedAssigned is GateResult.Success)
+        assertNull((blockedAssigned as GateResult.Success).value.dispatchId)
+        assertNull(store.getDispatchUnitRaw(disp.id, uAssigned.id))
+        assertEquals(1, store.listDispatchUnits(disp.id).size)
+
+        // Unblock returns unit to IN_STAGING
+        val unblocked = store.unblockUnit(uStaging.id, "Przepakowano", "Kierownik")
+        assertTrue(unblocked is GateResult.Success)
+        assertEquals(GateUnitState.IN_STAGING, (unblocked as GateResult.Success).value.state)
+        assertNull(unblocked.value.blockedReason)
+        assertTrue(store.listAvailableStagingUnits().any { it.id == uStaging.id })
+    }
+
+    @Test
+    fun `verify SLA timeliness and same-week staging age alerts`() {
+        val base = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            set(2026, Calendar.MAY, 13, 10, 0, 0) // Wednesday
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val noSched = GateDelivery("d0", "R0", GateDeliveryKind.IMPORT, "S", 1, null, "A", "", base, plannedAt = null)
+        assertEquals(GateSlaStatus.NO_SCHEDULE, computeDeliveryTimeliness(noSched, base).status)
+
+        val onTime = GateDelivery("d1", "R1", GateDeliveryKind.IMPORT, "S", 1, null, "A", "", base, arrivedAt = base + 4 * 60_000L, plannedAt = base)
+        assertEquals(GateSlaStatus.ON_TIME, computeDeliveryTimeliness(onTime, base + 5 * 60_000L).status)
+
+        val delayed = GateDelivery("d2", "R2", GateDeliveryKind.IMPORT, "S", 1, null, "A", "", base, arrivedAt = base + 35 * 60_000L, plannedAt = base)
+        assertEquals(GateSlaStatus.DELAYED, computeDeliveryTimeliness(delayed, base + 40 * 60_000L).status)
+
+        val overdueWaiting = GateDelivery("d3", "R3", GateDeliveryKind.IMPORT, "S", 1, null, "A", "", base, arrivedAt = null, plannedAt = base)
+        assertEquals(GateSlaStatus.OVERDUE_WAITING, computeDeliveryTimeliness(overdueWaiting, base + 20 * 60_000L).status)
+
+        val mondayMorning = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            set(2026, Calendar.MAY, 11, 8, 0, 0) // Monday
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val uFresh = GateUnit("u1", "d1", "EB-1", "PALETA", null, null, null, GateUnitState.IN_STAGING, null, mondayMorning)
+        // +1 day (Tuesday) -> NORMAL
+        assertEquals(GateStagingAgeSeverity.NORMAL, computeStagingAge(uFresh, mondayMorning + 86_400_000L).severity)
+        // +3 days (Thursday same week) -> WARNING
+        assertEquals(GateStagingAgeSeverity.WARNING, computeStagingAge(uFresh, mondayMorning + 3 * 86_400_000L).severity)
+        // +5 days (Saturday same week) -> OVERDUE
+        assertEquals(GateStagingAgeSeverity.OVERDUE, computeStagingAge(uFresh, mondayMorning + 5 * 86_400_000L).severity)
+
+        // Created Sunday night (prev week), checked Monday morning (<12h later) -> OVERDUE due to week rollover
+        val sundayNight = Calendar.getInstance(Locale.forLanguageTag("pl-PL")).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            set(2026, Calendar.MAY, 10, 22, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val uPrevWeek = GateUnit("u2", "d1", "EB-2", "PALETA", null, null, null, GateUnitState.IN_STAGING, null, sundayNight)
+        val crossWeekAge = computeStagingAge(uPrevWeek, mondayMorning)
+        assertFalse(crossWeekAge.sameCalendarWeek)
+        assertEquals(GateStagingAgeSeverity.OVERDUE, crossWeekAge.severity)
+    }
+
+    @Test
+    fun `verify transactional outbox coalescing and conflict-safe remote merge`() {
+        val d = (store.createDelivery("IMP-SYNC", GateDeliveryKind.IMPORT, "Dostawca S", 2, 100.0, "AL-9", "", null, "Jan") as GateResult.Success).value
+        store.confirmArrival(d.id, "R-08", "Jan")
+
+        val pendingBefore = store.listPendingOutbox(50)
+        // Delivery should be coalesced to 1 outbox row, plus audit events
+        assertEquals(1, pendingBefore.count { it.entityType == GateStore.ENTITY_DELIVERY && it.entityId == d.id })
+
+        // Remote delivery update must NOT overwrite local changes while delivery is still in outbox
+        store.mergeRemoteDeliveries(listOf(d.copy(alley = "REMOTE-ALLEY", updatedAt = d.updatedAt + 60_000L)))
+        assertEquals("AL-9", store.getDeliveryById(d.id)?.alley)
+
+        // Drain outbox, then remote newer update should apply
+        pendingBefore.forEach { store.markOutboxDone(it.id) }
+        assertEquals(0, store.countPendingOutbox())
+
+        store.mergeRemoteDeliveries(listOf(d.copy(alley = "REMOTE-ALLEY", updatedAt = d.updatedAt + 60_000L)))
+        assertEquals("REMOTE-ALLEY", store.getDeliveryById(d.id)?.alley)
     }
 }
+

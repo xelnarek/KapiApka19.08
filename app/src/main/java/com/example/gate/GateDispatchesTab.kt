@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.*
@@ -42,6 +43,7 @@ internal fun GateDispatchesTab(
     onCreateDispatch: (reference: String, vehicle: String, driver: String, codes: List<String>) -> Unit,
     onScanForDispatch: (dispatchId: String, code: String) -> Unit,
     onCompleteDispatch: (dispatchId: String) -> Unit,
+    onPrintDispatchManifest: (GateDispatch) -> Unit,
     onSelectReopenDispatch: (GateDispatch?) -> Unit,
     onReopenDispatch: (dispatchId: String, reason: String) -> Unit,
     onRequestScanForCreate: () -> Unit,
@@ -129,7 +131,17 @@ internal fun GateDispatchesTab(
                     GateSectionCard(
                         title = "ZAŁADUNEK: ${activeDispatch.reference} (${activeDispatch.loadedCount}/${activeDispatch.unitCount})",
                         subtitle = "Pojazd / kontener: ${activeDispatch.vehicle}",
-                        accent = NeonZostaje
+                        accent = NeonZostaje,
+                        headerAction = {
+                            IconButton(
+                                onClick = { onPrintDispatchManifest(activeDispatch) },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("gate_print_active_dispatch_manifest")
+                            ) {
+                                Icon(Icons.Filled.Print, contentDescription = "Etykieta zbiorcza Zebra", tint = NeonB25)
+                            }
+                        }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -184,6 +196,20 @@ internal fun GateDispatchesTab(
                             }
                         }
 
+                        OutlinedButton(
+                            enabled = !busy && activeDispatch.unitCount > 0,
+                            onClick = { onPrintDispatchManifest(activeDispatch) },
+                            border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("gate_dispatch_manifest_zebra_button")
+                        ) {
+                            Icon(Icons.Filled.Print, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ETYKIETA ZBIORCZA ZEBRA (MANIFEST)", color = NeonB25, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+
                         HorizontalDivider(color = BorderDark)
                         Text("LISTA JEDNOSTEK WYDANIA", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -222,7 +248,7 @@ internal fun GateDispatchesTab(
             item(key = "gate_create_dispatch") {
                 GateSectionCard(
                     title = "UTWÓRZ NOWE WYDANIE",
-                    subtitle = "Wybierz jednostki ze strefy (${availableStagingUnits.size} dostępnych) lub zeskanuj kody E-Bramy.",
+                    subtitle = "Najstarsze palety w strefie wyświetlane jako pierwsze (reguła załadunku w tym samym tygodniu). Dostępnych: ${availableStagingUnits.size}.",
                     accent = NeonB25
                 ) {
                     GateTextField(dispatchRef, { dispatchRef = it }, "Numer wydania *", testTagName = "gate_dispatch_ref_input")
@@ -232,25 +258,41 @@ internal fun GateDispatchesTab(
                     }
 
                     if (availableStagingUnits.isNotEmpty()) {
-                        Text("DOSTĘPNE W STREFIE (kliknij, aby dodać/usunąć):", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("DOSTĘPNE W STREFIE (FIFO — kliknij, aby dodać/usunąć):", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             availableStagingUnits.take(20).forEach { unit ->
                                 val picked = unit.externalCode in selectedCodesSet
+                                val age = remember(unit) { computeStagingAge(unit) }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(if (picked) NeonZostaje.copy(alpha = 0.14f) else SurfaceInput)
-                                        .border(1.dp, if (picked) NeonZostaje else BorderDark, RoundedCornerShape(9.dp))
+                                        .border(
+                                            1.dp,
+                                            when {
+                                                picked -> NeonZostaje
+                                                age.severity == GateStagingAgeSeverity.OVERDUE -> NeonError.copy(alpha = 0.6f)
+                                                age.severity == GateStagingAgeSeverity.WARNING -> NeonWc.copy(alpha = 0.6f)
+                                                else -> BorderDark
+                                            },
+                                            RoundedCornerShape(9.dp)
+                                        )
                                         .clickable {
                                             val updated = selectedCodesSet.toMutableSet()
                                             if (picked) updated.remove(unit.externalCode) else updated.add(unit.externalCode)
                                             dispatchCodesText = updated.joinToString(", ")
                                         }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(unit.externalCode, color = TextPrimary, style = AwbMonoStyle, fontSize = 11.5.sp)
+                                        if (age.label.isNotBlank()) {
+                                            GateStagingAgeBadge(age)
+                                        }
+                                    }
                                     Text(unit.unitType, color = TextMuted, fontSize = 10.sp)
                                 }
                             }
@@ -299,6 +341,45 @@ internal fun GateDispatchesTab(
                             .testTag("gate_create_dispatch_button")
                     ) {
                         Text("UTWÓRZ WYDANIE (${selectedCodesSet.size} JEDN.)", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        if (closedDispatches.isNotEmpty()) {
+            item(key = "gate_closed_dispatches_manifest") {
+                GateSectionCard(
+                    title = "ZAMKNIĘTE WYDANIA (${closedDispatches.size})",
+                    subtitle = "Wydrukuj etykietę zbiorczą Zebra dla zrealizowanego transportu.",
+                    accent = TextSecondary
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        closedDispatches.take(10).forEach { d ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SurfaceInput)
+                                    .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${d.reference} • ${d.vehicle}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(
+                                        text = "Załadowano: ${d.loadedCount}/${d.unitCount} • ${d.completedAt?.let(::formatGateDateTime) ?: ""}",
+                                        color = TextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onPrintDispatchManifest(d) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Filled.Print, contentDescription = "Etykieta zbiorcza Zebra", tint = NeonB25, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
