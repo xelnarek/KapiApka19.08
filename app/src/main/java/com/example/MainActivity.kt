@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
                                     canReceive = appViewModel.canReceiveGate(),
                                     canDispatch = appViewModel.canDispatchGate(),
                                     canManage = appViewModel.canManageGate(),
-                                    users = appViewModel.allowedUsers.value.toList(),
+                                    users = (appViewModel.allowedUsers.value + appViewModel.activeUser.value).distinct().sorted(),
+                                    roleAssignments = (appViewModel.allowedUsers.value + appViewModel.activeUser.value).associateWith { appViewModel.gateRolesFor(it) },
                                     onAssignRoles = { user, roles -> appViewModel.assignGateRoles(user, roles) }
                                 )
                             } else {
