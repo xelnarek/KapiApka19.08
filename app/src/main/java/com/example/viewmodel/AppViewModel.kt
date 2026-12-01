@@ -1688,7 +1688,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _stagingList.value = _stagingList.value.map { item ->
             if (item.id == id && item.type != "sector") {
                 val newStatus = if (item.flowStatus == "OCZEKIWANIE") "ZOSTAJE" else "OCZEKIWANIE"
-                item.copy(flowStatus = newStatus)
+                item.copy(flowStatus = newStatus, status = "ok", issues = emptyList())
             } else item
         }
     }
@@ -1696,7 +1696,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllStagingStatus(status: String) {
         _stagingList.value = _stagingList.value.map { item ->
             if (item.type != "sector") {
-                item.copy(flowStatus = status)
+                item.copy(flowStatus = status, status = "ok", issues = emptyList())
             } else item
         }
         val label = if (status == "OCZEKIWANIE") "Oczekiwanie" else "Zostaje"
@@ -2506,8 +2506,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         sb.appendLine("Application ID: ${com.example.BuildConfig.APPLICATION_ID}")
         sb.appendLine("Stan Chmury Firestore: ${if (isCloudOnline.value) "ONLINE (Połączono z bazą)" else "OFFLINE (Tryb Lokalny)"}")
         sb.appendLine("Liczba Aktywnych Skanerów: ${activeUsersCount.value}")
-        sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (" + geminiApiKey.value.take(6) + "...)" else "DOMYŚLNY LOKALNY"}")
-        sb.appendLine("Klucz OpenAI TTS API: ${if (openAiKey.value.isNotBlank()) "SKONFIGUROWANY (" + openAiKey.value.take(6) + "...)" else "BRAK (KORZYSTA Z SILNIKA ANDROID TTS PL)"}")
+        sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (UKRYTY)" else "DOMYŚLNY LOKALNY"}")
+        sb.appendLine("Klucz OpenAI TTS API: ${if (openAiKey.value.isNotBlank()) "SKONFIGUROWANY (UKRYTY)" else "BRAK (KORZYSTA Z SILNIKA ANDROID TTS PL)"}")
         sb.appendLine("Tryb Głosu TTS: ${voiceMode.value.uppercase()} (${ttsMode.value})")
         sb.appendLine()
 
