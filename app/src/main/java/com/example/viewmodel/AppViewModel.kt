@@ -81,6 +81,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val activeUsersCount = MutableStateFlow(1)
     val isSyncing = MutableStateFlow(false)
     val packageSyncStatus = MutableStateFlow("Gotowe")
+    private var packageSyncScheduled = false
     val gateRolesRevision = MutableStateFlow(0)
     val carrierScanFilter = MutableStateFlow("ALL") // "ALL", "DHL", "FEDEX"
 
@@ -772,50 +773,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         speak(if (isCloudOnline.value) "Połączono z chmurą LIVE" else "Tryb lokalny offline")
         
-        if (isCloudOnline.value) {
-            viewModelScope.launch {
-                isSyncing.value = true
-                packageSyncStatus.value = "Wysyłanie lokalnych zmian PACZKI…"
-                try {
-                    if (!repository.isAvailable()) {
-                        packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
-                    } else {
-                        // Snapshot first. Only records still identical to the acknowledged snapshot
-                        // are removed, so edits made while a batch is uploading cannot be lost.
-                        val inboundSnapshot = _localInbound.value.toList()
-                        val historySnapshot = _localHistory.value.toList()
-                        val uploadSnapshot = inboundSnapshot + historySnapshot
-                        val acknowledgedIds = withTimeoutOrNull(45_000L) {
-                            repository.syncPackagesBatch(uploadSnapshot)
-                        } ?: emptySet()
+        if (isCloudOnline.value) syncPendingLocalPackages()
+    }
 
-                        val acknowledgedInbound = inboundSnapshot.filter { it.id in acknowledgedIds }
-                        val acknowledgedHistory = historySnapshot.filter { it.id in acknowledgedIds }
-                        if (acknowledgedInbound.isNotEmpty()) {
-                            _localInbound.value = _localInbound.value.filterNot { current ->
-                                acknowledgedInbound.any { uploaded -> uploaded.id == current.id && uploaded == current }
-                            }
-                        }
-                        if (acknowledgedHistory.isNotEmpty()) {
-                            _localHistory.value = _localHistory.value.filterNot { current ->
-                                acknowledgedHistory.any { uploaded -> uploaded.id == current.id && uploaded == current }
-                            }
-                        }
+    private fun syncPendingLocalPackages() {
+        if (!isCloudActive() || packageSyncScheduled) return
+        packageSyncScheduled = true
+        viewModelScope.launch {
+            isSyncing.value = true
+            packageSyncStatus.value = "Wysyłanie lokalnych zmian PACZKI…"
+            var shouldContinue = false
+            try {
+                if (!repository.isAvailable()) {
+                    packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                } else {
+                    // Snapshot first. Only records still identical to the acknowledged snapshot
+                    // are removed, so edits made while a batch is uploading cannot be lost.
+                    val inboundSnapshot = _localInbound.value.toList()
+                    val historySnapshot = _localHistory.value.toList()
+                    val uploadSnapshot = inboundSnapshot + historySnapshot
+                    val acknowledgedIds = withTimeoutOrNull(45_000L) {
+                        repository.syncPackagesBatch(uploadSnapshot)
+                    } ?: emptySet()
 
-                        val pending = _localInbound.value.size + _localHistory.value.size
-                        packageSyncStatus.value = when {
-                            pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
-                            acknowledgedIds.isEmpty() -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
-                            else -> "PACZKI: wysłano " + acknowledgedIds.size + "; pozostało " + pending + " do synchronizacji"
+                    val acknowledgedInbound = inboundSnapshot.filter { it.id in acknowledgedIds }
+                    val acknowledgedHistory = historySnapshot.filter { it.id in acknowledgedIds }
+                    if (acknowledgedInbound.isNotEmpty()) {
+                        _localInbound.value = _localInbound.value.filterNot { current ->
+                            acknowledgedInbound.any { uploaded -> uploaded.id == current.id && uploaded == current }
                         }
                     }
-                } catch (error: Exception) {
-                    Log.e("PackageLocalStore", "Błąd synchronizacji lokalnych PACZEK", error)
-                    packageSyncStatus.value = "Błąd synchronizacji PACZKI: " + (error.localizedMessage ?: "sprawdź połączenie")
-                } finally {
-                    isSyncing.value = false
+                    if (acknowledgedHistory.isNotEmpty()) {
+                        _localHistory.value = _localHistory.value.filterNot { current ->
+                            acknowledgedHistory.any { uploaded -> uploaded.id == current.id && uploaded == current }
+                        }
+                    }
+
+                    val pending = _localInbound.value.size + _localHistory.value.size
+                    packageSyncStatus.value = when {
+                        pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
+                        acknowledgedIds.isEmpty() -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
+                        else -> "PACZKI: wysłano " + acknowledgedIds.size + "; pozostało " + pending + " do synchronizacji"
+                    }
+                    shouldContinue = acknowledgedIds.isNotEmpty() && pending > 0
                 }
+            } catch (error: Exception) {
+                Log.e("PackageLocalStore", "Błąd synchronizacji lokalnych PACZEK", error)
+                packageSyncStatus.value = "Błąd synchronizacji PACZKI: " + (error.localizedMessage ?: "sprawdź połączenie")
+            } finally {
+                isSyncing.value = false
+                packageSyncScheduled = false
             }
+            if (shouldContinue) syncPendingLocalPackages()
         }
     }
 
@@ -855,6 +864,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         .commit()) {
                     Log.e("PackageLocalStore", "Nie udało się utrwalić historii PACZKI")
                 }
+            }
+        }
+
+        // Resume persisted PACZKI uploads after the account signs in or cloud mode is enabled.
+        viewModelScope.launch {
+            combine(isCloudOnline, cloudAuthUid) { online, uid ->
+                online && !uid.isNullOrBlank()
+            }.collect { cloudReady ->
+                if (cloudReady) syncPendingLocalPackages()
             }
         }
 
