@@ -11,6 +11,7 @@ on:
       - '**.kts'
       - '**.xml'
       - 'gradle/**'
+      - '**.json'
       - '.github/workflows/android-build.yml'
 
 permissions:
