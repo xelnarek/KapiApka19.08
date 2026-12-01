@@ -37,16 +37,36 @@ jobs:
           match = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle)
           assert match, "applicationId missing from app/build.gradle.kts"
           package_name = match.group(1)
-          assert config["project_info"]["project_id"] == "round-tracker-6q6d2"
+          expected_package = "com.aistudio.kapikluska.kf5f"
+          expected_project = "kapi-kluska"
+          expected_app_id = "1:779943838263:android:2e1f7946052cc93fc8f5b2"
+          assert package_name == expected_package, f"Expected applicationId {expected_package}, got {package_name}"
+          assert config["project_info"]["project_id"] == expected_project, (
+              f"Expected Firebase project {expected_project}, got {config['project_info']['project_id']}"
+          )
           clients = [
               client for client in config["client"]
               if client["client_info"]["android_client_info"]["package_name"] == package_name
           ]
           assert len(clients) == 1, f"Expected exactly one Firebase Android client for {package_name}"
+          assert clients[0]["client_info"]["mobilesdk_app_id"] == expected_app_id, (
+              "Firebase Android App ID does not match the registered kf5f application"
+          )
           oauth = clients[0].get("oauth_client", [])
-          assert any(item.get("client_type") == 1 for item in oauth), "Android OAuth client is missing"
+          android_oauth = [
+              item for item in oauth
+              if item.get("client_type") == 1
+              and (item.get("android_info") or {}).get("package_name") == package_name
+          ]
+          assert len(android_oauth) == 1, "Exactly one matching Android OAuth client is required"
+          assert len(android_oauth[0].get("android_info", {}).get("certificate_hash", "")) == 40, (
+              "Android OAuth SHA-1 certificate hash is missing or malformed"
+          )
           assert any(item.get("client_type") == 3 for item in oauth), "Web OAuth client is missing"
-          print(f"Firebase Android config OK: {package_name}, project {config['project_info']['project_id']}")
+          print(
+              f"Firebase Android config OK: {package_name}, "
+              f"app {expected_app_id}, project {config['project_info']['project_id']}"
+          )
           PY
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
@@ -85,7 +105,9 @@ jobs:
           EXPECTED_SHA1="$(python3 - <<'PY'
           import json
           config = json.load(open("app/google-services.json"))
-          package_name = "com.aistudio.kapikluska.rt6q"
+          import pathlib, re
+          gradle = pathlib.Path("app/build.gradle.kts").read_text()
+          package_name = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
           for client in config["client"]:
               if client["client_info"]["android_client_info"]["package_name"] != package_name:
                   continue
