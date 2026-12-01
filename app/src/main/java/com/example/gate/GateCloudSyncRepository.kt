@@ -135,8 +135,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_DELIVERIES,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -152,8 +151,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_DISPATCHES,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -170,8 +168,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_UNITS,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -192,8 +189,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_DISPATCH_UNITS,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -209,8 +205,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_PHOTOS,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -225,8 +220,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_DRIVERS,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -241,8 +235,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_AUDIT,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -257,8 +250,7 @@ class GateCloudSyncRepository(context: Context) {
                 GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = COL_REOPEN,
-                    errorMessage = if (allSourcesHealthy) null
-                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                    errorMessage = null
                 )
             }
         }
@@ -497,7 +489,7 @@ class GateCloudSyncRepository(context: Context) {
                         put("supplier", delivery.supplier)
                         put("plannedUnits", delivery.plannedUnits)
                         delivery.grossWeightKg?.let { put("grossWeightKg", it) }
-                        put("alley", delivery.alley)
+                        put("alley", delivery.alley.ifBlank { "ML-10" })
                         put("notes", delivery.notes)
                         put("createdAt", delivery.createdAt)
                         put("updatedAt", delivery.updatedAt)
@@ -536,7 +528,7 @@ class GateCloudSyncRepository(context: Context) {
                         "supplier" to delivery.supplier,
                         "plannedUnits" to delivery.plannedUnits,
                         "grossWeightKg" to (delivery.grossWeightKg ?: FieldValue.delete()),
-                        "alley" to delivery.alley,
+                        "alley" to delivery.alley.ifBlank { "ML-10" },
                         "notes" to delivery.notes,
                         "updatedAt" to delivery.updatedAt,
                         "closedAt" to (delivery.closedAt ?: FieldValue.delete()),
@@ -594,7 +586,7 @@ class GateCloudSyncRepository(context: Context) {
                         cleanWidthCm?.let { put("widthCm", it) }
                         cleanHeightCm?.let { put("heightCm", it) }
                         put("state", unit.state.name)
-                        unit.dispatchId?.let { put("dispatchId", it) }
+                        unit.dispatchId?.takeIf { it.isNotBlank() }?.let { put("dispatchId", it) }
                         unit.blockedReason?.let { put("blockedReason", it) }
                         unit.blockedAt?.let { put("blockedAt", it) }
                         put("origin", cleanOrigin)
@@ -620,7 +612,7 @@ class GateCloudSyncRepository(context: Context) {
                         "widthCm" to (cleanWidthCm ?: FieldValue.delete()),
                         "heightCm" to (cleanHeightCm ?: FieldValue.delete()),
                         "state" to unit.state.name,
-                        "dispatchId" to (unit.dispatchId ?: FieldValue.delete()),
+                        "dispatchId" to (unit.dispatchId?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
                         "blockedReason" to (unit.blockedReason ?: FieldValue.delete()),
                         "blockedAt" to (unit.blockedAt ?: FieldValue.delete()),
                         "origin" to cleanOrigin,

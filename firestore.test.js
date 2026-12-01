@@ -558,3 +558,71 @@ test("Authenticated T1/MRN and GATE snapshot listeners receive remote changes wi
   assert.strictEqual(deliveryData.alley, "LIVE-UPDATED");
   assert.strictEqual(deliveryData.reference, "LIVE-TEST-1");
 });
+
+test("GATE reopen history, gate_user_roles, and shared-email multi-device active_users succeed", async () => {
+  const sharedAccountPhone1 = testEnv.authenticatedContext(ALICE_UID, {
+    email: "ceneo@example.com",
+    email_verified: true,
+  }).firestore();
+  const sharedAccountPhone2 = testEnv.authenticatedContext(ALICE_UID, {
+    email: "ceneo@example.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_piotr_uid", {
+    email: "Xelnarek@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const nowMs = Date.now();
+  const pastTs = new Date(nowMs - 1000);
+
+  // Two phones sharing the same Google account register distinct presence docs
+  await assertSucceeds(
+    sharedAccountPhone1.collection("active_users").doc(`${ALICE_UID}_dev1111_Ceneo`).set({
+      username: "Ceneo",
+      lastActive: nowMs,
+    })
+  );
+  await assertSucceeds(
+    sharedAccountPhone2.collection("active_users").doc(`${ALICE_UID}_dev2222_Ceneo`).set({
+      username: "Ceneo",
+      lastActive: nowMs,
+    })
+  );
+  const presenceSnap = await sharedAccountPhone1.collection("active_users").get();
+  assert.strictEqual(presenceSnap.size, 2);
+
+  // Non-anonymous authenticated users can read and append valid reopen events
+  await assertSucceeds(
+    sharedAccountPhone1.collection("gate_dispatch_reopen_history").doc("reopen-valid-1").set({
+      dispatchId: "disp-1",
+      reason: "Błędnie zeskanowana paleta nr 2",
+      reopenedBy: "Ceneo",
+      previousCompletedAt: nowMs - 10000,
+      reopenedAt: nowMs,
+      createdByUid: ALICE_UID,
+      serverCreatedAt: pastTs,
+    })
+  );
+  await assertSucceeds(sharedAccountPhone2.collection("gate_dispatch_reopen_history").limit(100).get());
+
+  // gate_user_roles readable by all authenticated users, writable only by admin
+  await assertSucceeds(
+    adminDb.collection("gate_user_roles").doc("role_mag01").set({
+      username: "MAG-01",
+      roles: ["RECEIVING", "DISPATCH"],
+      updatedAt: nowMs,
+      updatedByUid: "admin_piotr_uid",
+      serverUpdatedAt: pastTs,
+    })
+  );
+  await assertSucceeds(sharedAccountPhone1.collection("gate_user_roles").get());
+  await assertFails(
+    sharedAccountPhone1.collection("gate_user_roles").doc("role_mag01").set({
+      username: "MAG-01",
+      roles: ["MANAGER"],
+      updatedAt: nowMs,
+      updatedByUid: ALICE_UID,
+      serverUpdatedAt: pastTs,
+    })
+  );
+});

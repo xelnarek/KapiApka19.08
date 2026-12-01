@@ -456,23 +456,33 @@ fun LoginScreen(
                     runCatching { FirebaseAuth.getInstance().currentUser?.email }.getOrNull()
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                         .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = if (!cloudEmail.isNullOrBlank()) {
-                            "Chmura Google połączona: $cloudEmail"
+                            "Chmura Google LIVE: $cloudEmail"
                         } else {
-                            "Chmura Google połączona — wybierz profil operatora"
+                            "Chmura Google połączona — wybierz profil"
                         },
                         color = NeonZostaje,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
                     )
+                    TextButton(
+                        onClick = { viewModel.disconnectGoogleCloud() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("Zmień", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.height(10.dp))

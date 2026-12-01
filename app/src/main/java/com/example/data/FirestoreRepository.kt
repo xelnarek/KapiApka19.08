@@ -180,14 +180,20 @@ class FirestoreRepository {
         )
     }
 
-    suspend fun updateUserPresence(username: String) {
+    suspend fun updateUserPresence(username: String, deviceId: String = "") {
         if (!isAvailable()) return
         runCatching {
             val cleanUser = username.trim()
             if (cleanUser.isBlank()) return
             val uid = currentAuthenticatedUid()
             val sanitizedName = cleanUser.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "op" }
-            val cleanId = if (uid != null) "${uid.take(28)}_$sanitizedName".take(140) else sanitizedName.take(140)
+            val cleanDevice = deviceId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(16)
+            val cleanId = when {
+                uid != null && cleanDevice.isNotBlank() -> "${uid.take(16)}_${cleanDevice}_$sanitizedName".take(140)
+                uid != null -> "${uid.take(28)}_$sanitizedName".take(140)
+                cleanDevice.isNotBlank() -> "${cleanDevice}_$sanitizedName".take(140)
+                else -> sanitizedName.take(140)
+            }
             val data = mapOf(
                 "username" to cleanUser.take(140),
                 "lastActive" to System.currentTimeMillis()

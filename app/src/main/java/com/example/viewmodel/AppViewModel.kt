@@ -145,6 +145,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.edit().putString("active_user", "Admin Piotr").putBoolean("is_logged_in", true).putBoolean("is_admin", true).apply()
                 addAuditLog("LOGIN", "Zalogowano Administratora Piotr")
                 speak("Zalogowano Administrator Piotr")
+                viewModelScope.launch {
+                    if (isCloudActive()) repository.updateUserPresence("Admin Piotr", devicePresenceId)
+                }
                 return null
             } else {
                 speak("Nieprawidłowe hasło administratora")
@@ -164,6 +167,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             prefs.edit().putString("active_user", matchedName).putBoolean("is_logged_in", true).putBoolean("is_admin", false).apply()
             addAuditLog("LOGIN", "Zalogowano operatora: $matchedName ($email)")
             speak("Zalogowano, $matchedName")
+            viewModelScope.launch {
+                if (isCloudActive()) repository.updateUserPresence(matchedName, devicePresenceId)
+            }
             return null
         }
 
@@ -385,6 +391,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
     private val credentialVault = com.example.util.CredentialVault(application)
+    val devicePresenceId: String by lazy {
+        val existing = prefs.getString("device_presence_id", null)?.takeIf { it.isNotBlank() }
+        if (existing != null) existing
+        else {
+            val created = java.util.UUID.randomUUID().toString().replace("-", "").take(10)
+            prefs.edit().putString("device_presence_id", created).apply()
+            created
+        }
+    }
     val allowOpenAiVisionFallback = MutableStateFlow(prefs.getBoolean("allow_openai_vision_fallback", false))
 
     // Toggles & Settings
@@ -620,13 +635,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val currentUserName = activeUser.value
         isLoggedIn.value = false
         isAdminState.value = false
-        userEmail.value = null
+        // Preserve the one-time device Google Cloud session so switching warehouse operators
+        // never drops LIVE sync or asks the next operator to re-authenticate Google.
         prefs.edit()
             .putBoolean("is_logged_in", false)
             .putBoolean("is_admin", false)
-            .remove("active_user_email")
             .apply()
-        addAuditLog("LOGOUT", "Wylogowano użytkownika: $currentUserName")
+        addAuditLog("LOGOUT", "Przełączono / wylogowano operatora: $currentUserName")
+    }
+
+    fun disconnectGoogleCloud() {
+        userEmail.value = null
+        prefs.edit().remove("active_user_email").apply()
+        addAuditLog("CLOUD_DISCONNECT", "Odłączono konto Google chmury")
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 runCatching {
@@ -1134,7 +1155,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 if (isCloudOnline.value && repository.isAvailable()) {
-                    repository.updateUserPresence(activeUser.value)
+                    repository.updateUserPresence(activeUser.value, devicePresenceId)
                 }
                 kotlinx.coroutines.delay(10_000) // 10 second heartbeat
             }

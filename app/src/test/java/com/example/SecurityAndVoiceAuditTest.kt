@@ -293,9 +293,12 @@ class SecurityAndVoiceAuditTest {
     }
 
     @Test
-    fun `Firebase config targets default database and AppViewModel persists workspace and Gate roles`() {
+    fun `Firebase config targets provisioned database and AppViewModel preserves cloud email across operator switch`() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        assertEquals("(default)", application.getString(R.string.firestore_database_id))
+        assertEquals(
+            "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8",
+            application.getString(R.string.firestore_database_id)
+        )
 
         val viewModel = AppViewModel(application)
         viewModel.setSavedWorkspaceModule("PACZKI")
@@ -303,6 +306,12 @@ class SecurityAndVoiceAuditTest {
 
         viewModel.setSavedWorkspaceModule("GATE")
         assertEquals("GATE", viewModel.getSavedWorkspaceModule())
+
+        assertEquals(null, viewModel.loginWithCredentials("Piotr", "1234", "shared-warehouse@example.com"))
+        assertTrue(viewModel.devicePresenceId.isNotBlank())
+        viewModel.logout()
+        assertFalse(viewModel.isLoggedIn.value)
+        assertEquals("shared-warehouse@example.com", viewModel.userEmail.value)
 
         assertEquals(null, viewModel.loginWithCredentials("Piotr", "1234"))
         assertTrue(viewModel.assignGateRoles("MAG-01", setOf("RECEIVING", "DISPATCH")))

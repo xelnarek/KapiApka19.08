@@ -1,5 +1,5 @@
 {
-  "firestore": [{ "database": "(default)", "rules": "firestore.rules" }],
+  "firestore": [{ "database": "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8", "rules": "firestore.rules" }],
   "emulators": {
     "firestore": { "host": "127.0.0.1", "port": 8085 },
     "ui": { "enabled": false }

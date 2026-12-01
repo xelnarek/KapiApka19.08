@@ -904,16 +904,31 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             showProfileDialog = false
                             viewModel.logout()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.16f)),
-                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonB25.copy(alpha = 0.16f)),
+                        border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = NeonError, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("ZMIEŃ KONTO GOOGLE / WYLOGUJ", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("PRZEŁĄCZ OPERATORA (CHMURA LIVE)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            showProfileDialog = false
+                            viewModel.disconnectGoogleCloud()
+                            viewModel.logout()
+                        },
+                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text("ROZŁĄCZ / ZMIEŃ KONTO GOOGLE", color = NeonError, fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
                     }
                 }
             },
