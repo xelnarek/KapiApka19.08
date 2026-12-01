@@ -4,6 +4,7 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 let testEnv;
@@ -393,3 +394,63 @@ test("Paczki active_users presence & multi-user GATE IN_STAGING unit cleanup suc
   await assertFails(aliceDb.collection("gate_units").doc("unit-loaded-1").delete());
 });
 
+
+
+test("Authenticated PACZKI snapshot listener receives a remote write and update without polling", { timeout: 15000 }, async () => {
+  const writerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const observerDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const packageId = "realtime_listener_smoke_1";
+  const writerRef = writerDb.collection("packages").doc(packageId);
+  const observerRef = observerDb.collection("packages").doc(packageId);
+
+  let unsubscribe = () => {};
+  const remoteUpdate = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      unsubscribe();
+      reject(new Error("Second authenticated client did not receive the Firestore snapshot update within 8 seconds."));
+    }, 8000);
+
+    unsubscribe = observerRef.onSnapshot(
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!snapshot.exists) return;
+        const data = snapshot.data();
+        if (data.status === "WYDANE" && data.dest === "B25") {
+          clearTimeout(timeout);
+          unsubscribe();
+          resolve(data);
+        }
+      },
+      (error) => {
+        clearTimeout(timeout);
+        unsubscribe();
+        reject(error);
+      }
+    );
+  });
+
+  await assertSucceeds(writerRef.set({
+    awb: "1234567890123",
+    colli: 2,
+    weight: 1.25,
+    scanned: 0,
+    status: "ZOSTAJE",
+    dest: "PATON",
+    dateIn: "2026-12-01",
+    historyTime: "",
+    source: "MANUAL",
+    colliSource: "MANUAL",
+    weightSource: "MANUAL",
+  }));
+
+  await assertSucceeds(writerRef.update({
+    status: "WYDANE",
+    dest: "B25",
+    historyTime: "2026-12-01 04:00",
+  }));
+
+  const received = await remoteUpdate;
+  assert.strictEqual(received.status, "WYDANE");
+  assert.strictEqual(received.dest, "B25");
+  assert.strictEqual(received.awb, "1234567890123");
+});
