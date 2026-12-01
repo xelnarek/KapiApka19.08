@@ -19,6 +19,7 @@ import com.example.data.WarehouseLogEntry
 import com.example.service.SpeechRecognizerHelper
 import com.example.service.TextToSpeechHelper
 import com.example.util.FileImportHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -817,6 +818,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     shouldContinue = acknowledgedIds.isNotEmpty() && pending > 0
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Log.e("PackageLocalStore", "Błąd synchronizacji lokalnych PACZEK", error)
                 packageSyncStatus.value = "Błąd synchronizacji PACZKI: " + (error.localizedMessage ?: "sprawdź połączenie")
