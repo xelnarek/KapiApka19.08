@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8",
+      "database": "(default)",
       "rules": "firestore.rules"
     }
   ],
