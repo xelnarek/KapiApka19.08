@@ -173,27 +173,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         loginWithCredentials(username, "")
     }
 
-    private fun isCloudActive(): Boolean = isCloudOnline.value && repository.isAvailable()
+    // Track Firebase authentication independently from the local warehouse operator login.
+    // Switching Google accounts (or signing out) restarts PACZKI listeners without an app restart.
+    private val cloudAuthUid: StateFlow<String?> = repository.authStateFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.currentAuthenticatedUid())
+
+    private fun isCloudActive(): Boolean = isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank()
 
     // State Flows
     private val _localInbound = MutableStateFlow<List<PackageModel>>(emptyList())
     @OptIn(ExperimentalCoroutinesApi::class)
-    val inboundPackages: StateFlow<List<PackageModel>> = isCloudOnline.flatMapLatest { online ->
-        if (online && repository.isAvailable()) {
-            repository.getPackagesInbound()
-        } else {
-            _localInbound
-        }
+    val inboundPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
+        online && !uid.isNullOrBlank()
+    }.flatMapLatest { cloudActive ->
+        if (cloudActive) repository.getPackagesInbound() else _localInbound
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _localHistory = MutableStateFlow<List<PackageModel>>(emptyList())
     @OptIn(ExperimentalCoroutinesApi::class)
-    val historyPackages: StateFlow<List<PackageModel>> = isCloudOnline.flatMapLatest { online ->
-        if (online && repository.isAvailable()) {
-            repository.getPackagesHistory()
-        } else {
-            _localHistory
-        }
+    val historyPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
+        online && !uid.isNullOrBlank()
+    }.flatMapLatest { cloudActive ->
+        if (cloudActive) repository.getPackagesHistory() else _localHistory
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Staging list for imports/OCR
@@ -219,9 +220,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val auditLogBuffer = java.util.concurrent.ConcurrentLinkedQueue<WarehouseLogEntry>()
 
     // API Key & Cloud Diagnostics Status
-    val apiKeyStatus: StateFlow<String> = MutableStateFlow(
-        if (repository.isAvailable()) "FIRESTORE OK" else "TYLKO LOKALNIE"
-    ).asStateFlow()
+    val apiKeyStatus: StateFlow<String> = combine(isCloudOnline, cloudAuthUid) { cloudEnabled, uid ->
+        when {
+            !cloudEnabled -> "TYLKO LOKALNIE"
+            uid.isNullOrBlank() -> "WYMAGA LOGOWANIA GOOGLE"
+            else -> "FIRESTORE OK"
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        if (!isCloudOnline.value) "TYLKO LOKALNIE"
+        else if (repository.isAvailable()) "FIRESTORE OK" else "WYMAGA LOGOWANIA GOOGLE"
+    )
 
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)

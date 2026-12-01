@@ -8,12 +8,17 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
@@ -103,11 +108,21 @@ class GateCloudSyncRepository(context: Context) {
         }
 
         val mergeMutex = Mutex()
+        val healthMutex = Mutex()
+        val healthySources = mutableSetOf<String>()
+        val expectedSources = 8
+
+        suspend fun markServerHealth(source: String, serverConfirmed: Boolean): Boolean =
+            healthMutex.withLock {
+                if (serverConfirmed) healthySources.add(source) else healthySources.remove(source)
+                healthySources.size == expectedSources
+            }
+
         var cachedUnits: List<GateUnit> = emptyList()
         var cachedDispatchUnits: List<Triple<String, String, Long?>> = emptyList()
         var cachedPhotos: List<GatePhoto> = emptyList()
 
-        val deliveriesFlow = firestore.collection(COL_DELIVERIES).snapshots().map { snap ->
+        val deliveriesFlow = firestore.collection(COL_DELIVERIES).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDeliveries = snap.documents.mapNotNull(::docToDelivery)
             mergeMutex.withLock {
                 store.mergeRemoteDeliveries(remoteDeliveries)
@@ -115,29 +130,53 @@ class GateCloudSyncRepository(context: Context) {
                 if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
                 if (cachedPhotos.isNotEmpty()) store.mergeRemotePhotos(cachedPhotos)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_DELIVERIES)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_DELIVERIES, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_DELIVERIES,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val dispatchesFlow = firestore.collection(COL_DISPATCHES).snapshots().map { snap ->
+        val dispatchesFlow = firestore.collection(COL_DISPATCHES).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDispatches = snap.documents.mapNotNull(::docToDispatch)
             mergeMutex.withLock {
                 store.mergeRemoteDispatches(remoteDispatches)
                 if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_DISPATCHES)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_DISPATCHES, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_DISPATCHES,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val unitsFlow = firestore.collection(COL_UNITS).snapshots().map { snap ->
+        val unitsFlow = firestore.collection(COL_UNITS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteUnits = snap.documents.mapNotNull(::docToUnit)
             mergeMutex.withLock {
                 cachedUnits = remoteUnits
                 store.mergeRemoteUnits(remoteUnits)
                 if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_UNITS)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_UNITS, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_UNITS,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val dispatchUnitsFlow = firestore.collection(COL_DISPATCH_UNITS).snapshots().map { snap ->
+        val dispatchUnitsFlow = firestore.collection(COL_DISPATCH_UNITS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDispatchUnits = snap.documents.mapNotNull { doc ->
                 val dId = doc.getString("dispatchId") ?: return@mapNotNull null
                 val uId = doc.getString("unitId") ?: return@mapNotNull null
@@ -148,70 +187,158 @@ class GateCloudSyncRepository(context: Context) {
                 cachedDispatchUnits = remoteDispatchUnits
                 store.mergeRemoteDispatchUnits(remoteDispatchUnits)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_DISPATCH_UNITS)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_DISPATCH_UNITS, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_DISPATCH_UNITS,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val photosFlow = firestore.collection(COL_PHOTOS).snapshots().map { snap ->
+        val photosFlow = firestore.collection(COL_PHOTOS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remotePhotos = snap.documents.mapNotNull(::docToPhoto)
             mergeMutex.withLock {
                 cachedPhotos = remotePhotos
                 store.mergeRemotePhotos(remotePhotos)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_PHOTOS)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_PHOTOS, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_PHOTOS,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val driversFlow = firestore.collection(COL_DRIVERS).snapshots().map { snap ->
+        val driversFlow = firestore.collection(COL_DRIVERS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDrivers = snap.documents.mapNotNull(::docToDriver)
             mergeMutex.withLock {
                 store.mergeRemoteDrivers(remoteDrivers)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_DRIVERS)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_DRIVERS, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_DRIVERS,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val auditFlow = firestore.collection(COL_AUDIT).limit(200).snapshots().map { snap ->
+        val auditFlow = firestore.collection(COL_AUDIT).limit(200).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteAudit = snap.documents.mapNotNull(::docToAudit)
             mergeMutex.withLock {
                 store.mergeRemoteAudit(remoteAudit)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_AUDIT)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_AUDIT, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_AUDIT,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
         }
 
-        val reopenFlow = firestore.collection(COL_REOPEN).limit(100).snapshots().map { snap ->
+        val reopenFlow = firestore.collection(COL_REOPEN).limit(100).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteReopen = snap.documents.mapNotNull(::docToReopen)
             mergeMutex.withLock {
                 store.mergeRemoteReopenHistory(remoteReopen)
             }
-            GateRealtimeUpdate(isConnected = true, source = COL_REOPEN)
+            run {
+                val allSourcesHealthy = markServerHealth(COL_REOPEN, !snap.metadata.isFromCache)
+                GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = COL_REOPEN,
+                    errorMessage = if (allSourcesHealthy) null
+                        else "Oczekiwanie na potwierdzenie wszystkich nasłuchów GATE przez serwer."
+                )
+            }
+        }
+
+        val outboxRecoveryFlow = flow<GateRealtimeUpdate> {
+            // Recover queued GATE writes even when one snapshot listener is still reconnecting.
+            while (true) {
+                val user = auth.currentUser
+                if (user != null && !user.isAnonymous) {
+                    try {
+                        pushOutboxAndPhotosInternal(store, user.uid)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        handleFirestoreError(error, "OUTBOX_RETRY", "gate_outbox")
+                    }
+                }
+                delay(20_000L)
+            }
         }
 
         return merge(
-            deliveriesFlow,
-            dispatchesFlow,
-            unitsFlow,
-            dispatchUnitsFlow,
-            photosFlow,
-            driversFlow,
-            auditFlow,
-            reopenFlow
-        ).flowOn(Dispatchers.IO).catch { throwable ->
-            // Two-tier CancellationException unwrapping for snapshots() flows:
-            // preserve pure coroutine cancellations while handling Firestore errors wrapped inside them.
-            val firestoreEx = findFirestoreException(throwable)
-            if (throwable is CancellationException && firestoreEx == null) {
-                throw throwable
-            }
-            val handledEx = firestoreEx ?: (throwable as? Exception ?: Exception(throwable.message, throwable))
-            handleFirestoreError(handledEx, "REALTIME_LISTEN", "gate_*")
-            emit(
-                GateRealtimeUpdate(
-                    isConnected = false,
-                    source = "error",
-                    errorMessage = handledEx.localizedMessage ?: "Błąd nasłuchu czasu rzeczywistego GATE."
-                )
-            )
-        }
+            deliveriesFlow.keepRealtimeListener(COL_DELIVERIES) { markServerHealth(COL_DELIVERIES, false) },
+            dispatchesFlow.keepRealtimeListener(COL_DISPATCHES) { markServerHealth(COL_DISPATCHES, false) },
+            unitsFlow.keepRealtimeListener(COL_UNITS) { markServerHealth(COL_UNITS, false) },
+            dispatchUnitsFlow.keepRealtimeListener(COL_DISPATCH_UNITS) { markServerHealth(COL_DISPATCH_UNITS, false) },
+            photosFlow.keepRealtimeListener(COL_PHOTOS) { markServerHealth(COL_PHOTOS, false) },
+            driversFlow.keepRealtimeListener(COL_DRIVERS) { markServerHealth(COL_DRIVERS, false) },
+            auditFlow.keepRealtimeListener(COL_AUDIT) { markServerHealth(COL_AUDIT, false) },
+            reopenFlow.keepRealtimeListener(COL_REOPEN) { markServerHealth(COL_REOPEN, false) },
+            outboxRecoveryFlow
+        ).flowOn(Dispatchers.IO)
+
     }
 
+    /**
+     * Reconnects a single GATE collection without cancelling sibling listeners.
+     * A normal completion is also treated as a dropped subscription.
+     */
+    private fun Flow<GateRealtimeUpdate>.keepRealtimeListener(
+        source: String,
+        markDisconnected: suspend () -> Boolean
+    ): Flow<GateRealtimeUpdate> = flow {
+        val retryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        var retryAttempt = 0
+
+        while (currentCoroutineContext().isActive) {
+            try {
+                this@keepRealtimeListener.collect { update ->
+                    emit(update)
+                    if (update.isConnected) retryAttempt = 0
+                }
+                if (!currentCoroutineContext().isActive) break
+
+                val allSourcesHealthy = markDisconnected()
+                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                retryAttempt++
+                emit(GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = "$source-reopen",
+                    errorMessage = "Nasłuch $source zakończył się; ponawiam za ${waitMs / 1000}s."
+                ))
+                delay(waitMs)
+            } catch (throwable: Throwable) {
+                val firestoreEx = findFirestoreException(throwable)
+                if (throwable is CancellationException && firestoreEx == null) throw throwable
+                val handled = firestoreEx ?: (throwable as? Exception ?: Exception(throwable.message, throwable))
+                val allSourcesHealthy = markDisconnected()
+                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                retryAttempt++
+                handleFirestoreError(handled, "REALTIME_LISTEN", source)
+                emit(GateRealtimeUpdate(
+                    isConnected = allSourcesHealthy,
+                    source = "$source-reconnect",
+                    errorMessage = "Nasłuch $source przerwany; ponawiam za ${waitMs / 1000}s (${handled.localizedMessage ?: "błąd sieci"})."
+                ))
+                delay(waitMs)
+            }
+        }
+    }
     private fun findFirestoreException(throwable: Throwable?): FirebaseFirestoreException? {
         var cursor: Throwable? = throwable
         while (cursor != null) {

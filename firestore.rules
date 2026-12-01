@@ -20,6 +20,17 @@ service cloud.firestore {
             || request.auth.token.firebase.sign_in_provider != 'anonymous');
     }
 
+    function isAdminUser() {
+      return isNonAnonymousUser() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true)
+        || ('email' in request.auth.token
+            && 'email_verified' in request.auth.token
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == "xelnarek@gmail.com"
+            && request.auth.token.email_verified == true)
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
     function isSafeDocId(id) {
       return id is string && id.size() >= 1 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -38,40 +49,118 @@ service cloud.firestore {
         && request.resource.data.updatedByUid == request.auth.uid;
     }
 
+    function isValidPackage(data) {
+      return data.keys().hasAll(['awb', 'status', 'dest'])
+        && data.keys().hasOnly([
+          'id', 'awb', 'colli', 'weight', 'scanned', 'status', 'dest',
+          'dateIn', 'historyTime', 'source', 'colliSource', 'weightSource'
+        ])
+        && data.awb is string && data.awb.size() >= 6 && data.awb.size() <= 40
+        && data.status in ['ZOSTAJE', 'OCZEKIWANIE', 'WYDANE']
+        && data.dest in ['PATON', 'B25', 'B10', 'WC', 'BRAK']
+        && (!('id' in data) || (data.id is string && data.id.size() <= 140))
+        && (!('colli' in data) || data.colli == null || (data.colli is int && data.colli >= 0 && data.colli <= 100000))
+        && (!('weight' in data) || data.weight == null || (data.weight is number && data.weight >= 0 && data.weight <= 100000))
+        && (!('scanned' in data) || (data.scanned is int && data.scanned >= 0 && data.scanned <= 100000))
+        && (!('dateIn' in data) || (data.dateIn is string && data.dateIn.size() <= 80))
+        && (!('historyTime' in data) || data.historyTime == null || (data.historyTime is string && data.historyTime.size() <= 80))
+        && (!('source' in data) || (data.source is string && data.source.size() <= 40))
+        && (!('colliSource' in data) || (data.colliSource is string && data.colliSource.size() <= 40))
+        && (!('weightSource' in data) || (data.weightSource is string && data.weightSource.size() <= 40));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'type', 'message', 'user'])
+        && data.keys().hasOnly(['id', 'timestamp', 'type', 'message', 'details', 'user'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 140
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 80
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && (!('details' in data) || (data.details is string && data.details.size() <= 2000))
+        && data.user is string && data.user.size() >= 1 && data.user.size() <= 140;
+    }
+
+    function isValidAtypicalRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'documentNumber', 'documentType', 'carrierSide', 'status'])
+        && data.keys().hasOnly([
+          'id', 'documentGroupId', 'documentNumber', 'documentType', 'carrierSide',
+          'packageIndex', 'packageTotal', 'status', 'notes',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.id is string && data.id == recordId && data.id.size() >= 1 && data.id.size() <= 140
+        && data.documentNumber is string && data.documentNumber.size() >= 1 && data.documentNumber.size() <= 120
+        && data.documentType is string && data.documentType.size() >= 1 && data.documentType.size() <= 40
+        && data.carrierSide is string && data.carrierSide.size() >= 1 && data.carrierSide.size() <= 40
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 60
+        && (!('documentGroupId' in data) || (data.documentGroupId is string && data.documentGroupId.size() <= 140))
+        && (!('packageIndex' in data) || (data.packageIndex is int && data.packageIndex >= 1 && data.packageIndex <= 10000))
+        && (!('packageTotal' in data) || (data.packageTotal is int && data.packageTotal >= 1 && data.packageTotal <= 10000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('createdAt' in data) || (data.createdAt is int && data.createdAt >= 0))
+        && (!('updatedAt' in data) || (data.updatedAt is int && data.updatedAt >= 0))
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 140));
+    }
+
+    function isValidGateUserRole(data) {
+      return data.keys().hasAll(['username', 'roles', 'updatedAt', 'updatedByUid', 'serverUpdatedAt'])
+        && data.keys().hasOnly(['username', 'roles', 'updatedAt', 'updatedByUid', 'serverUpdatedAt'])
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 140
+        && data.roles is list && data.roles.size() <= 5
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.serverUpdatedAt is timestamp && data.serverUpdatedAt <= request.time;
+    }
+
+    match /admins/{uid} {
+      allow read: if isNonAnonymousUser() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /gate_user_roles/{roleId} {
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isAdminUser()
+        && isSafeDocId(roleId)
+        && isValidGateUserRole(request.resource.data);
+      allow delete: if isAdminUser() && isSafeDocId(roleId);
+    }
+
     match /packages/{packageId} {
-      allow read: if true;
-      allow create, update: if true;
-      allow delete: if true;
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isNonAnonymousUser()
+        && isSafeDocId(packageId)
+        && isValidPackage(request.resource.data);
+      allow delete: if isNonAnonymousUser() && isSafeDocId(packageId);
     }
 
     match /atypical_records/{recordId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated()
-        && request.resource.data.id == recordId;
-      allow delete: if isAuthenticated()
-        && (request.auth.token.admin == true
-          || (request.auth.token.email == "Xelnarek@gmail.com" && request.auth.token.email_verified == true));
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isNonAnonymousUser()
+        && isSafeDocId(recordId)
+        && isValidAtypicalRecord(request.resource.data, recordId);
+      allow delete: if isAdminUser();
     }
 
     match /audit_logs/{logId} {
-      allow read: if true;
-      allow create: if true;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(logId)
+        && isValidAuditLog(request.resource.data);
       allow update, delete: if false;
     }
 
+    // Legacy unused collections locked down
     match /users/{userId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if false;
     }
 
     match /system_config/{docId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if false;
     }
 
     match /active_users/{userId} {
-      allow read: if true;
-      allow write: if isSafeDocId(userId)
+      allow read: if isNonAnonymousUser();
+      allow write: if isNonAnonymousUser()
+        && isSafeDocId(userId)
         && request.resource.data.keys().hasAll(['username', 'lastActive'])
         && request.resource.data.keys().hasOnly(['username', 'lastActive'])
         && request.resource.data.username is string

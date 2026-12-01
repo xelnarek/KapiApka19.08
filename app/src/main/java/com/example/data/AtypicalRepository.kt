@@ -1,6 +1,14 @@
 package com.example.data
 
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -8,6 +16,7 @@ import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
@@ -33,27 +42,78 @@ class AtypicalRepository {
      */
     fun isAvailable(): Boolean {
         if (firestore == null) return false
-        return runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)
+        return runCatching {
+            FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous && it.uid.isNotBlank() } == true
+        }.getOrDefault(false)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeRecords(): Flow<AtypicalRemoteSnapshot> {
-        val collection = if (isAvailable()) recordsRef else null
-        if (collection == null) {
-            return flowOf(AtypicalRemoteSnapshot(emptyList(), isFromCache = true))
-        }
+        val collection = recordsRef
+            ?: return flowOf(AtypicalRemoteSnapshot(emptyList(), isFromCache = true, isConnected = false,
+                errorMessage = "Firestore nie jest dostępny."))
 
-        return callbackFlow {
-            val registration = collection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                } else if (snapshot != null) {
-                    val records = snapshot.documents.mapNotNull { it.toAtypicalRecord() }
-                    trySend(AtypicalRemoteSnapshot(records, snapshot.metadata.isFromCache))
+        val retryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        return flow {
+            var retryAttempt = 0
+            var lastRecords = emptyList<AtypicalRecord>()
+
+            // Keep the stream alive while auth is being restored. This allows T1/MRN
+            // to reconnect after Google sign-in without requiring an app restart.
+            while (currentCoroutineContext().isActive) {
+                if (!isAvailable()) {
+                    delay(5000L)
+                    continue
                 }
+
+                var serverConfirmed = false
+                try {
+                    callbackFlow {
+                        val registration = collection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                            if (error != null) {
+                                close(error)
+                            } else if (snapshot != null) {
+                                val records = snapshot.documents.mapNotNull { it.toAtypicalRecord() }
+                                trySend(
+                                    AtypicalRemoteSnapshot(
+                                        records = records,
+                                        isFromCache = snapshot.metadata.isFromCache,
+                                        isConnected = true
+                                    )
+                                )
+                            }
+                        }
+                        awaitClose { registration.remove() }
+                    }.collect { snapshot ->
+                        lastRecords = snapshot.records
+                        emit(snapshot)
+                        if (!snapshot.isFromCache) {
+                            serverConfirmed = true
+                            retryAttempt = 0
+                        }
+                    }
+
+                    if (!currentCoroutineContext().isActive) break
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.e("AtypicalRealtime", "T1/MRN listener failed; reconnecting", error)
+                    emit(
+                        AtypicalRemoteSnapshot(
+                            records = lastRecords,
+                            isFromCache = true,
+                            isConnected = false,
+                            errorMessage = error.localizedMessage ?: "Utracono połączenie z rejestrem T1/MRN."
+                        )
+                    )
+                    if (serverConfirmed) retryAttempt = 0
+                }
+
+                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                retryAttempt++
+                delay(waitMs)
             }
-            awaitClose { registration.remove() }
-        }
+        }.flowOn(Dispatchers.IO)
     }
 
     /**

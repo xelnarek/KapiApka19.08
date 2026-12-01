@@ -65,33 +65,39 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
     private var serverSnapshotConfirmed = false
 
     init {
-        if (repository.isAvailable()) {
-            viewModelScope.launch {
-                repository.observeRecords()
-                    .catch { error ->
-                        _syncError.value = error.message ?: "Błąd połączenia z Firestore."
-                        _syncState.value = "BŁĄD SYNCHRONIZACJI"
-                    }
-                    .collect { snapshot ->
-                        if (!cloudEnabled) return@collect
-
-                        // Firestore may first deliver an empty local cache. Never
-                        // replace the local register until the server confirms data.
-                        if (snapshot.isFromCache) {
-                            if (!serverSnapshotConfirmed) _syncState.value = "OCZEKUJE NA SERWER"
-                        } else {
-                            serverSnapshotConfirmed = true
-                            mergeConfirmedRemoteSnapshot(snapshot.records)
-                            synchronizePending()
-                        }
-                    }
-            }
-
-            viewModelScope.launch {
-                while (isActive) {
-                    if (cloudEnabled) synchronizePending()
-                    delay(SYNC_INTERVAL_MS)
+        // Start observing before Google auth is restored. The repository waits for a
+        // valid session and reattaches automatically after sign-in.
+        viewModelScope.launch {
+            repository.observeRecords()
+                .catch { error ->
+                    _syncError.value = error.message ?: "Błąd połączenia z Firestore."
+                    _syncState.value = "PONAWIANIE POŁĄCZENIA"
                 }
+                .collect { snapshot ->
+                    if (!cloudEnabled) return@collect
+                    if (!snapshot.isConnected) {
+                        _syncError.value = snapshot.errorMessage.orEmpty()
+                        _syncState.value = if (hasInternet()) "PONAWIANIE POŁĄCZENIA" else "OFFLINE — KOLEJKA ZACHOWANA"
+                        return@collect
+                    }
+
+                    _syncError.value = ""
+                    // Cache can render immediately, but it is not proof of a server sync.
+                    if (snapshot.isFromCache) {
+                        if (!serverSnapshotConfirmed) _syncState.value = "OCZEKUJE NA SERWER"
+                    } else {
+                        serverSnapshotConfirmed = true
+                        mergeConfirmedRemoteSnapshot(snapshot.records)
+                        synchronizePending()
+                    }
+                }
+        }
+
+        // Retry the local outbox periodically; it is retained until Firestore confirms writes.
+        viewModelScope.launch {
+            while (isActive) {
+                if (cloudEnabled) synchronizePending()
+                delay(SYNC_INTERVAL_MS)
             }
         }
     }

@@ -44,3 +44,22 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up Java 21 for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned Firebase test tools
+        run: npm install --no-save --no-package-lock firebase@13.4.0 firebase-tools@15.37.0 @firebase/rules-unit-testing@6.0.0
+      - name: Run Firestore security rules tests in emulator
+        run: npx --no-install firebase emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
