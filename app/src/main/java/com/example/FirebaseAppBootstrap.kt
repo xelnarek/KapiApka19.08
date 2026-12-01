@@ -3,14 +3,14 @@ package com.example
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 
 /**
- * Initializes the default Firebase app from the non-secret AI Studio app configuration.
+ * Initializes the default Firebase Android app from app/google-services.json.
  *
- * The repository intentionally does not commit google-services.json. Without that file,
- * the Google Services Gradle plugin cannot generate Firebase resources or initialize the
- * default app, which would otherwise make FirebaseAuth/Firestore/Storage unavailable.
+ * The Google Services Gradle plugin generates Android-specific Firebase resources
+ * from this file. Do not initialize the Android process with the Web app ID from
+ * firebase-applet-config.json: Google OAuth and App Check require the registered
+ * Android app identity and signing certificate.
  */
 object FirebaseAppBootstrap {
     private const val TAG = "FirebaseAppBootstrap"
@@ -24,27 +24,19 @@ object FirebaseAppBootstrap {
         if (existingDefaultApp != null) return true
 
         return try {
-            val appId = appContext.getString(R.string.firebase_app_id).trim()
-            val apiKey = appContext.getString(R.string.firebase_api_key).trim()
-            val projectId = appContext.getString(R.string.firebase_project_id).trim()
-            val storageBucket = appContext.getString(R.string.firebase_storage_bucket).trim()
-            val senderId = appContext.getString(R.string.firebase_messaging_sender_id).trim()
-
-            require(appId.isNotBlank()) { "Firebase app ID is missing." }
-            require(apiKey.isNotBlank()) { "Firebase API key is missing." }
-            require(projectId.isNotBlank()) { "Firebase project ID is missing." }
-
-            val options = FirebaseOptions.Builder()
-                .setApplicationId(appId)
-                .setApiKey(apiKey)
-                .setProjectId(projectId)
-                .setStorageBucket(storageBucket)
-                .setGcmSenderId(senderId)
-                .build()
-
-            FirebaseApp.initializeApp(appContext, options) != null
+            val initialized = FirebaseApp.initializeApp(appContext)
+            if (initialized == null) {
+                Log.e(
+                    TAG,
+                    "Firebase default app is not configured. Check app/google-services.json and the Google Services Gradle task."
+                )
+                false
+            } else {
+                Log.i(TAG, "Firebase Android app initialized: ${initialized.options.applicationId}")
+                true
+            }
         } catch (error: Exception) {
-            Log.e(TAG, "Firebase initialization from app configuration failed.", error)
+            Log.e(TAG, "Firebase Android initialization failed.", error)
             false
         }
     }
