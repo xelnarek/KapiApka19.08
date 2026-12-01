@@ -314,13 +314,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             })
         }
     }.toString()
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val historyPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
-        online && !uid.isNullOrBlank()
-    }.flatMapLatest { cloudActive ->
-        if (cloudActive) repository.getPackagesHistory() else _localHistory
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-
     // Staging list for imports/OCR
     private val _stagingList = MutableStateFlow<List<StagedItem>>(emptyList())
     val stagingList: StateFlow<List<StagedItem>> = _stagingList.asStateFlow()
