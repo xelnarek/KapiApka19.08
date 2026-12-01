@@ -37,6 +37,7 @@ class AtypicalRepository {
     private val recordsRef by lazy { firestore?.collection(COLLECTION) }
 
     /** Emits whether a non-anonymous Firebase account is currently authenticated. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun authStateFlow(): Flow<Boolean> = callbackFlow {
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
         if (auth == null) {
