@@ -2101,17 +2101,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * Complete Wipe: Deletes all inbounds, history, staging items, scan histories,
      * audit logs, and fully clears local state as well as remote Firestore collections.
      */
+    /**
+     * Removes only disposable TTS and temporary export artifacts older than maxAgeMs.
+     * Gate camera photos are intentionally protected because they may be waiting for upload.
+     */
+    fun pruneTempCacheFiles(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Int {
+        val cacheDir = getApplication<Application>().cacheDir
+        val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
+        var deletedFiles = 0
+
+        fun pruneExportTree(directory: File) {
+            directory.listFiles()?.forEach { child ->
+                if (child.isDirectory) {
+                    if (child.name != "gate_camera_cache") {
+                        pruneExportTree(child)
+                        // Remove an empty temporary export directory only after its content was pruned.
+                        if (child.name == "exports" && child.listFiles().isNullOrEmpty()) {
+                            child.delete()
+                        }
+                    }
+                } else {
+                    val extension = child.extension.lowercase(Locale.ROOT)
+                    val isTemporaryExport = extension in setOf("csv", "pdf", "html")
+                    val isTemporaryTts = child.name.startsWith("tts_openai_") &&
+                        extension == "mp3"
+                    if ((isTemporaryExport || isTemporaryTts) && child.lastModified() <= cutoff) {
+                        if (child.delete()) deletedFiles++
+                    }
+                }
+            }
+        }
+
+        pruneExportTree(cacheDir)
+        return deletedFiles
+    }
+
     fun refreshAppAndTempCache() {
         viewModelScope.launch(Dispatchers.IO) {
-            // Deliberately clear only transient cache files. Never touch filesDir, Room databases,
-            // local PACZKI snapshots, GATE SQLite/outbox, or Firestore persistence.
-            val cacheDir = getApplication<Application>().cacheDir
-            val removed = cacheDir.listFiles()?.count { file ->
-                runCatching { file.deleteRecursively() }.getOrDefault(false)
-            } ?: 0
+            // Preserve Gate camera cache, databases, app files and Firestore's own persistence.
+            val removed = pruneTempCacheFiles()
             withContext(Dispatchers.Main) {
-                addAuditLog("CACHE_REFRESH", "Odświeżono pamięć tymczasową aplikacji", "Usunięte elementy: $removed")
-                Toast.makeText(getApplication(), "Odświeżono cache tymczasowy. Dane robocze zachowano.", Toast.LENGTH_LONG).show()
+                addAuditLog("CACHE_REFRESH", "Odświeżono pamięć tymczasową aplikacji", "Usunięte pliki: $removed")
+                Toast.makeText(getApplication(), "Odświeżono cache tymczasowy. Zdjęcia GATE i dane robocze zachowano.", Toast.LENGTH_LONG).show()
             }
         }
     }
