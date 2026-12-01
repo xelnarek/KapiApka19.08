@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
+data class PackageSyncAcknowledgement(
+    val uploadedIds: Set<String> = emptySet(),
+    val deletedIds: Set<String> = emptySet()
+)
+
 class FirestoreRepository {
     private val isFirebaseInitialized: Boolean by lazy {
         try {
@@ -224,16 +229,27 @@ class FirestoreRepository {
      * A returned ID means the corresponding batch received a server acknowledgement.
      * Unacknowledged rows must remain in the local snapshot and be retried later.
      */
-    suspend fun syncPackagesBatch(packages: List<PackageModel>): Set<String> {
-        if (!isAvailable() || packages.isEmpty()) return emptySet()
-        val database = db ?: return emptySet()
-        val collection = packagesRef ?: return emptySet()
+    suspend fun syncPackagesBatch(
+        packages: List<PackageModel>,
+        deleteIds: Set<String> = emptySet()
+    ): PackageSyncAcknowledgement {
+        if (!isAvailable() || (packages.isEmpty() && deleteIds.isEmpty())) {
+            return PackageSyncAcknowledgement()
+        }
+        val database = db ?: return PackageSyncAcknowledgement()
+        val collection = packagesRef ?: return PackageSyncAcknowledgement()
+        // Last value wins when an AWB occurs in both inbound and history snapshots.
         val validPackages = packages
+            .asReversed()
             .mapNotNull { AwbValidator.sanitizePackageForIngestion(it) }
             .distinctBy { it.id }
-        if (validPackages.isEmpty()) return emptySet()
+        val safeDeleteIds = deleteIds.filter {
+            it.matches(Regex("^[a-zA-Z0-9_-]{1,140}$"))
+        }.toSet()
 
-        val acknowledgedIds = linkedSetOf<String>()
+        val uploadedIds = linkedSetOf<String>()
+        val deletedIds = linkedSetOf<String>()
+
         validPackages.chunked(400).forEach { chunk ->
             try {
                 database.runBatch { batch ->
@@ -241,14 +257,28 @@ class FirestoreRepository {
                         batch.set(collection.document(pkg.id), pkg)
                     }
                 }.await()
-                acknowledgedIds.addAll(chunk.map { it.id })
+                uploadedIds.addAll(chunk.map { it.id })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Log.e("FirestorePackages", "PACZKI batch upload failed (" + chunk.size + " records)", error)
             }
         }
-        return acknowledgedIds
+
+        safeDeleteIds.toList().chunked(400).forEach { chunk ->
+            try {
+                database.runBatch { batch ->
+                    chunk.forEach { id -> batch.delete(collection.document(id)) }
+                }.await()
+                deletedIds.addAll(chunk)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("FirestorePackages", "PACZKI delete batch failed (" + chunk.size + " records)", error)
+            }
+        }
+
+        return PackageSyncAcknowledgement(uploadedIds, deletedIds)
     }
 
     suspend fun updatePackage(pkg: PackageModel) {
