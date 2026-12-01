@@ -41,7 +41,9 @@ class AtypicalRepository {
      */
     fun isAvailable(): Boolean {
         if (firestore == null) return false
-        return runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)
+        return runCatching {
+            FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous && it.uid.isNotBlank() } == true
+        }.getOrDefault(false)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
