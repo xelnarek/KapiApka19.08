@@ -34,5 +34,7 @@ data class AtypicalPendingOperation(
 
 data class AtypicalRemoteSnapshot(
     val records: List<AtypicalRecord>,
-    val isFromCache: Boolean
+    val isFromCache: Boolean,
+    val isConnected: Boolean = true,
+    val errorMessage: String? = null
 )
