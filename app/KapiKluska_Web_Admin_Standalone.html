@@ -826,6 +826,10 @@
     let currentOperator = 'Admin';
     let connectionType = 'CONNECTING'; // 'NATIVE', 'FIREBASE', 'LOCAL'
     let activityChart = null;
+    let firebaseListeners = [];
+    let firebaseRetryTimer = null;
+    let firebaseRetryAttempt = 0;
+    const firebaseRetryDelaysMs = [2000, 5000, 10000, 30000];
 
     // Web Audio Synthesizer
     const AudioEngine = {
@@ -911,7 +915,7 @@
         text.className = "text-emerald-400 font-bold uppercase tracking-wider text-[11px]";
       } else if (status === 'FIREBASE') {
         dot.className = "w-2 h-2 rounded-full bg-cyan-400 live-pulse shadow-[0_0_8px_#06b6d4]";
-        text.innerText = "Chmura Firebase (Live)";
+        text.innerText = "Firebase (oddzielna baza)";
         text.className = "text-cyan-400 font-bold uppercase tracking-wider text-[11px]";
       } else {
         dot.className = "w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]";
@@ -953,62 +957,82 @@
       syncFromNativeBridge();
     };
 
-    // Initialize Firebase (Compat mode for standalone browser)
+    // Firebase listeners are explicitly disposed before a reconnect to prevent duplicates.
+    function stopFirebaseListeners() {
+      firebaseListeners.forEach(unsubscribe => {
+        try { if (typeof unsubscribe === 'function') unsubscribe(); } catch (_) {}
+      });
+      firebaseListeners = [];
+    }
+
+    function scheduleFirebaseReconnect(reason) {
+      if (window.AndroidBridge || firebaseRetryTimer) return;
+      stopFirebaseListeners();
+      const delayMs = firebaseRetryDelaysMs[Math.min(firebaseRetryAttempt, firebaseRetryDelaysMs.length - 1)];
+      firebaseRetryAttempt += 1;
+      const seconds = Math.ceil(delayMs / 1000);
+      console.warn('Firebase reconnect scheduled:', reason || 'connection lost', seconds + 's');
+      fallbackToLocalStorage(false);
+      setConnectionStatus('LOCAL', 'Chmura offline • ponawiam za ' + seconds + ' s');
+      firebaseRetryTimer = setTimeout(() => {
+        firebaseRetryTimer = null;
+        initFirebaseCompat();
+      }, delayMs);
+    }
+
+    // Standalone browser config still points to kapi-kluszka/(default), not Android's named DB.
+    // Do not display this connection as cross-device Android LIVE.
     function initFirebaseCompat() {
       try {
-        if (typeof firebase === 'undefined') {
-          throw new Error('Firebase library not loaded');
-        }
+        if (window.AndroidBridge) return false;
+        if (firebaseRetryTimer) { clearTimeout(firebaseRetryTimer); firebaseRetryTimer = null; }
+        stopFirebaseListeners();
+        if (typeof firebase === 'undefined') throw new Error('Firebase library not loaded');
 
         const firebaseConfig = {
           apiKey: "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ",
           projectId: "kapi-kluska"
         };
 
-        if (!firebase.apps.length) {
-          firebase.initializeApp(firebaseConfig);
-        }
-
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
+        setConnectionStatus('LOCAL', 'Łączenie z Firebase…');
 
-        // Listen to packages
-        db.collection('packages').onSnapshot((snap) => {
+        const packagesUnsubscribe = db.collection('packages').onSnapshot((snap) => {
           const list = [];
-          snap.forEach(doc => {
-            list.push({ id: doc.id, ...doc.data() });
-          });
+          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
           rawPackages = list;
+          firebaseRetryAttempt = 0;
           setConnectionStatus('FIREBASE');
           renderDashboard();
           renderLeaderboard();
           updateActivityChart();
         }, (err) => {
-          console.warn('Firestore snapshot warning:', err);
-          fallbackToLocalStorage();
+          console.warn('Firestore packages listener warning:', err);
+          scheduleFirebaseReconnect(err && err.message);
         });
+        firebaseListeners.push(packagesUnsubscribe);
 
-        // Listen to audit logs
-        db.collection('audit_logs').orderBy('timestamp', 'desc').limit(50).onSnapshot((snap) => {
+        const auditUnsubscribe = db.collection('audit_logs').orderBy('timestamp', 'desc').limit(50).onSnapshot((snap) => {
           const list = [];
-          snap.forEach(doc => {
-            list.push({ id: doc.id, ...doc.data() });
-          });
+          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
           auditLogs = list;
           renderAuditLogs();
         }, (err) => {
-          console.warn('Audit logs snapshot warning:', err);
+          console.warn('Firestore audit listener warning:', err);
+          scheduleFirebaseReconnect(err && err.message);
         });
-
+        firebaseListeners.push(auditUnsubscribe);
         return true;
       } catch (e) {
         console.warn('Firebase init fallback:', e);
-        fallbackToLocalStorage();
+        scheduleFirebaseReconnect(e && e.message);
         return false;
       }
     }
 
     // Fallback to Local Storage buffer
-    function fallbackToLocalStorage() {
+    function fallbackToLocalStorage(includeSamples = true) {
       setConnectionStatus('LOCAL', 'Bufor Lokalny');
       const saved = localStorage.getItem('kapi_wms_local_pkgs');
       if (saved) {
@@ -1018,7 +1042,7 @@
           rawPackages = [];
         }
       }
-      if (rawPackages.length === 0) {
+      if (includeSamples && rawPackages.length === 0) {
         // Sample starter data if completely empty
         rawPackages = [
           { id: "JJD0000302910192801", awb: "JJD0000302910192801", carrier: "DHL", dest: "PATON", colli: 1, weight: 4.5, status: "ZOSTAJE", operator: "Admin", createdAt: "2026-08-22 10:15" },
