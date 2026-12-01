@@ -1,5 +1,3 @@
 {
-  "projects": {
-    "default": "kapi-kluska"
-  }
+  "projects": { "default": "kapi-kluska" }
 }
