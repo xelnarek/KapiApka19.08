@@ -156,7 +156,7 @@ class FirestoreRepository {
             tag = "packages",
             createUpstream = {
                 ref.snapshots(MetadataChanges.INCLUDE).map { snapshot ->
-                    val serverConfirmed = !snapshot.metadata.isFromCache
+                    val serverConfirmed = !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites
                     ReconnectEmission(
                         value = FirestorePackageSnapshot(
                             packages = snapshot.toObjects(PackageModel::class.java),
