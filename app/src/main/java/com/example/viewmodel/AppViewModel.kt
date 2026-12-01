@@ -2110,29 +2110,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
         var deletedFiles = 0
 
-        fun pruneExportTree(directory: File) {
+        fun pruneExportTree(directory: File, insideExports: Boolean) {
             directory.listFiles()?.forEach { child ->
                 if (child.isDirectory) {
-                    if (child.name != "gate_camera_cache") {
-                        pruneExportTree(child)
-                        // Remove an empty temporary export directory only after its content was pruned.
-                        if (child.name == "exports" && child.listFiles().isNullOrEmpty()) {
-                            child.delete()
-                        }
+                    // Never inspect or delete Gate photos, and do not walk unrelated SDK caches.
+                    val isExportsDirectory = child.name.equals("exports", ignoreCase = true)
+                    if (child.name != "gate_camera_cache" && (insideExports || isExportsDirectory)) {
+                        pruneExportTree(child, insideExports = true)
+                        if (isExportsDirectory && child.listFiles().isNullOrEmpty()) child.delete()
                     }
                 } else {
                     val extension = child.extension.lowercase(Locale.ROOT)
-                    val isTemporaryExport = extension in setOf("csv", "pdf", "html")
-                    val isTemporaryTts = child.name.startsWith("tts_openai_") &&
-                        extension == "mp3"
-                    if ((isTemporaryExport || isTemporaryTts) && child.lastModified() <= cutoff) {
+                    val isRootTempReport = directory == cacheDir && extension in setOf("csv", "pdf", "html")
+                    val isTemporaryExport = insideExports && extension in setOf("csv", "pdf", "html")
+                    val isTemporaryTts = directory == cacheDir &&
+                        child.name.startsWith("tts_openai_") && extension == "mp3"
+                    if ((isRootTempReport || isTemporaryExport || isTemporaryTts) &&
+                        child.lastModified() <= cutoff) {
                         if (child.delete()) deletedFiles++
                     }
                 }
             }
         }
 
-        pruneExportTree(cacheDir)
+        pruneExportTree(cacheDir, insideExports = false)
         return deletedFiles
     }
 
