@@ -27,6 +27,11 @@ data class PackageSyncAcknowledgement(
     val deletedIds: Set<String> = emptySet()
 )
 
+data class FirestorePackageSnapshot(
+    val packages: List<PackageModel>,
+    val serverConfirmed: Boolean
+)
+
 class FirestoreRepository {
     private val isFirebaseInitialized: Boolean by lazy {
         try {
@@ -141,21 +146,32 @@ class FirestoreRepository {
         )
     }
 
-    fun getAllPackages(): Flow<List<PackageModel>> {
-        val ref = packagesRef ?: return flowOf(emptyList())
+    /**
+     * Emits complete package snapshots together with Firestore's cache/server metadata.
+     * Consumers must only advance their durable server baseline on server-confirmed snapshots.
+     */
+    fun getAllPackagesWithMetadata(): Flow<FirestorePackageSnapshot> {
+        val ref = packagesRef ?: return flowOf(FirestorePackageSnapshot(emptyList(), serverConfirmed = false))
         return reconnectingFlow(
             tag = "packages",
             createUpstream = {
                 ref.limit(1500).snapshots(MetadataChanges.INCLUDE).map { snapshot ->
+                    val serverConfirmed = !snapshot.metadata.isFromCache
                     ReconnectEmission(
-                        value = snapshot.toObjects(PackageModel::class.java),
-                        serverConfirmed = !snapshot.metadata.isFromCache
+                        value = FirestorePackageSnapshot(
+                            packages = snapshot.toObjects(PackageModel::class.java),
+                            serverConfirmed = serverConfirmed
+                        ),
+                        serverConfirmed = serverConfirmed
                     )
                 }
             },
             isHealthy = { it.serverConfirmed }
         ).map { it.value }
     }
+
+    fun getAllPackages(): Flow<List<PackageModel>> =
+        getAllPackagesWithMetadata().map { it.packages }
 
     fun getPackagesInbound(): Flow<List<PackageModel>> {
         return getAllPackages().map { list ->
