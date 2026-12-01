@@ -68,6 +68,42 @@ class SecurityAndVoiceAuditTest {
     }
 
     @Test
+    fun `SecureVault keeps a current encrypted secret instead of overwriting it from stale legacy backup`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("dta_secure_vault", Context.MODE_PRIVATE).edit().clear().commit()
+        val legacyPrefs = context.getSharedPreferences("secure_vault_current_wins_test", Context.MODE_PRIVATE)
+        legacyPrefs.edit().clear().putString("gemini_api_key", "AIzaOldLegacySecret").commit()
+        val legacyFile = File(context.filesDir, "secure_vault_current_wins.json")
+        legacyFile.writeText("""{"gemini_api_key":"AIzaOldLegacySecret"}""")
+
+        val vault = SecureVault(context)
+        assertTrue(vault.putSecret(SecureVault.KEY_GEMINI_API, "AIzaCurrentEncryptedSecret"))
+
+        vault.migrateLegacySecrets(legacyPrefs, legacyFile)
+
+        assertEquals("AIzaCurrentEncryptedSecret", vault.getSecret(SecureVault.KEY_GEMINI_API))
+        assertFalse(legacyPrefs.contains("gemini_api_key"))
+        assertFalse(legacyFile.exists())
+    }
+
+    @Test
+    fun `SecureVault preserves legacy recovery sources when the legacy file cannot be parsed`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("dta_secure_vault", Context.MODE_PRIVATE).edit().clear().commit()
+        val legacyPrefs = context.getSharedPreferences("secure_vault_corrupt_file_test", Context.MODE_PRIVATE)
+        legacyPrefs.edit().clear().putString("gemini_api_key", "AIzaRecoverableSecret").commit()
+        val legacyFile = File(context.filesDir, "secure_vault_corrupt.json")
+        legacyFile.writeText("{ this is not valid JSON")
+
+        val vault = SecureVault(context)
+        vault.migrateLegacySecrets(legacyPrefs, legacyFile)
+
+        assertEquals("AIzaRecoverableSecret", vault.getSecret(SecureVault.KEY_GEMINI_API))
+        assertTrue("Legacy SharedPreferences must remain as a recovery source", legacyPrefs.contains("gemini_api_key"))
+        assertTrue("An unreadable legacy vault file must not be deleted", legacyFile.exists())
+    }
+
+    @Test
     fun `AppViewModel diagnostic report never exposes API key prefixes and defaults OpenAI Vision fallback off`() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = AppViewModel(application)
