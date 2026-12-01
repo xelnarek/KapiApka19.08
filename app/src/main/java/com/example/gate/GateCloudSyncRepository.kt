@@ -382,8 +382,10 @@ class GateCloudSyncRepository(context: Context) {
                 val ref = storage.reference.child(targetPath)
                 ref.putBytes(localFile.readBytes()).await()
                 val downloadUrl = runCatching { ref.downloadUrl.await().toString() }.getOrNull()
-                store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, targetPath, downloadUrl)
+                // Mark the local photo as SYNCED only after Firestore metadata is acknowledged.
+                // Otherwise a metadata failure could strand the photo as "synced" and suppress retries.
                 updateRemotePhotoSyncMetadata(photo, uid, targetPath, downloadUrl)
+                store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCED, targetPath, downloadUrl)
                 uploadedPhotos++
             } catch (ce: CancellationException) {
                 throw ce
