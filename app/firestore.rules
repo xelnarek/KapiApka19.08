@@ -2,7 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Existing KapiKluska and T1/MRN rules remain isolated from GATE collections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Existing KapiKluska and T1/MRN rules remain isolated from KapiKluska Global collections.
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -16,6 +20,17 @@ service cloud.firestore {
             || request.auth.token.firebase.sign_in_provider != 'anonymous');
     }
 
+    function isAdminUser() {
+      return isNonAnonymousUser() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true)
+        || ('email' in request.auth.token
+            && 'email_verified' in request.auth.token
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == "xelnarek@gmail.com"
+            && request.auth.token.email_verified == true)
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
     function isSafeDocId(id) {
       return id is string && id.size() >= 1 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -34,39 +49,129 @@ service cloud.firestore {
         && request.resource.data.updatedByUid == request.auth.uid;
     }
 
+    function isValidPackage(data) {
+      return data.keys().hasAll(['awb', 'status', 'dest'])
+        && data.keys().hasOnly([
+          'id', 'awb', 'colli', 'weight', 'scanned', 'status', 'dest',
+          'dateIn', 'historyTime', 'source', 'colliSource', 'weightSource'
+        ])
+        && data.awb is string && data.awb.size() >= 6 && data.awb.size() <= 40
+        && data.status in ['ZOSTAJE', 'OCZEKIWANIE', 'WYDANE']
+        && data.dest in ['PATON', 'B25', 'B10', 'WC', 'BRAK']
+        && (!('id' in data) || (data.id is string && data.id.size() <= 140))
+        && (!('colli' in data) || data.colli == null || (data.colli is int && data.colli >= 0 && data.colli <= 100000))
+        && (!('weight' in data) || data.weight == null || (data.weight is number && data.weight >= 0 && data.weight <= 100000))
+        && (!('scanned' in data) || (data.scanned is int && data.scanned >= 0 && data.scanned <= 100000))
+        && (!('dateIn' in data) || (data.dateIn is string && data.dateIn.size() <= 80))
+        && (!('historyTime' in data) || data.historyTime == null || (data.historyTime is string && data.historyTime.size() <= 80))
+        && (!('source' in data) || (data.source is string && data.source.size() <= 40))
+        && (!('colliSource' in data) || (data.colliSource is string && data.colliSource.size() <= 40))
+        && (!('weightSource' in data) || (data.weightSource is string && data.weightSource.size() <= 40));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'type', 'message', 'user'])
+        && data.keys().hasOnly(['id', 'timestamp', 'type', 'message', 'details', 'user'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 140
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 80
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && (!('details' in data) || (data.details is string && data.details.size() <= 2000))
+        && data.user is string && data.user.size() >= 1 && data.user.size() <= 140;
+    }
+
+    function isValidAtypicalRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'documentNumber', 'documentType', 'carrierSide', 'status'])
+        && data.keys().hasOnly([
+          'id', 'documentGroupId', 'documentNumber', 'documentType', 'carrierSide',
+          'packageIndex', 'packageTotal', 'status', 'notes',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.id is string && data.id == recordId && data.id.size() >= 1 && data.id.size() <= 140
+        && data.documentNumber is string && data.documentNumber.size() >= 1 && data.documentNumber.size() <= 120
+        && data.documentType is string && data.documentType.size() >= 1 && data.documentType.size() <= 40
+        && data.carrierSide is string && data.carrierSide.size() >= 1 && data.carrierSide.size() <= 40
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 60
+        && (!('documentGroupId' in data) || (data.documentGroupId is string && data.documentGroupId.size() <= 140))
+        && (!('packageIndex' in data) || (data.packageIndex is int && data.packageIndex >= 1 && data.packageIndex <= 10000))
+        && (!('packageTotal' in data) || (data.packageTotal is int && data.packageTotal >= 1 && data.packageTotal <= 10000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('createdAt' in data) || (data.createdAt is int && data.createdAt >= 0))
+        && (!('updatedAt' in data) || (data.updatedAt is int && data.updatedAt >= 0))
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 140));
+    }
+
+    function isValidGateUserRole(data) {
+      return data.keys().hasAll(['username', 'roles', 'updatedAt', 'updatedByUid', 'serverUpdatedAt'])
+        && data.keys().hasOnly(['username', 'roles', 'updatedAt', 'updatedByUid', 'serverUpdatedAt'])
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 140
+        && data.roles is list && data.roles.size() <= 5
+        && data.updatedAt is int && data.updatedAt >= 0
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.serverUpdatedAt is timestamp && data.serverUpdatedAt <= request.time;
+    }
+
+    match /admins/{uid} {
+      allow read: if isNonAnonymousUser() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /gate_user_roles/{roleId} {
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isAdminUser()
+        && isSafeDocId(roleId)
+        && isValidGateUserRole(request.resource.data);
+      allow delete: if isAdminUser() && isSafeDocId(roleId);
+    }
+
     match /packages/{packageId} {
-      allow read: if true;
-      allow create, update: if true;
-      allow delete: if true;
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isNonAnonymousUser()
+        && isSafeDocId(packageId)
+        && isValidPackage(request.resource.data);
+      allow delete: if isNonAnonymousUser() && isSafeDocId(packageId);
     }
 
     match /atypical_records/{recordId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated()
-        && request.resource.data.id == recordId;
-      allow delete: if isAuthenticated()
-        && (request.auth.token.admin == true
-          || request.auth.token.email == "Xelnarek@gmail.com");
+      allow read: if isNonAnonymousUser();
+      allow create, update: if isNonAnonymousUser()
+        && isSafeDocId(recordId)
+        && isValidAtypicalRecord(request.resource.data, recordId);
+      allow delete: if isAdminUser();
     }
 
     match /audit_logs/{logId} {
-      allow read: if true;
-      allow create: if true;
+      allow read: if isNonAnonymousUser();
+      allow create: if isNonAnonymousUser()
+        && isSafeDocId(logId)
+        && isValidAuditLog(request.resource.data);
       allow update, delete: if false;
     }
 
+    // Legacy unused collections locked down
     match /users/{userId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if false;
     }
 
     match /system_config/{docId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if false;
+    }
+
+    match /active_users/{userId} {
+      allow read: if isNonAnonymousUser();
+      allow write: if isNonAnonymousUser()
+        && isSafeDocId(userId)
+        && request.resource.data.keys().hasAll(['username', 'lastActive'])
+        && request.resource.data.keys().hasOnly(['username', 'lastActive'])
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 1
+        && request.resource.data.username.size() <= 140
+        && request.resource.data.lastActive is int
+        && request.resource.data.lastActive >= 0;
     }
 
     // -------------------------------------------------------------------------
-    // GATE Module Collections (Strict Auth + Schema Validation + Isolation)
+    // KapiKluska Global (GATE / CFS) Collections
     // -------------------------------------------------------------------------
 
     function isValidGateDelivery(data) {
@@ -75,7 +180,11 @@ service cloud.firestore {
           'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
         && data.keys().hasOnly([
-          'reference', 'kind', 'supplier', 'plannedUnits', 'grossWeightKg', 'alley', 'notes',
+          'reference', 'kind', 'supplier', 'principal', 'bookingRef', 'fileHbl',
+          'shipper', 'consignee', 'etd', 'originKind',
+          'plannedUnits', 'grossWeightKg', 'alley', 'notes',
+          'adrUnCode', 'adrClass', 'adrPackingGroup', 'adrNotes',
+          'sealNumbers', 'cirStatus', 'cirNotes', 'reportSentAt', 'reportSentBy',
           'createdAt', 'updatedAt', 'closedAt', 'ramp', 'arrivedAt', 'plannedAt', 'slotStartTime', 'slotEndTime',
           'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
@@ -87,10 +196,26 @@ service cloud.firestore {
         && data.notes is string && data.notes.size() <= 1000
         && data.createdAt is int && data.createdAt >= 0
         && data.updatedAt is int && data.updatedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
+        && (!('principal' in data) || (data.principal is string && data.principal.size() <= 160))
+        && (!('bookingRef' in data) || (data.bookingRef is string && data.bookingRef.size() <= 120))
+        && (!('fileHbl' in data) || (data.fileHbl is string && data.fileHbl.size() <= 120))
+        && (!('shipper' in data) || (data.shipper is string && data.shipper.size() <= 200))
+        && (!('consignee' in data) || (data.consignee is string && data.consignee.size() <= 200))
+        && (!('etd' in data) || (data.etd is string && data.etd.size() <= 80))
+        && (!('originKind' in data) || data.originKind in ['PIERWOTNE', 'OBCE'])
         && (!('grossWeightKg' in data) || (data.grossWeightKg is number && data.grossWeightKg >= 0))
+        && (!('adrUnCode' in data) || (data.adrUnCode is string && data.adrUnCode.size() <= 20))
+        && (!('adrClass' in data) || (data.adrClass is string && data.adrClass.size() <= 20))
+        && (!('adrPackingGroup' in data) || (data.adrPackingGroup is string && data.adrPackingGroup.size() <= 20))
+        && (!('adrNotes' in data) || (data.adrNotes is string && data.adrNotes.size() <= 500))
+        && (!('sealNumbers' in data) || (data.sealNumbers is string && data.sealNumbers.size() <= 300))
+        && (!('cirStatus' in data) || data.cirStatus in ['OK', 'IRREGULARITY'])
+        && (!('cirNotes' in data) || (data.cirNotes is string && data.cirNotes.size() <= 1000))
+        && (!('reportSentAt' in data) || (data.reportSentAt is int && data.reportSentAt >= 0))
+        && (!('reportSentBy' in data) || (data.reportSentBy is string && data.reportSentBy.size() <= 140))
         && (!('closedAt' in data) || (data.closedAt is int && data.closedAt >= 0))
         && (!('ramp' in data) || (data.ramp is string && data.ramp.size() <= 50))
         && (!('arrivedAt' in data) || (data.arrivedAt is int && data.arrivedAt >= 0))
@@ -106,6 +231,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'deliveryId', 'externalCode', 'unitType', 'lengthCm', 'widthCm', 'heightCm',
+          'origin', 'packageCount', 'grossWeightKg', 'location', 'sealNumber', 'createdBy',
           'state', 'dispatchId', 'blockedReason', 'blockedAt',
           'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
@@ -115,12 +241,18 @@ service cloud.firestore {
         && data.state in ['IN_STAGING', 'ASSIGNED_TO_LOAD', 'LOADED', 'BLOCKED']
         && data.createdAt is int && data.createdAt >= 0
         && data.updatedAt is int && data.updatedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
         && (!('lengthCm' in data) || (data.lengthCm is number && data.lengthCm > 0))
         && (!('widthCm' in data) || (data.widthCm is number && data.widthCm > 0))
         && (!('heightCm' in data) || (data.heightCm is number && data.heightCm > 0))
+        && (!('origin' in data) || data.origin in ['OBCE', 'PIERWOTNE'])
+        && (!('packageCount' in data) || (data.packageCount is int && data.packageCount >= 1 && data.packageCount <= 100000))
+        && (!('grossWeightKg' in data) || (data.grossWeightKg is number && data.grossWeightKg >= 0))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && (!('sealNumber' in data) || (data.sealNumber is string && data.sealNumber.size() <= 120))
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 140))
         && (!('dispatchId' in data) || (data.dispatchId is string && data.dispatchId.size() >= 1 && data.dispatchId.size() <= 140))
         && (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 300))
         && (!('blockedAt' in data) || (data.blockedAt is int && data.blockedAt >= 0));
@@ -141,8 +273,8 @@ service cloud.firestore {
         && data.driver is string && data.driver.size() <= 120
         && data.createdAt is int && data.createdAt >= 0
         && data.updatedAt is int && data.updatedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
         && (!('completedAt' in data) || (data.completedAt is int && data.completedAt >= 0))
         && (!('ramp' in data) || (data.ramp is string && data.ramp.size() <= 50))
@@ -160,8 +292,8 @@ service cloud.firestore {
         ])
         && data.dispatchId is string && data.dispatchId.size() >= 1 && data.dispatchId.size() <= 140
         && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 140
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
         && (!('loadedAt' in data) || (data.loadedAt is int && data.loadedAt >= 0));
     }
@@ -172,7 +304,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
         && data.keys().hasOnly([
-          'deliveryId', 'relativePath', 'displayName', 'storagePath', 'remoteUrl', 'syncStatus',
+          'deliveryId', 'relativePath', 'displayName', 'category', 'storagePath', 'remoteUrl', 'syncStatus',
           'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'serverCreatedAt', 'serverUpdatedAt'
         ])
         && data.deliveryId is string && data.deliveryId.size() >= 1 && data.deliveryId.size() <= 140
@@ -181,9 +313,10 @@ service cloud.firestore {
         && data.syncStatus in ['PENDING', 'SYNCING', 'SYNCED', 'ERROR']
         && data.createdAt is int && data.createdAt >= 0
         && data.updatedAt is int && data.updatedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
+        && (!('category' in data) || data.category in ['ON_TRUCK', 'IN_WAREHOUSE', 'MARKING_LABEL', 'OTHER'])
         && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
         && (!('remoteUrl' in data) || (data.remoteUrl is string && data.remoteUrl.size() <= 1000));
     }
@@ -194,7 +327,7 @@ service cloud.firestore {
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
         && data.details is string && data.details.size() >= 1 && data.details.size() <= 1000
         && data.createdAt is int && data.createdAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
         && data.serverCreatedAt is timestamp && data.serverCreatedAt <= request.time
         && (!('deliveryId' in data) || (data.deliveryId is string && data.deliveryId.size() <= 140))
         && (!('unitCode' in data) || (data.unitCode is string && data.unitCode.size() <= 120));
@@ -212,7 +345,7 @@ service cloud.firestore {
         && data.reopenedBy is string && data.reopenedBy.size() >= 1 && data.reopenedBy.size() <= 120
         && data.previousCompletedAt is int && data.previousCompletedAt >= 0
         && data.reopenedAt is int && data.reopenedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
         && data.serverCreatedAt is timestamp && data.serverCreatedAt <= request.time;
     }
 
@@ -238,8 +371,8 @@ service cloud.firestore {
         && data.notes is string && data.notes.size() <= 1000
         && data.createdAt is int && data.createdAt >= 0
         && data.updatedAt is int && data.updatedAt >= 0
-        && data.createdByUid is string && data.createdByUid.size() >= 1
-        && data.updatedByUid is string && data.updatedByUid.size() >= 1
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 140
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 140
         && isValidServerTimestamps(data)
         && (!('deliveryId' in data) || (data.deliveryId is string && data.deliveryId.size() <= 140))
         && (!('dispatchId' in data) || (data.dispatchId is string && data.dispatchId.size() <= 140))
@@ -255,8 +388,8 @@ service cloud.firestore {
         && isValidGateDelivery(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(deliveryId)
-        && immutableCreatorPreserved()
-        && isValidGateDelivery(request.resource.data);
+        && isValidGateDelivery(request.resource.data)
+        && immutableCreatorPreserved();
       allow delete: if false;
     }
 
@@ -269,11 +402,11 @@ service cloud.firestore {
         && isValidGateUnit(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(unitId)
-        && immutableCreatorPreserved()
-        && isValidGateUnit(request.resource.data);
+        && isValidGateUnit(request.resource.data)
+        && immutableCreatorPreserved();
       allow delete: if isNonAnonymousUser()
-        && resource.data.state == 'IN_STAGING'
-        && resource.data.createdByUid == request.auth.uid;
+        && isSafeDocId(unitId)
+        && resource.data.state == 'IN_STAGING';
     }
 
     match /gate_dispatches/{dispatchId} {
@@ -285,8 +418,8 @@ service cloud.firestore {
         && isValidGateDispatch(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(dispatchId)
-        && immutableCreatorPreserved()
-        && isValidGateDispatch(request.resource.data);
+        && isValidGateDispatch(request.resource.data)
+        && immutableCreatorPreserved();
       allow delete: if false;
     }
 
@@ -299,11 +432,11 @@ service cloud.firestore {
         && isValidGateDispatchUnit(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(assignmentId)
+        && isValidGateDispatchUnit(request.resource.data)
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.serverCreatedAt == resource.data.serverCreatedAt
-        && request.resource.data.updatedByUid == request.auth.uid
-        && isValidGateDispatchUnit(request.resource.data);
-      allow delete: if isNonAnonymousUser();
+        && request.resource.data.updatedByUid == request.auth.uid;
+      allow delete: if isNonAnonymousUser() && isSafeDocId(assignmentId);
     }
 
     match /gate_photos/{photoId} {
@@ -315,9 +448,10 @@ service cloud.firestore {
         && isValidGatePhoto(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(photoId)
-        && immutableCreatorPreserved()
-        && isValidGatePhoto(request.resource.data);
+        && isValidGatePhoto(request.resource.data)
+        && immutableCreatorPreserved();
       allow delete: if isNonAnonymousUser()
+        && isSafeDocId(photoId)
         && resource.data.createdByUid == request.auth.uid;
     }
 
@@ -348,8 +482,8 @@ service cloud.firestore {
         && isValidGateDriver(request.resource.data);
       allow update: if isNonAnonymousUser()
         && isSafeDocId(driverId)
-        && immutableCreatorPreserved()
-        && isValidGateDriver(request.resource.data);
+        && isValidGateDriver(request.resource.data)
+        && immutableCreatorPreserved();
       allow delete: if false;
     }
   }
