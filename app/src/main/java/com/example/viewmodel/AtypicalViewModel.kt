@@ -15,8 +15,10 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -37,6 +39,11 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
         encodeDefaults = true
     }
     private val repository = AtypicalRepository()
+    val isCloudAuthenticated: StateFlow<Boolean> = repository.authStateFlow().stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        repository.isAvailable()
+    )
     private val syncMutex = Mutex()
     private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
