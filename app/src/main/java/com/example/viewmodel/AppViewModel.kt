@@ -220,9 +220,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _localHistory = MutableStateFlow(readStoredLocalPackages("local_history_packages_v1"))
-    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory) { inbound, history ->
-        inbound.size + history.size
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, _localInbound.value.size + _localHistory.value.size)
+    // Keep a separate last-server-acknowledged snapshot: local cache rows remain available
+    // when the operator switches back to explicit offline mode.
+    private val _localAcknowledged = MutableStateFlow(readStoredLocalPackages("local_acknowledged_packages_v1"))
+    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory, _localAcknowledged) { inbound, history, acknowledged ->
+        val current = (inbound + history).associateBy { it.id }
+        val serverBaseline = acknowledged.associateBy { it.id }
+        current.count { (id, pkg) -> serverBaseline[id] != pkg } + serverBaseline.keys.count { it !in current }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     private fun readStoredLocalPackages(key: String): List<PackageModel> {
         val raw = localPackagesPrefs.getString(key, null) ?: return emptyList()
@@ -839,39 +844,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (!repository.isAvailable()) {
                     packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
                 } else {
-                    // Snapshot first. Only records still identical to the acknowledged snapshot
-                    // are removed, so edits made while a batch is uploading cannot be lost.
+                    // Keep the entire local snapshot for offline viewing. Only differences
+                    // against the server-acknowledged baseline are sent to Firestore.
                     val inboundSnapshot = _localInbound.value.toList()
                     val historySnapshot = _localHistory.value.toList()
-                    // When a record exists in both lists, history is the newer state.
                     val uploadSnapshot = (inboundSnapshot + historySnapshot)
                         .asReversed()
                         .distinctBy { it.id }
                         .asReversed()
-                    val acknowledgedIds = withTimeoutOrNull(45_000L) {
-                        repository.syncPackagesBatch(uploadSnapshot)
-                    } ?: emptySet()
+                    val acknowledgedSnapshot = _localAcknowledged.value.toList()
+                    val baseline = acknowledgedSnapshot.associateBy { it.id }
+                    val current = uploadSnapshot.associateBy { it.id }
+                    val changedPackages = uploadSnapshot.filter { baseline[it.id] != it }
+                    val deletedIds = baseline.keys.filterNot { it in current }.toSet()
 
-                    val acknowledgedInbound = inboundSnapshot.filter { it.id in acknowledgedIds }
-                    val acknowledgedHistory = historySnapshot.filter { it.id in acknowledgedIds }
-                    if (acknowledgedInbound.isNotEmpty()) {
-                        _localInbound.value = _localInbound.value.filterNot { current ->
-                            acknowledgedInbound.any { uploaded -> uploaded.id == current.id && uploaded == current }
-                        }
-                    }
-                    if (acknowledgedHistory.isNotEmpty()) {
-                        _localHistory.value = _localHistory.value.filterNot { current ->
-                            acknowledgedHistory.any { uploaded -> uploaded.id == current.id && uploaded == current }
-                        }
-                    }
+                    val acknowledgement = withTimeoutOrNull(45_000L) {
+                        repository.syncPackagesBatch(changedPackages, deletedIds)
+                    } ?: com.example.data.PackageSyncAcknowledgement()
 
-                    val pending = _localInbound.value.size + _localHistory.value.size
+                    val nextBaseline = baseline.toMutableMap()
+                    acknowledgement.deletedIds.forEach { nextBaseline.remove(it) }
+                    changedPackages
+                        .filter { it.id in acknowledgement.uploadedIds }
+                        .forEach { nextBaseline[it.id] = it }
+                    _localAcknowledged.value = nextBaseline.values.toList()
+
+                    // Count pending differences after acknowledgement. Concurrent edits made
+                    // while the network request was running remain different from this baseline.
+                    val latestLocal = (_localInbound.value + _localHistory.value).associateBy { it.id }
+                    val latestBaseline = _localAcknowledged.value.associateBy { it.id }
+                    val pending = latestLocal.count { (id, pkg) -> latestBaseline[id] != pkg } +
+                        latestBaseline.keys.count { it !in latestLocal }
+                    val acknowledgedCount = acknowledgement.uploadedIds.size + acknowledgement.deletedIds.size
                     packageSyncStatus.value = when {
                         pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
-                        acknowledgedIds.isEmpty() -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
-                        else -> "PACZKI: wysłano " + acknowledgedIds.size + "; pozostało " + pending + " do synchronizacji"
+                        acknowledgedCount == 0 -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
+                        else -> "PACZKI: potwierdzono " + acknowledgedCount + "; pozostało " + pending + " do synchronizacji"
                     }
-                    shouldContinue = acknowledgedIds.isNotEmpty() && pending > 0
+                    shouldContinue = acknowledgedCount > 0 && pending > 0
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -930,6 +940,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         .putString("local_history_packages_v1", encodeStoredLocalPackages(packages))
                         .commit()) {
                     Log.e("PackageLocalStore", "Nie udało się utrwalić historii PACZKI")
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _localAcknowledged.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_acknowledged_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić potwierdzonej migawki PACZKI")
                 }
             }
         }
