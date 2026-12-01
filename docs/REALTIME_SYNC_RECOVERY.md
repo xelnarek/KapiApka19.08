@@ -1,22 +1,10 @@
-# Realtime sync recovery — wdrożenie kf5f
+# Firebase and realtime sync configuration — kf5f
 
-## Architektura
+- Android package: `com.aistudio.kapikluska.kf5f`
+- Firebase project: `kapi-kluska`
+- Firestore database: `(default)`
+- Google sign-in uses the OAuth Web Client ID generated from `google-services.json`.
+- Firestore SDK offline persistence is enabled with a 100 MiB local cache.
+- GATE keeps a local SQLite database and outbox for offline writes.
 
-- Android Paczki i GATE używają projektu `kapi-kluska` i bazy `(default)`.
-- Firebase SDK utrzymuje pamięć podręczną i kolejkę oczekujących zapisów podczas utraty sieci.
-- GATE zapisuje operacje w SQLite i wysyła je przez outbox po odzyskaniu połączenia.
-- Snapshot listenery PACZKI i GATE wysyłają zmiany natychmiast po potwierdzeniu przez serwer.
-
-## Ograniczenie
-
-Kompletna produkcja wymaga poprawnie ustawionych Firestore Rules i Autentykacji Google. Repozytorium nie może samodzielnie zmienić ustawień projektowych Firebase.
-
-## Deployment
-
-Po pushu GitHub Actions buduje aplikację i testuje Firestore Emulator. Publikacja podpisanego release wymaga GitHub Secrets:
-
-- `ANDROID_KEYSTORE_BASE64`
-- `STORE_PASSWORD`
-- `KEY_PASSWORD`
-
-Odcisk podpisu musi odpowiadać odciskowi OAuth Android z Firebase.
+Before deployment, enable Google Authentication in Firebase Console and deploy Firestore/Storage rules to project `kapi-kluska`. The published APK must use SHA-1 `FB687A1E986E3D8E4FC7084C09E14E923998E433`.

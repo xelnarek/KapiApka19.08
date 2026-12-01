@@ -8,26 +8,31 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 
 object FirebaseAppBootstrap {
     private const val TAG = "FirebaseAppBootstrap"
+    private const val CACHE_SIZE_BYTES = 100L * 1024L * 1024L
 
     @Synchronized
     fun initialize(context: Context): Boolean {
         val appContext = context.applicationContext
-        val existing = FirebaseApp.getApps(appContext)
+        val app = FirebaseApp.getApps(appContext)
             .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
-        val app = existing ?: try { FirebaseApp.initializeApp(appContext) } catch (_: Exception) { null }
-        if (app == null) return false
+            ?: try { FirebaseApp.initializeApp(appContext) } catch (error: Exception) {
+                Log.e(TAG, "Firebase initialization failed", error)
+                null
+            }
+            ?: return false
 
-        try {
-            val dbId = app.applicationContext.getString(R.string.firestore_database_id)
-            val firestore = FirebaseFirestore.getInstance(app, dbId)
+        return try {
+            val databaseId = appContext.getString(R.string.firestore_database_id)
+            val firestore = FirebaseFirestore.getInstance(app, databaseId)
             firestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
                 .setPersistenceEnabled(true)
-                .setCacheSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                .setCacheSizeBytes(CACHE_SIZE_BYTES)
                 .build()
-            Log.i(TAG, "Firestore offline persistence enabled: $dbId")
+            Log.i(TAG, "Firestore persistent cache configured ($databaseId, 100 MiB)")
+            true
         } catch (error: Exception) {
-            Log.e(TAG, "Firestore offline persistence failed", error)
+            Log.e(TAG, "Could not apply Firestore cache settings", error)
+            true
         }
-        return true
     }
 }
