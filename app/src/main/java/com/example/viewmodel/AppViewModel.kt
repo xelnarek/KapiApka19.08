@@ -5,7 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +22,7 @@ import com.example.data.WarehouseLogEntry
 import com.example.service.SpeechRecognizerHelper
 import com.example.service.TextToSpeechHelper
 import com.example.util.FileImportHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +35,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.json.JSONArray
@@ -68,6 +75,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FirestoreRepository()
     private val ttsHelper = TextToSpeechHelper(application)
+    private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val _networkAvailable = MutableStateFlow(checkNetworkAvailable())
+    private var connectivityCallbackRegistered = false
+    private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
+        override fun onLost(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            _networkAvailable.value = checkNetworkAvailable()
+        }
+    }
+
+    private fun checkNetworkAvailable(): Boolean {
+        val manager = connectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     // User & Cloud Status
     val activeUser = MutableStateFlow("Użytkownik")
@@ -78,6 +103,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudOnline = MutableStateFlow(application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).getBoolean("is_cloud_online", true))
     val activeUsersCount = MutableStateFlow(1)
     val isSyncing = MutableStateFlow(false)
+    val packageSyncStatus = MutableStateFlow("Gotowe")
+    private var packageSyncScheduled = false
     val gateRolesRevision = MutableStateFlow(0)
     val carrierScanFilter = MutableStateFlow("ALL") // "ALL", "DHL", "FEDEX"
 
@@ -181,7 +208,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun isCloudActive(): Boolean = isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank()
 
     // State Flows
-    private val _localInbound = MutableStateFlow<List<PackageModel>>(emptyList())
+    // PACZKI local state is persisted separately from the Firestore SDK cache. This protects
+    // operator changes made while the app is explicitly in local-only mode across process death.
+    private val localPackagesPrefs = application.getSharedPreferences("dta_warehouse_packages", Context.MODE_PRIVATE)
+    private val _localInbound = MutableStateFlow(readStoredLocalPackages("local_inbound_packages_v1"))
     @OptIn(ExperimentalCoroutinesApi::class)
     val inboundPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
         online && !uid.isNullOrBlank()
@@ -189,7 +219,63 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (cloudActive) repository.getPackagesInbound() else _localInbound
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    private val _localHistory = MutableStateFlow<List<PackageModel>>(emptyList())
+    private val _localHistory = MutableStateFlow(readStoredLocalPackages("local_history_packages_v1"))
+    // Keep a separate last-server-acknowledged snapshot: local cache rows remain available
+    // when the operator switches back to explicit offline mode.
+    private val _localAcknowledged = MutableStateFlow(readStoredLocalPackages("local_acknowledged_packages_v1"))
+    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory, _localAcknowledged) { inbound, history, acknowledged ->
+        val current = (inbound + history).associateBy { it.id }
+        val serverBaseline = acknowledged.associateBy { it.id }
+        current.count { (id, pkg) -> serverBaseline[id] != pkg } + serverBaseline.keys.count { it !in current }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    private fun readStoredLocalPackages(key: String): List<PackageModel> {
+        val raw = localPackagesPrefs.getString(key, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    add(PackageModel(
+                        id = item.optString("id", ""),
+                        awb = item.optString("awb", ""),
+                        colli = if (item.has("colli") && !item.isNull("colli")) item.optInt("colli") else null,
+                        weight = if (item.has("weight") && !item.isNull("weight")) item.optDouble("weight") else null,
+                        scanned = item.optInt("scanned", 0),
+                        status = item.optString("status", "ZOSTAJE"),
+                        dest = item.optString("dest", "BRAK"),
+                        dateIn = item.optString("dateIn", ""),
+                        historyTime = if (item.has("historyTime") && !item.isNull("historyTime")) item.optString("historyTime") else null,
+                        source = item.optString("source", "MANUAL"),
+                        colliSource = item.optString("colliSource", "NONE"),
+                        weightSource = item.optString("weightSource", "NONE")
+                    ))
+                }
+            }
+        } catch (error: Exception) {
+            Log.e("PackageLocalStore", "Nie udało się odczytać lokalnej bazy PACZKI ($key)", error)
+            emptyList()
+        }
+    }
+
+    private fun encodeStoredLocalPackages(packages: List<PackageModel>): String = JSONArray().apply {
+        packages.forEach { pkg ->
+            put(JSONObject().apply {
+                put("id", pkg.id)
+                put("awb", pkg.awb)
+                put("colli", pkg.colli ?: JSONObject.NULL)
+                put("weight", pkg.weight ?: JSONObject.NULL)
+                put("scanned", pkg.scanned)
+                put("status", pkg.status)
+                put("dest", pkg.dest)
+                put("dateIn", pkg.dateIn)
+                put("historyTime", pkg.historyTime ?: JSONObject.NULL)
+                put("source", pkg.source)
+                put("colliSource", pkg.colliSource)
+                put("weightSource", pkg.weightSource)
+            })
+        }
+    }.toString()
     @OptIn(ExperimentalCoroutinesApi::class)
     val historyPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
         online && !uid.isNullOrBlank()
@@ -233,9 +319,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         else if (repository.isAvailable()) "FIRESTORE OK" else "WYMAGA LOGOWANIA GOOGLE"
     )
 
+    val cloudConnectionStatus: StateFlow<String> = combine(isCloudOnline, cloudAuthUid, _networkAvailable) { enabled, uid, network ->
+        when {
+            !enabled -> "OFFLINE"
+            uid.isNullOrBlank() -> "AUTH_REQUIRED"
+            !network -> "RECONNECTING"
+            else -> "LIVE"
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        when {
+            !isCloudOnline.value -> "OFFLINE"
+            cloudAuthUid.value.isNullOrBlank() -> "AUTH_REQUIRED"
+            !_networkAvailable.value -> "RECONNECTING"
+            else -> "LIVE"
+        }
+    )
+
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
     private val credentialVault = com.example.util.CredentialVault(application)
+    val allowOpenAiVisionFallback = MutableStateFlow(prefs.getBoolean("allow_openai_vision_fallback", false))
 
     // Toggles & Settings
     val audioEnabled = MutableStateFlow(true)
@@ -281,6 +386,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val printerStatus = MutableStateFlow(com.example.data.PrinterConnectionState())
     val activePrintDraft = MutableStateFlow<com.example.data.PrintLabelDraft?>(null)
     val showPrinterConfigDialog = MutableStateFlow(false)
+
+    fun setAllowOpenAiVisionFallback(enabled: Boolean) {
+        allowOpenAiVisionFallback.value = enabled
+        prefs.edit().putBoolean("allow_openai_vision_fallback", enabled).apply()
+        addAuditLog("AI_SETTINGS", "Zmieniono zapasowy OCR OpenAI Vision", if (enabled) "Włączony" else "Wyłączony")
+    }
 
     fun testGeminiKey() {
         viewModelScope.launch {
@@ -715,20 +826,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         speak(if (isCloudOnline.value) "Połączono z chmurą LIVE" else "Tryb lokalny offline")
         
-        if (isCloudOnline.value) {
-            viewModelScope.launch {
-                isSyncing.value = true
-                if (repository.isAvailable()) {
-                    // Sync local offline packages to Firestore
-                    _localInbound.value.forEach { pkg ->
-                        repository.insertPackage(pkg)
+        if (isCloudOnline.value) syncPendingLocalPackages()
+    }
+
+    private fun syncPendingLocalPackages() {
+        if (!isCloudActive() || packageSyncScheduled) return
+        if (!_networkAvailable.value) {
+            packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+            return
+        }
+        packageSyncScheduled = true
+        viewModelScope.launch {
+            isSyncing.value = true
+            packageSyncStatus.value = "Wysyłanie lokalnych zmian PACZKI…"
+            var shouldContinue = false
+            try {
+                if (!repository.isAvailable()) {
+                    packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                } else {
+                    // Keep the entire local snapshot for offline viewing. Only differences
+                    // against the server-acknowledged baseline are sent to Firestore.
+                    val inboundSnapshot = _localInbound.value.toList()
+                    val historySnapshot = _localHistory.value.toList()
+                    val uploadSnapshot = (inboundSnapshot + historySnapshot)
+                        .asReversed()
+                        .distinctBy { it.id }
+                        .asReversed()
+                    val acknowledgedSnapshot = _localAcknowledged.value.toList()
+                    val baseline = acknowledgedSnapshot.associateBy { it.id }
+                    val current = uploadSnapshot.associateBy { it.id }
+                    val changedPackages = uploadSnapshot.filter { baseline[it.id] != it }
+                    val deletedIds = baseline.keys.filterNot { it in current }.toSet()
+
+                    val acknowledgement = withTimeoutOrNull(45_000L) {
+                        repository.syncPackagesBatch(changedPackages, deletedIds)
+                    } ?: com.example.data.PackageSyncAcknowledgement()
+
+                    val nextBaseline = baseline.toMutableMap()
+                    acknowledgement.deletedIds.forEach { nextBaseline.remove(it) }
+                    changedPackages
+                        .filter { it.id in acknowledgement.uploadedIds }
+                        .forEach { nextBaseline[it.id] = it }
+                    _localAcknowledged.value = nextBaseline.values.toList()
+
+                    // Count pending differences after acknowledgement. Concurrent edits made
+                    // while the network request was running remain different from this baseline.
+                    val latestLocal = (_localInbound.value + _localHistory.value).associateBy { it.id }
+                    val latestBaseline = _localAcknowledged.value.associateBy { it.id }
+                    val pending = latestLocal.count { (id, pkg) -> latestBaseline[id] != pkg } +
+                        latestBaseline.keys.count { it !in latestLocal }
+                    val acknowledgedCount = acknowledgement.uploadedIds.size + acknowledgement.deletedIds.size
+                    packageSyncStatus.value = when {
+                        pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
+                        acknowledgedCount == 0 -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
+                        else -> "PACZKI: potwierdzono " + acknowledgedCount + "; pozostało " + pending + " do synchronizacji"
                     }
-                    _localHistory.value.forEach { pkg ->
-                        repository.insertPackage(pkg)
-                    }
+                    shouldContinue = acknowledgedCount > 0 && pending > 0
                 }
-                kotlinx.coroutines.delay(1500) // Visual sync indicator
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("PackageLocalStore", "Błąd synchronizacji lokalnych PACZEK", error)
+                packageSyncStatus.value = "Błąd synchronizacji PACZKI: " + (error.localizedMessage ?: "sprawdź połączenie")
+            } finally {
                 isSyncing.value = false
+                packageSyncScheduled = false
+            }
+            if (shouldContinue) {
+                kotlinx.coroutines.delay(5000L)
+                syncPendingLocalPackages()
             }
         }
     }
@@ -751,6 +917,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         addAuditLog("SYSTEM", "Inicjalizacja modułu magazynowego DTA", "Stan chmury: ${if (repository.isAvailable()) "AKTYWNA" else "OFFLINE"}")
+
+        runCatching {
+            connectivityManager?.registerDefaultNetworkCallback(connectivityCallback)
+            connectivityCallbackRegistered = connectivityManager != null
+            _networkAvailable.value = checkNetworkAvailable()
+        }.onFailure { Log.w("CloudConnectivity", "Nie udało się podłączyć obserwatora sieci", it) }
+
+        // Persist every local-only mutation so the pending state survives app/process restarts.
+        viewModelScope.launch(Dispatchers.IO) {
+            _localInbound.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_inbound_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić listy PACZKI / inbound")
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _localHistory.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_history_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić historii PACZKI")
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _localAcknowledged.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_acknowledged_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić potwierdzonej migawki PACZKI")
+                }
+            }
+        }
+
+        // Resume persisted PACZKI uploads after the account signs in or cloud mode is enabled.
+        viewModelScope.launch {
+            combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
+                online && !uid.isNullOrBlank() && network
+            }.collect { cloudReady ->
+                if (cloudReady) {
+                    syncPendingLocalPackages()
+                } else if (isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank() && !_networkAvailable.value) {
+                    packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+                } else if (isCloudOnline.value && cloudAuthUid.value.isNullOrBlank()) {
+                    packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                }
+            }
+        }
+
+        // Retry transient Firestore failures even when authentication/network state did not change.
+        viewModelScope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(15_000L)
+                if (isCloudActive() && _networkAvailable.value && pendingLocalPackageSyncCount.value > 0) {
+                    syncPendingLocalPackages()
+                }
+            }
+        }
 
         // Collect real-time active users count if online
         @OptIn(ExperimentalCoroutinesApi::class)
@@ -1462,7 +1688,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _stagingList.value = _stagingList.value.map { item ->
             if (item.id == id && item.type != "sector") {
                 val newStatus = if (item.flowStatus == "OCZEKIWANIE") "ZOSTAJE" else "OCZEKIWANIE"
-                item.copy(flowStatus = newStatus)
+                item.copy(flowStatus = newStatus, status = "ok", issues = emptyList())
             } else item
         }
     }
@@ -1470,7 +1696,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllStagingStatus(status: String) {
         _stagingList.value = _stagingList.value.map { item ->
             if (item.type != "sector") {
-                item.copy(flowStatus = status)
+                item.copy(flowStatus = status, status = "ok", issues = emptyList())
             } else item
         }
         val label = if (status == "OCZEKIWANIE") "Oczekiwanie" else "Zostaje"
@@ -1875,6 +2101,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * Complete Wipe: Deletes all inbounds, history, staging items, scan histories,
      * audit logs, and fully clears local state as well as remote Firestore collections.
      */
+    /**
+     * Removes only disposable TTS and temporary export artifacts older than maxAgeMs.
+     * Gate camera photos are intentionally protected because they may be waiting for upload.
+     */
+    fun pruneTempCacheFiles(maxAgeMs: Long = 24L * 60L * 60L * 1000L): Int {
+        val cacheDir = getApplication<Application>().cacheDir
+        val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
+        var deletedFiles = 0
+
+        fun pruneExportTree(directory: File, insideExports: Boolean) {
+            directory.listFiles()?.forEach { child ->
+                if (child.isDirectory) {
+                    // Never inspect or delete Gate photos, and do not walk unrelated SDK caches.
+                    val isExportsDirectory = child.name.equals("exports", ignoreCase = true)
+                    if (child.name != "gate_camera_cache" && (insideExports || isExportsDirectory)) {
+                        pruneExportTree(child, insideExports = true)
+                        if (isExportsDirectory && child.listFiles().isNullOrEmpty()) child.delete()
+                    }
+                } else {
+                    val extension = child.extension.lowercase(Locale.ROOT)
+                    val isRootTempReport = directory == cacheDir && extension in setOf("csv", "pdf", "html")
+                    val isTemporaryExport = insideExports && extension in setOf("csv", "pdf", "html")
+                    val isTemporaryTts = directory == cacheDir &&
+                        child.name.startsWith("tts_openai_") && extension == "mp3"
+                    if ((isRootTempReport || isTemporaryExport || isTemporaryTts) &&
+                        child.lastModified() <= cutoff) {
+                        if (child.delete()) deletedFiles++
+                    }
+                }
+            }
+        }
+
+        pruneExportTree(cacheDir, insideExports = false)
+        return deletedFiles
+    }
+
+    fun refreshAppAndTempCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            // Preserve Gate camera cache, databases, app files and Firestore's own persistence.
+            val removed = pruneTempCacheFiles()
+            withContext(Dispatchers.Main) {
+                addAuditLog("CACHE_REFRESH", "Odświeżono pamięć tymczasową aplikacji", "Usunięte pliki: $removed")
+                Toast.makeText(getApplication(), "Odświeżono cache tymczasowy. Zdjęcia GATE i dane robocze zachowano.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun wipeAllSessionAndCache() {
         viewModelScope.launch {
             if (!isAdmin()) {
@@ -2234,13 +2507,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         sb.appendLine("Application ID: ${com.example.BuildConfig.APPLICATION_ID}")
         sb.appendLine("Stan Chmury Firestore: ${if (isCloudOnline.value) "ONLINE (Połączono z bazą)" else "OFFLINE (Tryb Lokalny)"}")
         sb.appendLine("Liczba Aktywnych Skanerów: ${activeUsersCount.value}")
-        sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (" + geminiApiKey.value.take(6) + "...)" else "DOMYŚLNY LOKALNY"}")
-        sb.appendLine("Klucz OpenAI TTS API: ${if (openAiKey.value.isNotBlank()) "SKONFIGUROWANY (" + openAiKey.value.take(6) + "...)" else "BRAK (KORZYSTA Z SILNIKA ANDROID TTS PL)"}")
+        sb.appendLine("Klucz Gemini API Vision/OCR: ${if (geminiApiKey.value.isNotBlank()) "SKONFIGUROWANY (UKRYTY)" else "DOMYŚLNY LOKALNY"}")
+        sb.appendLine("Klucz OpenAI TTS API: ${if (openAiKey.value.isNotBlank()) "SKONFIGUROWANY (UKRYTY)" else "BRAK (KORZYSTA Z SILNIKA ANDROID TTS PL)"}")
         sb.appendLine("Tryb Głosu TTS: ${voiceMode.value.uppercase()} (${ttsMode.value})")
         sb.appendLine()
 
         sb.appendLine("--- 2. OPIS ARCHITEKTURY KODU APKI (KOD DEWELOPERSKI I MODUŁY) ---")
-        sb.appendLine("[MODULE 1] MainActivity.kt -> Główny kontener Android, viewport Jetpack Compose, obsługa uprawnień kamery/mikrofonu i nawigacji tabów.")
+        sb.appendLine("[MODULE 1] MainActivity.kt -> Główny kontener Android, viewport Jetpack Compose, obsługa kamery i nawigacji tabów.")
         sb.appendLine("[MODULE 2] AppViewModel.kt -> ViewModel stanu aplikacji, silnik synchronizacji Firestore, transakcje statusów OCZEKIWANIE -> ZOSTAJE -> WYDANE, synteza TTS PL.")
         sb.appendLine("[MODULE 3] ScanTab.kt -> Skaner barwnych sektorów (Wydania: PATON/B25/B10/WC, Przyjęcie: ZOSTAJE, Oczekiwanie: Stan Wirtualny), wsparcie skanera wizyjnego MLKit z podglądem na żywo.")
         sb.appendLine("[MODULE 4] DatabaseTab.kt -> Baza danych z filtrami sektorów i statusów OCZEKIWANIE / ZOSTAJE, wyszukiwarka AWB, szybka zmiana statusu i usuwanie dla Admina Piotra.")
@@ -3212,5 +3485,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ttsHelper.shutdown()
         speechHelper.stopListening()
         stopLocalWebServer()
+        if (connectivityCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
+            connectivityCallbackRegistered = false
+        }
     }
 }

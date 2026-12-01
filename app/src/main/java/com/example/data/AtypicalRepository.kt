@@ -36,6 +36,23 @@ class AtypicalRepository {
 
     private val recordsRef by lazy { firestore?.collection(COLLECTION) }
 
+    /** Emits whether a non-anonymous Firebase account is currently authenticated. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun authStateFlow(): Flow<Boolean> = callbackFlow {
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+        if (auth == null) {
+            trySend(false)
+            close()
+            return@callbackFlow
+        }
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            val user = firebaseAuth.currentUser
+            trySend(user != null && !user.isAnonymous && user.uid.isNotBlank())
+        }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
     /**
      * Cloud mode requires an active Firebase Authentication session.
      * Local-only operator sessions remain usable and keep their outbox locally.
