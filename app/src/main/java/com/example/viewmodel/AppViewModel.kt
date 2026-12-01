@@ -958,7 +958,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
                 online && !uid.isNullOrBlank() && network
             }.collect { cloudReady ->
-                if (cloudReady) syncPendingLocalPackages()
+                if (cloudReady) {
+                    syncPendingLocalPackages()
+                } else if (isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank() && !_networkAvailable.value) {
+                    packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+                } else if (isCloudOnline.value && cloudAuthUid.value.isNullOrBlank()) {
+                    packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                }
+            }
+        }
+
+        // Retry transient Firestore failures even when authentication/network state did not change.
+        viewModelScope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(15_000L)
+                if (isCloudActive() && _networkAvailable.value && pendingLocalPackageSyncCount.value > 0) {
+                    syncPendingLocalPackages()
+                }
             }
         }
 
