@@ -30,7 +30,9 @@ class CredentialVault(context: Context) {
             val iv = payload.copyOfRange(0, GCM_IV_LENGTH)
             val encrypted = payload.copyOfRange(GCM_IV_LENGTH, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+            // Do not create a replacement key while decrypting: doing so would permanently
+            // hide ciphertext if the original Android Keystore key is temporarily unavailable.
+            cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
             String(cipher.doFinal(encrypted), Charsets.UTF_8)
         }.getOrNull()
     }
@@ -42,9 +44,8 @@ class CredentialVault(context: Context) {
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-            val payload = iv + encrypted
+            val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            // A successful result means the ciphertext has been synchronously persisted.
             preferences.edit()
                 .putString(name, Base64.encodeToString(payload, Base64.NO_WRAP))
                 .commit()
@@ -52,8 +53,12 @@ class CredentialVault(context: Context) {
     }
 
     @Synchronized
-    fun remove(name: String): Boolean {
-        return preferences.edit().remove(name).commit()
+    fun remove(name: String): Boolean = preferences.edit().remove(name).commit()
+
+    private fun getExistingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            ?: throw IllegalStateException("Credential encryption key is unavailable; stored credentials were preserved")
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -68,6 +73,7 @@ class CredentialVault(context: Context) {
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
             .build()
 
