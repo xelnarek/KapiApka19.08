@@ -5,6 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
 import android.widget.Toast
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -71,6 +75,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FirestoreRepository()
     private val ttsHelper = TextToSpeechHelper(application)
+    private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val _networkAvailable = MutableStateFlow(checkNetworkAvailable())
+    private var connectivityCallbackRegistered = false
+    private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
+        override fun onLost(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            _networkAvailable.value = checkNetworkAvailable()
+        }
+    }
+
+    private fun checkNetworkAvailable(): Boolean {
+        val manager = connectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     // User & Cloud Status
     val activeUser = MutableStateFlow("Użytkownik")
@@ -292,9 +314,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         else if (repository.isAvailable()) "FIRESTORE OK" else "WYMAGA LOGOWANIA GOOGLE"
     )
 
+    val cloudConnectionStatus: StateFlow<String> = combine(isCloudOnline, cloudAuthUid, _networkAvailable) { enabled, uid, network ->
+        when {
+            !enabled -> "OFFLINE"
+            uid.isNullOrBlank() -> "AUTH_REQUIRED"
+            !network -> "RECONNECTING"
+            else -> "LIVE"
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        when {
+            !isCloudOnline.value -> "OFFLINE"
+            cloudAuthUid.value.isNullOrBlank() -> "AUTH_REQUIRED"
+            !_networkAvailable.value -> "RECONNECTING"
+            else -> "LIVE"
+        }
+    )
+
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
     private val credentialVault = com.example.util.CredentialVault(application)
+    val allowOpenAiVisionFallback = MutableStateFlow(prefs.getBoolean("allow_openai_vision_fallback", false))
 
     // Toggles & Settings
     val audioEnabled = MutableStateFlow(true)
@@ -340,6 +381,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val printerStatus = MutableStateFlow(com.example.data.PrinterConnectionState())
     val activePrintDraft = MutableStateFlow<com.example.data.PrintLabelDraft?>(null)
     val showPrinterConfigDialog = MutableStateFlow(false)
+
+    fun setAllowOpenAiVisionFallback(enabled: Boolean) {
+        allowOpenAiVisionFallback.value = enabled
+        prefs.edit().putBoolean("allow_openai_vision_fallback", enabled).apply()
+        addAuditLog("AI_SETTINGS", "Zmieniono zapasowy OCR OpenAI Vision", if (enabled) "Włączony" else "Wyłączony")
+    }
 
     fun testGeminiKey() {
         viewModelScope.launch {
@@ -849,6 +896,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         addAuditLog("SYSTEM", "Inicjalizacja modułu magazynowego DTA", "Stan chmury: ${if (repository.isAvailable()) "AKTYWNA" else "OFFLINE"}")
+
+        runCatching {
+            connectivityManager?.registerDefaultNetworkCallback(connectivityCallback)
+            connectivityCallbackRegistered = connectivityManager != null
+            _networkAvailable.value = checkNetworkAvailable()
+        }.onFailure { Log.w("CloudConnectivity", "Nie udało się podłączyć obserwatora sieci", it) }
 
         // Persist every local-only mutation so the pending state survives app/process restarts.
         viewModelScope.launch(Dispatchers.IO) {
@@ -2002,6 +2055,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * Complete Wipe: Deletes all inbounds, history, staging items, scan histories,
      * audit logs, and fully clears local state as well as remote Firestore collections.
      */
+    fun refreshAppAndTempCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            // Deliberately clear only transient cache files. Never touch filesDir, Room databases,
+            // local PACZKI snapshots, GATE SQLite/outbox, or Firestore persistence.
+            val cacheDir = getApplication<Application>().cacheDir
+            val removed = cacheDir.listFiles()?.count { file ->
+                runCatching { file.deleteRecursively() }.getOrDefault(false)
+            } ?: 0
+            withContext(Dispatchers.Main) {
+                addAuditLog("CACHE_REFRESH", "Odświeżono pamięć tymczasową aplikacji", "Usunięte elementy: $removed")
+                Toast.makeText(getApplication(), "Odświeżono cache tymczasowy. Dane robocze zachowano.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun wipeAllSessionAndCache() {
         viewModelScope.launch {
             if (!isAdmin()) {
@@ -3339,5 +3407,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ttsHelper.shutdown()
         speechHelper.stopListening()
         stopLocalWebServer()
+        if (connectivityCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
+            connectivityCallbackRegistered = false
+        }
     }
 }
