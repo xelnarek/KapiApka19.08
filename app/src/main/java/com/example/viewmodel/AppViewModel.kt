@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.json.JSONArray
@@ -78,6 +80,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudOnline = MutableStateFlow(application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).getBoolean("is_cloud_online", true))
     val activeUsersCount = MutableStateFlow(1)
     val isSyncing = MutableStateFlow(false)
+    val packageSyncStatus = MutableStateFlow("Gotowe")
     val gateRolesRevision = MutableStateFlow(0)
     val carrierScanFilter = MutableStateFlow("ALL") // "ALL", "DHL", "FEDEX"
 
@@ -181,7 +184,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun isCloudActive(): Boolean = isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank()
 
     // State Flows
-    private val _localInbound = MutableStateFlow<List<PackageModel>>(emptyList())
+    // PACZKI local state is persisted separately from the Firestore SDK cache. This protects
+    // operator changes made while the app is explicitly in local-only mode across process death.
+    private val localPackagesPrefs = application.getSharedPreferences("dta_warehouse_packages", Context.MODE_PRIVATE)
+    private val _localInbound = MutableStateFlow(readStoredLocalPackages("local_inbound_packages_v1"))
     @OptIn(ExperimentalCoroutinesApi::class)
     val inboundPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
         online && !uid.isNullOrBlank()
@@ -189,7 +195,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (cloudActive) repository.getPackagesInbound() else _localInbound
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    private val _localHistory = MutableStateFlow<List<PackageModel>>(emptyList())
+    private val _localHistory = MutableStateFlow(readStoredLocalPackages("local_history_packages_v1"))
+    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory) { inbound, history ->
+        inbound.size + history.size
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _localInbound.value.size + _localHistory.value.size)
+
+    private fun readStoredLocalPackages(key: String): List<PackageModel> {
+        val raw = localPackagesPrefs.getString(key, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    add(PackageModel(
+                        id = item.optString("id", ""),
+                        awb = item.optString("awb", ""),
+                        colli = if (item.has("colli") && !item.isNull("colli")) item.optInt("colli") else null,
+                        weight = if (item.has("weight") && !item.isNull("weight")) item.optDouble("weight") else null,
+                        scanned = item.optInt("scanned", 0),
+                        status = item.optString("status", "ZOSTAJE"),
+                        dest = item.optString("dest", "BRAK"),
+                        dateIn = item.optString("dateIn", ""),
+                        historyTime = if (item.has("historyTime") && !item.isNull("historyTime")) item.optString("historyTime") else null,
+                        source = item.optString("source", "MANUAL"),
+                        colliSource = item.optString("colliSource", "NONE"),
+                        weightSource = item.optString("weightSource", "NONE")
+                    ))
+                }
+            }
+        } catch (error: Exception) {
+            Log.e("PackageLocalStore", "Nie udało się odczytać lokalnej bazy PACZKI ($key)", error)
+            emptyList()
+        }
+    }
+
+    private fun encodeStoredLocalPackages(packages: List<PackageModel>): String = JSONArray().apply {
+        packages.forEach { pkg ->
+            put(JSONObject().apply {
+                put("id", pkg.id)
+                put("awb", pkg.awb)
+                put("colli", pkg.colli ?: JSONObject.NULL)
+                put("weight", pkg.weight ?: JSONObject.NULL)
+                put("scanned", pkg.scanned)
+                put("status", pkg.status)
+                put("dest", pkg.dest)
+                put("dateIn", pkg.dateIn)
+                put("historyTime", pkg.historyTime ?: JSONObject.NULL)
+                put("source", pkg.source)
+                put("colliSource", pkg.colliSource)
+                put("weightSource", pkg.weightSource)
+            })
+        }
+    }.toString()
     @OptIn(ExperimentalCoroutinesApi::class)
     val historyPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
         online && !uid.isNullOrBlank()
@@ -718,17 +775,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isCloudOnline.value) {
             viewModelScope.launch {
                 isSyncing.value = true
-                if (repository.isAvailable()) {
-                    // Sync local offline packages to Firestore
-                    _localInbound.value.forEach { pkg ->
-                        repository.insertPackage(pkg)
+                packageSyncStatus.value = "Wysyłanie lokalnych zmian PACZKI…"
+                try {
+                    if (!repository.isAvailable()) {
+                        packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                    } else {
+                        // Snapshot first. Only records still identical to the acknowledged snapshot
+                        // are removed, so edits made while a batch is uploading cannot be lost.
+                        val inboundSnapshot = _localInbound.value.toList()
+                        val historySnapshot = _localHistory.value.toList()
+                        val uploadSnapshot = inboundSnapshot + historySnapshot
+                        val acknowledgedIds = withTimeoutOrNull(45_000L) {
+                            repository.syncPackagesBatch(uploadSnapshot)
+                        } ?: emptySet()
+
+                        val acknowledgedInbound = inboundSnapshot.filter { it.id in acknowledgedIds }
+                        val acknowledgedHistory = historySnapshot.filter { it.id in acknowledgedIds }
+                        if (acknowledgedInbound.isNotEmpty()) {
+                            _localInbound.value = _localInbound.value.filterNot { current ->
+                                acknowledgedInbound.any { uploaded -> uploaded.id == current.id && uploaded == current }
+                            }
+                        }
+                        if (acknowledgedHistory.isNotEmpty()) {
+                            _localHistory.value = _localHistory.value.filterNot { current ->
+                                acknowledgedHistory.any { uploaded -> uploaded.id == current.id && uploaded == current }
+                            }
+                        }
+
+                        val pending = _localInbound.value.size + _localHistory.value.size
+                        packageSyncStatus.value = when {
+                            pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
+                            acknowledgedIds.isEmpty() -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
+                            else -> "PACZKI: wysłano " + acknowledgedIds.size + "; pozostało " + pending + " do synchronizacji"
+                        }
                     }
-                    _localHistory.value.forEach { pkg ->
-                        repository.insertPackage(pkg)
-                    }
+                } catch (error: Exception) {
+                    Log.e("PackageLocalStore", "Błąd synchronizacji lokalnych PACZEK", error)
+                    packageSyncStatus.value = "Błąd synchronizacji PACZKI: " + (error.localizedMessage ?: "sprawdź połączenie")
+                } finally {
+                    isSyncing.value = false
                 }
-                kotlinx.coroutines.delay(1500) // Visual sync indicator
-                isSyncing.value = false
             }
         }
     }
@@ -751,6 +837,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         addAuditLog("SYSTEM", "Inicjalizacja modułu magazynowego DTA", "Stan chmury: ${if (repository.isAvailable()) "AKTYWNA" else "OFFLINE"}")
+
+        // Persist every local-only mutation so the pending state survives app/process restarts.
+        viewModelScope.launch(Dispatchers.IO) {
+            _localInbound.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_inbound_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić listy PACZKI / inbound")
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _localHistory.collect { packages ->
+                if (!localPackagesPrefs.edit()
+                        .putString("local_history_packages_v1", encodeStoredLocalPackages(packages))
+                        .commit()) {
+                    Log.e("PackageLocalStore", "Nie udało się utrwalić historii PACZKI")
+                }
+            }
+        }
 
         // Collect real-time active users count if online
         @OptIn(ExperimentalCoroutinesApi::class)
