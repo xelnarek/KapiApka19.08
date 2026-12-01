@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -212,17 +213,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // operator changes made while the app is explicitly in local-only mode across process death.
     private val localPackagesPrefs = application.getSharedPreferences("dta_warehouse_packages", Context.MODE_PRIVATE)
     private val _localInbound = MutableStateFlow(readStoredLocalPackages("local_inbound_packages_v1"))
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val inboundPackages: StateFlow<List<PackageModel>> = combine(isCloudOnline, cloudAuthUid) { online, uid ->
-        online && !uid.isNullOrBlank()
-    }.flatMapLatest { cloudActive ->
-        if (cloudActive) repository.getPackagesInbound() else _localInbound
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-
     private val _localHistory = MutableStateFlow(readStoredLocalPackages("local_history_packages_v1"))
     // Keep a separate last-server-acknowledged snapshot: local cache rows remain available
     // when the operator switches back to explicit offline mode.
     private val _localAcknowledged = MutableStateFlow(readStoredLocalPackages("local_acknowledged_packages_v1"))
+
+    private val allPackages: StateFlow<List<PackageModel>> =
+        combine(isCloudOnline, cloudAuthUid) { online, uid ->
+            online && !uid.isNullOrBlank()
+        }.flatMapLatest { cloudActive ->
+            if (cloudActive) {
+                repository.getAllPackagesWithMetadata().map { snapshot ->
+                    if (snapshot.serverConfirmed && isCloudActive()) {
+                        // Merge the server's confirmed view into the durable local cache.
+                        // Local unsynced edits/deletes are overlaid and remain pending.
+                        val merged = PackageOfflineSnapshotMerger.merge(
+                            localInbound = _localInbound.value,
+                            localHistory = _localHistory.value,
+                            acknowledged = _localAcknowledged.value,
+                            remote = snapshot.packages
+                        )
+                        _localInbound.value = merged.inbound
+                        _localHistory.value = merged.history
+                        _localAcknowledged.value = merged.acknowledged
+                        merged.inbound + merged.history
+                    } else {
+                        // Cache-only Firestore emissions do not replace the last complete,
+                        // server-confirmed local snapshot.
+                        _localInbound.value + _localHistory.value
+                    }
+                }
+            } else {
+                combine(_localInbound, _localHistory) { inbound, history -> inbound + history }
+            }
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.Lazily,
+            _localInbound.value + _localHistory.value
+        )
+
+    val inboundPackages: StateFlow<List<PackageModel>> = allPackages
+        .map { packages -> packages.filter { it.historyTime.isNullOrBlank() } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, _localInbound.value)
+
+    val historyPackages: StateFlow<List<PackageModel>> = allPackages
+        .map { packages -> packages.filter { !it.historyTime.isNullOrBlank() } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, _localHistory.value)
+
     val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory, _localAcknowledged) { inbound, history, acknowledged ->
         val current = (inbound + history).associateBy { it.id }
         val serverBaseline = acknowledged.associateBy { it.id }
