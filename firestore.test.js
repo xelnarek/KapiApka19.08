@@ -454,3 +454,107 @@ test("Authenticated PACZKI snapshot listener receives a remote write and update 
   assert.strictEqual(received.dest, "B25");
   assert.strictEqual(received.awb, "1234567890123");
 });
+
+
+function waitForCollectionDocument(collectionRef, documentId, predicate, label, timeoutMs = 8000) {
+  let unsubscribe = () => {};
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(`${label}: snapshot listener did not receive the remote update within ${timeoutMs} ms.`));
+    }, timeoutMs);
+
+    unsubscribe = collectionRef.onSnapshot(
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        const document = snapshot.docs.find((item) => item.id === documentId);
+        if (!document) return;
+        const data = document.data();
+        if (predicate(data)) {
+          clearTimeout(timeout);
+          unsubscribe();
+          resolve(data);
+        }
+      },
+      (error) => {
+        clearTimeout(timeout);
+        unsubscribe();
+        reject(error);
+      }
+    );
+  });
+}
+
+test("Authenticated T1/MRN and GATE snapshot listeners receive remote changes without polling", { timeout: 15000 }, async () => {
+  const writerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const observerDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const nowMs = Date.now();
+  const pastTimestamp = new Date(nowMs - 1000);
+
+  const atypicalId = "KK-NST-20261201-LIVE0001";
+  const deliveryId = "realtime_listener_gate_1";
+
+  // Register remote observers before any writes occur.
+  const received = Promise.all([
+    waitForCollectionDocument(
+      observerDb.collection("atypical_records"),
+      atypicalId,
+      (data) => data.status === "WYDANO",
+      "T1/MRN"
+    ),
+    waitForCollectionDocument(
+      observerDb.collection("gate_deliveries"),
+      deliveryId,
+      (data) => data.alley === "LIVE-UPDATED",
+      "GATE"
+    ),
+  ]);
+
+  const atypicalRef = writerDb.collection("atypical_records").doc(atypicalId);
+  await assertSucceeds(atypicalRef.set({
+    id: atypicalId,
+    documentGroupId: "realtime-group-1",
+    documentNumber: "26PL00012345",
+    documentType: "T1",
+    carrierSide: "DHL",
+    packageIndex: 1,
+    packageTotal: 1,
+    status: "W MAGAZYNIE",
+    notes: "Realtime listener smoke test",
+    createdAt: nowMs,
+    updatedAt: nowMs,
+    createdBy: "Operator test",
+  }));
+  await assertSucceeds(atypicalRef.update({
+    status: "WYDANO",
+    updatedAt: nowMs + 1,
+  }));
+
+  const deliveryRef = writerDb.collection("gate_deliveries").doc(deliveryId);
+  await assertSucceeds(deliveryRef.set({
+    reference: "LIVE-TEST-1",
+    kind: "IMPORT",
+    supplier: "DTA",
+    plannedUnits: 1,
+    alley: "TEST-AREA",
+    notes: "Realtime listener smoke test",
+    createdAt: nowMs,
+    updatedAt: nowMs,
+    createdByUid: ALICE_UID,
+    updatedByUid: ALICE_UID,
+    serverCreatedAt: pastTimestamp,
+    serverUpdatedAt: pastTimestamp,
+  }));
+  await assertSucceeds(deliveryRef.update({
+    alley: "LIVE-UPDATED",
+    updatedAt: nowMs + 1,
+    updatedByUid: ALICE_UID,
+    serverUpdatedAt: new Date(Date.now() - 500),
+  }));
+
+  const [atypicalData, deliveryData] = await received;
+  assert.strictEqual(atypicalData.status, "WYDANO");
+  assert.strictEqual(atypicalData.documentNumber, "26PL00012345");
+  assert.strictEqual(deliveryData.alley, "LIVE-UPDATED");
+  assert.strictEqual(deliveryData.reference, "LIVE-TEST-1");
+});
