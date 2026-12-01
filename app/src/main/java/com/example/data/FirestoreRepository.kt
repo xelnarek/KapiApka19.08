@@ -218,6 +218,39 @@ class FirestoreRepository {
         }
     }
 
+
+    /**
+     * Uploads the persistent PACZKI local snapshot in idempotent Firestore batches.
+     * A returned ID means the corresponding batch received a server acknowledgement.
+     * Unacknowledged rows must remain in the local snapshot and be retried later.
+     */
+    suspend fun syncPackagesBatch(packages: List<PackageModel>): Set<String> {
+        if (!isAvailable() || packages.isEmpty()) return emptySet()
+        val database = db ?: return emptySet()
+        val collection = packagesRef ?: return emptySet()
+        val validPackages = packages
+            .mapNotNull { AwbValidator.sanitizePackageForIngestion(it) }
+            .distinctBy { it.id }
+        if (validPackages.isEmpty()) return emptySet()
+
+        val acknowledgedIds = linkedSetOf<String>()
+        validPackages.chunked(400).forEach { chunk ->
+            try {
+                database.runBatch { batch ->
+                    chunk.forEach { pkg ->
+                        batch.set(collection.document(pkg.id), pkg)
+                    }
+                }.await()
+                acknowledgedIds.addAll(chunk.map { it.id })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("FirestorePackages", "PACZKI batch upload failed (" + chunk.size + " records)", error)
+            }
+        }
+        return acknowledgedIds
+    }
+
     suspend fun updatePackage(pkg: PackageModel) {
         if (!isAvailable()) return
         runCatching {
