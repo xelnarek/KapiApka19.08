@@ -5,7 +5,6 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, t1-sync-v4]
 
 permissions:
   contents: read
@@ -52,6 +51,7 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
       - name: Prepare stable release signing key
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: release-signing
         shell: bash
         env:
@@ -67,14 +67,14 @@ jobs:
             echo "No stable Android signing key configured; debug APK will not be published."
           fi
       - name: Build signed release APK
-        if: steps.release-signing.outputs.release_enabled == 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease
       - name: Verify release APK Google OAuth certificate
-        if: steps.release-signing.outputs.release_enabled == 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled == 'true'
         id: oauth-cert
         shell: bash
         run: |
@@ -112,7 +112,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload OAuth-compatible release APK
-        if: steps.oauth-cert.outputs.oauth_match == 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.oauth-cert.outputs.oauth_match == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: KapiKluska-release-apk
@@ -120,7 +120,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Explain missing stable release signing
-        if: steps.release-signing.outputs.release_enabled != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled != 'true'
         shell: bash
         run: |
           {
