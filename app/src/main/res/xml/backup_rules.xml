@@ -2,6 +2,7 @@
 <full-backup-content>
     <!-- Exclude legacy preference storage and the device-bound encrypted vault. -->
     <exclude domain="sharedpref" path="dta_warehouse_settings.xml" />
+    <exclude domain="sharedpref" path="dta_secure_vault.xml" />
     <exclude domain="sharedpref" path="kapi_secure_credentials.xml" />
     <exclude domain="file" path="kapi_credentials_vault.json" />
 </full-backup-content>

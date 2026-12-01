@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -43,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import coil.compose.AsyncImage
 import com.example.data.AtypicalRecord
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.AtypicalViewModel
+import kotlinx.coroutines.launch
 
 private val T1Panel = Color(0xFF151D27)
 private val T1PanelRaised = Color(0xFF1B2632)
@@ -83,9 +86,11 @@ fun AtypicalTab(appViewModel: AppViewModel) {
     val isSyncing by t1ViewModel.isSyncing.collectAsState()
     val syncState by t1ViewModel.syncState.collectAsState()
     val syncError by t1ViewModel.syncError.collectAsState()
+    val isCloudAuthenticated by t1ViewModel.isCloudAuthenticated.collectAsState()
     val cloudEnabled by appViewModel.isCloudOnline.collectAsState()
     val isAdmin by appViewModel.isAdminState.collectAsState()
     val activeUser by appViewModel.activeUser.collectAsState()
+    val cloudScope = rememberCoroutineScope()
 
     var documentNumber by remember { mutableStateOf("") }
     var packageCountText by remember { mutableStateOf("1") }
@@ -198,6 +203,30 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (!isCloudAuthenticated && cloudEnabled) {
+                            TextButton(
+                                onClick = {
+                                    cloudScope.launch {
+                                        performGoogleSignIn(
+                                            context = context,
+                                            onSuccess = { _, email ->
+                                                if (appViewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                                    appViewModel.setUserEmail(email)
+                                                }
+                                                t1ViewModel.synchronizeNow()
+                                            },
+                                            onError = { msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            }
+                                        )
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("Aktywuj", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         Text("KOLEJKA $pendingCount", color = if (pendingCount > 0) T1Accent else T1Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         if (isSyncing) Text("...", color = T1Accent, fontWeight = FontWeight.Bold)
                     }

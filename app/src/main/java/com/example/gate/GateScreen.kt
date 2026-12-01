@@ -364,7 +364,7 @@ fun GateScreen(
             }
         }
 
-        // 2. Attach real-time Firestore snapshot listeners across all 8 GATE collections
+        // 2. Attach bounded real-time Firestore snapshot listeners with automatic backoff recovery
         var announcedLive = false
         syncRepo.observeRealtimeUpdates(store).collect { update ->
             isRealtimeConnected = update.isConnected
@@ -378,7 +378,7 @@ fun GateScreen(
                 }
             } else if (!update.errorMessage.isNullOrBlank()) {
                 lastCloudSyncError = update.errorMessage
-                postStatus(update.errorMessage, isError = true)
+                postStatus(update.errorMessage, isError = update.source != "reconnect")
             }
             refresh()
         }

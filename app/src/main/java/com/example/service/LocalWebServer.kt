@@ -225,18 +225,14 @@ class LocalWebServer(
 
     private fun getAuditPdfBytes(): ByteArray {
         return try {
-            val file = java.io.File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
+            val file = com.example.util.AuditReportPdfGenerator.generateAuditReportPdf(context)
             if (file.exists() && file.length() > 500) {
                 file.readBytes()
             } else {
-                context.assets.open("Audyt_Techniczny_KapiKluska_WMS.pdf").use { it.readBytes() }
-            }
-        } catch (_: Exception) {
-            try {
-                context.assets.open("Audyt_Techniczny_KapiKluska_WMS.pdf").use { it.readBytes() }
-            } catch (_: Exception) {
                 com.example.util.AuditReportPdfGenerator.generateFallbackReportText().toByteArray(StandardCharsets.UTF_8)
             }
+        } catch (_: Exception) {
+            com.example.util.AuditReportPdfGenerator.generateFallbackReportText().toByteArray(StandardCharsets.UTF_8)
         }
     }
 

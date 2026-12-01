@@ -437,7 +437,8 @@ private val VISION_LOGISTICS_PROMPT = """
 suspend fun analyzePackageImageWithDebug(
     bitmap: Bitmap,
     customApiKey: String = "",
-    customOpenAiKey: String = ""
+    customOpenAiKey: String = "",
+    allowOpenAiVision: Boolean = false
 ): ImageAnalysisResult = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
 
@@ -567,7 +568,7 @@ suspend fun analyzePackageImageWithDebug(
     }
 
     val effectiveOpenAiKey = OpenAiService.getEffectiveOpenAiKey(customOpenAiKey)
-    if (effectiveOpenAiKey.isNotBlank()) {
+    if (allowOpenAiVision && effectiveOpenAiKey.isNotBlank()) {
         try {
             val openAiItems = OpenAiService.analyzePackageImageWithOpenAi(bitmap, effectiveOpenAiKey)
             if (openAiItems.isNotEmpty()) {
@@ -608,9 +609,10 @@ suspend fun analyzePackageImageWithDebug(
 suspend fun analyzePackageImage(
     bitmap: Bitmap,
     customApiKey: String = "",
-    customOpenAiKey: String = ""
+    customOpenAiKey: String = "",
+    allowOpenAiVision: Boolean = false
 ): List<Map<String, String>> {
-    return analyzePackageImageWithDebug(bitmap, customApiKey, customOpenAiKey).items
+    return analyzePackageImageWithDebug(bitmap, customApiKey, customOpenAiKey, allowOpenAiVision).items
 }
 
 suspend fun queryWithSearchGrounding(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {

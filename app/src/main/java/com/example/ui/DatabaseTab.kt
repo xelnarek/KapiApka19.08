@@ -75,6 +75,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                 "DHL" -> AwbValidator.isDhl(it.awb)
                 "FEDEX" -> AwbValidator.isFedEx(it.awb)
                 "OCZEKIWANIE" -> it.status == "OCZEKIWANIE"
+                "WYMAGA POTWIERDZENIA" -> it.status == "WYMAGA POTWIERDZENIA"
                 "ZOSTAJE" -> it.dest == "ZOSTAJE" || it.status == "ZOSTAJE"
                 else -> it.dest == selectedSectorFilter
             }
@@ -96,6 +97,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
     val wcCount = remember(currentList) { currentList.count { it.dest == "WC" } }
     val zostajeCount = remember(currentList) { currentList.count { it.dest == "ZOSTAJE" || it.status == "ZOSTAJE" } }
     val oczekiwanieCount = remember(currentList) { currentList.count { it.status == "OCZEKIWANIE" } }
+    val reviewCount = remember(currentList) { currentList.count { it.status == "WYMAGA POTWIERDZENIA" } }
 
     LazyColumn(
         modifier = Modifier
@@ -269,21 +271,23 @@ fun DatabaseTab(viewModel: AppViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val filterChips = listOf(
-                        Triple("WSZYSTKIE", "WSZYSTKIE", currentList.size),
-                        Triple("DHL", "DHL", dhlCount),
-                        Triple("FEDEX", "FEDEX", fedexCount),
-                        Triple("PATON", "PATON", patonCount),
-                        Triple("B25", "B25", b25Count),
-                        Triple("B10", "B10", b10Count),
-                        Triple("WC", "WC", wcCount),
-                        Triple("ZOSTAJE", "ZOSTAJE", zostajeCount),
-                        Triple("OCZEKIWANIE", "OCZEKIWANIE", oczekiwanieCount)
-                    )
+                    val filterChips = buildList {
+                        add(Triple("WSZYSTKIE", "WSZYSTKIE", currentList.size))
+                        if (reviewCount > 0) add(Triple("WYMAGA POTWIERDZENIA", "DO WERYF.", reviewCount))
+                        add(Triple("DHL", "DHL", dhlCount))
+                        add(Triple("FEDEX", "FEDEX", fedexCount))
+                        add(Triple("PATON", "PATON", patonCount))
+                        add(Triple("B25", "B25", b25Count))
+                        add(Triple("B10", "B10", b10Count))
+                        add(Triple("WC", "WC", wcCount))
+                        add(Triple("ZOSTAJE", "ZOSTAJE", zostajeCount))
+                        add(Triple("OCZEKIWANIE", "OCZEKIWANIE", oczekiwanieCount))
+                    }
 
                     filterChips.forEach { (filterKey, label, count) ->
                         val isSelected = selectedSectorFilter == filterKey
                         val chipColor = when (filterKey) {
+                            "WYMAGA POTWIERDZENIA" -> StatusWarning
                             "DHL" -> CarrierDhlYellow
                             "FEDEX" -> CarrierFedExPurple
                             "PATON" -> NeonPaton
@@ -604,13 +608,13 @@ fun DatabaseTab(viewModel: AppViewModel) {
 
                                     IconButton(
                                         onClick = { viewModel.copySingleAwb(context, pkg.awb) },
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             Icons.Filled.ContentCopy,
                                             contentDescription = "Kopiuj AWB",
                                             tint = NeonZostaje,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -621,7 +625,13 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                 ) {
                                     var statusExpanded by remember { mutableStateOf(false) }
                                     Box {
-                                        val statusColor = if (pkg.status == "OCZEKIWANIE") NeonWc else NeonZostaje
+                                        val statusColor = when (pkg.status) {
+                                            "OCZEKIWANIE" -> NeonWc
+                                            "WYMAGA POTWIERDZENIA" -> StatusWarning
+                                            "WYDANE" -> NeonB25
+                                            else -> NeonZostaje
+                                        }
+                                        val statusText = if (pkg.status == "WYMAGA POTWIERDZENIA") "DO WERYF." else pkg.status
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
@@ -631,7 +641,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                                 .padding(horizontal = 7.dp, vertical = 3.dp)
                                         ) {
                                             Text(
-                                                text = pkg.status,
+                                                text = statusText,
                                                 color = statusColor,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 9.sp

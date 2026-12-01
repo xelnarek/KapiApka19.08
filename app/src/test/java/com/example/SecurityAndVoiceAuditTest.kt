@@ -1,0 +1,234 @@
+package com.example
+
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.test.core.app.ApplicationProvider
+import com.example.service.OpenAiService
+import com.example.util.SecureVault
+import com.example.viewmodel.AppViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SecurityAndVoiceAuditTest {
+
+    @Test
+    fun `SecureVault encrypts secrets migrates legacy vault and scrubs plaintext`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val legacyPrefs = context.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
+        legacyPrefs.edit()
+            .putString("gemini_api_key", "AIzaLegacySecret999")
+            .putString("openai_api_key", "")
+            .putString("imap_pass", "secretMailPass!")
+            .apply()
+
+        val legacyFile = File(context.filesDir, "kapi_credentials_vault.json")
+        legacyFile.writeText(
+            """
+            {
+              "gemini_api_key": "AIzaLegacySecret999",
+              "openai_api_key": "sk-legacy-file-123456",
+              "imap_pass": "filePassOverride",
+              "imap_host": "imap.example.com",
+              "imap_port": 993,
+              "imap_user": "magazyn@example.com"
+            }
+            """.trimIndent()
+        )
+
+        val vault = SecureVault(context)
+        vault.migrateLegacySecrets(legacyPrefs, legacyFile)
+
+        // Secrets recovered into encrypted vault
+        assertEquals("AIzaLegacySecret999", vault.getSecret(SecureVault.KEY_GEMINI_API))
+        assertEquals("sk-legacy-file-123456", vault.getSecret(SecureVault.KEY_OPENAI_API))
+        assertEquals("secretMailPass!", vault.getSecret(SecureVault.KEY_IMAP_PASS))
+
+        // Plaintext preferences scrubbed and legacy JSON file removed
+        assertFalse(legacyPrefs.contains("gemini_api_key"))
+        assertFalse(legacyPrefs.contains("openai_api_key"))
+        assertFalse(legacyPrefs.contains("imap_pass"))
+        assertEquals("imap.example.com", legacyPrefs.getString("imap_host", ""))
+        assertFalse(legacyFile.exists())
+
+        // Raw encrypted prefs value must never contain plaintext secret
+        val rawStored = context.getSharedPreferences("dta_secure_vault", Context.MODE_PRIVATE)
+            .getString(SecureVault.KEY_OPENAI_API, "")
+            .orEmpty()
+        assertTrue(rawStored.startsWith("v1:") || rawStored.startsWith("v1f:"))
+        assertFalse(rawStored.contains("sk-legacy-file-123456"))
+    }
+
+    @Test
+    fun `AppViewModel diagnostic report never exposes API key prefixes and defaults OpenAI Vision fallback off`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+
+        assertFalse(viewModel.allowOpenAiVisionFallback.value)
+
+        val secretGemini = "AIzaSyTestPrefixLeak98765"
+        val secretOpenAi = "sk-proj-TestPrefixLeak43210"
+        viewModel.setGeminiApiKey(secretGemini)
+        viewModel.setOpenAiKey(secretOpenAi)
+        viewModel.setAllowOpenAiVisionFallback(true)
+        assertTrue(viewModel.allowOpenAiVisionFallback.value)
+
+        val report = viewModel.generateFullDecryptedAppCodeAndDataReport()
+        assertFalse("Gemini key must not appear in report", report.contains(secretGemini))
+        assertFalse("Gemini key prefix must not appear in report", report.contains(secretGemini.take(6)))
+        assertFalse("OpenAI key must not appear in report", report.contains(secretOpenAi))
+        assertFalse("OpenAI key prefix must not appear in report", report.contains(secretOpenAi.take(6)))
+        assertFalse("Removed microphone STT wording must not appear in report", report.contains("mikrofonu", ignoreCase = true))
+
+        // Reset flag cleanly
+        viewModel.setAllowOpenAiVisionFallback(false)
+        assertFalse(viewModel.allowOpenAiVisionFallback.value)
+    }
+
+    @Test
+    fun `OpenAiService parseVisionResponse respects real confidence and flags unverified reads`() {
+        // 1. Model returns realistic confidence 0.72 -> must NOT be hardcoded 0.95 / 95
+        val validJson = """
+            [
+              {
+                "carrier": "FEDEX",
+                "trackingNumber": "794801750851",
+                "colli": 2,
+                "weightKg": 14.5,
+                "sector": "PATON",
+                "confidence": 0.72,
+                "trackingConfidence": 0.72,
+                "evidence": "TRK# 7948 0175 0851"
+              }
+            ]
+        """.trimIndent()
+        val validParsed = OpenAiService.parseVisionResponse(validJson)
+        assertEquals(1, validParsed.size)
+        assertEquals("794801750851", validParsed[0]["awb"])
+        assertEquals("0.72", validParsed[0]["confidence"])
+        assertEquals("72", validParsed[0]["score"])
+        assertEquals("OCZEKIWANIE", validParsed[0]["status"])
+
+        // 2. Model omits confidence on sparse read -> conservative 0.55 fallback (not 0.95)
+        val omittedConfJson = """
+            [
+              {
+                "carrier": "DHL",
+                "trackingNumber": "1234567890"
+              }
+            ]
+        """.trimIndent()
+        val omittedParsed = OpenAiService.parseVisionResponse(omittedConfJson)
+        assertEquals(1, omittedParsed.size)
+        assertEquals("0.55", omittedParsed[0]["confidence"])
+        assertEquals("55", omittedParsed[0]["score"])
+
+        // 3. Invalid carrier length / low confidence -> flagged for confirmation
+        val lowConfInvalid = """
+            [
+              {
+                "carrier": "UNKNOWN",
+                "trackingNumber": "12345678",
+                "confidence": 0.35
+              }
+            ]
+        """.trimIndent()
+        val invalidParsed = OpenAiService.parseVisionResponse(lowConfInvalid)
+        assertEquals(1, invalidParsed.size)
+        assertEquals("WYMAGA POTWIERDZENIA", invalidParsed[0]["status"])
+        assertTrue(invalidParsed[0]["rejectionReason"].orEmpty().contains("Wymaga weryfikacji"))
+    }
+
+    @Test
+    fun `Manifest removes RECORD_AUDIO permission after operator dictation removal`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_PERMISSIONS
+        )
+        val requested = pkgInfo.requestedPermissions?.toList().orEmpty()
+        assertFalse(
+            "RECORD_AUDIO must not be requested since operator STT was removed",
+            requested.contains(android.Manifest.permission.RECORD_AUDIO)
+        )
+    }
+
+    @Test
+    fun `pruneTempCacheFiles cleans only temp cache and preserves Gate photo cache`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+
+        val tempTts = File(application.cacheDir, "tts_openai_123.mp3").apply { writeText("mp3") }
+        val tempExportDir = File(application.cacheDir, "exports").apply { mkdirs() }
+        val tempCsv = File(tempExportDir, "raport.csv").apply { writeText("csv") }
+        val gatePhotoCacheDir = File(application.cacheDir, "gate_camera_cache").apply { mkdirs() }
+        val gatePhoto = File(gatePhotoCacheDir, "keep_me.jpg").apply { writeText("jpg") }
+
+        val deleted = viewModel.pruneTempCacheFiles(maxAgeMs = 0L)
+        assertTrue(deleted >= 2)
+        assertFalse(tempTts.exists())
+        assertFalse(tempCsv.exists())
+        assertTrue("Gate camera cache must remain intact", gatePhoto.exists())
+    }
+
+    @Test
+    fun `AuditReportPdfGenerator reflects current Full Suite architecture and removes stale references`() {
+        assertEquals(15, com.example.util.AuditReportPdfGenerator.TOTAL_PAGES)
+        val fallback = com.example.util.AuditReportPdfGenerator.generateFallbackReportText()
+        assertTrue(fallback.contains("Gate CFS"))
+        assertTrue(fallback.contains("T1/MRN"))
+        assertTrue(fallback.contains("SecureVault"))
+        assertTrue(fallback.contains("AudioTrack"))
+        assertTrue(fallback.contains("1 080"))
+        assertFalse(fallback.contains("720 roboczogodzin"))
+        assertFalse(fallback.contains("ToneGenerator"))
+        assertTrue(fallback.contains("Usunięto nasłuch mikrofonu operatora"))
+    }
+
+    @Test
+    fun `AppViewModel staging status toggle and bulk update resolve review flags cleanly`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+
+        viewModel.addParsedImagePackages(
+            listOf(
+                mapOf(
+                    "awb" to "1234567890",
+                    "confidence" to "0.42",
+                    "score" to "42",
+                    "status" to "WYMAGA POTWIERDZENIA",
+                    "rejectionReason" to "Niska pewność odczytu"
+                ),
+                mapOf(
+                    "awb" to "794801750851",
+                    "confidence" to "0.45",
+                    "score" to "45",
+                    "status" to "WYMAGA POTWIERDZENIA",
+                    "rejectionReason" to "Sprawdź cyfrę kontrolną"
+                )
+            )
+        )
+
+        val initial = viewModel.stagingList.value
+        assertEquals(2, initial.size)
+        assertTrue(initial.all { it.flowStatus == "WYMAGA POTWIERDZENIA" && it.status == "review" && it.issues.isNotEmpty() })
+
+        viewModel.toggleStagingItemStatus("1234567890")
+        val afterToggle = viewModel.stagingList.value.first { it.id == "1234567890" }
+        assertEquals("OCZEKIWANIE", afterToggle.flowStatus)
+        assertEquals("ok", afterToggle.status)
+        assertTrue(afterToggle.issues.isEmpty())
+
+        viewModel.setAllStagingStatus("ZOSTAJE")
+        val afterBulk = viewModel.stagingList.value
+        assertTrue(afterBulk.all { it.flowStatus == "ZOSTAJE" && it.status == "ok" && it.issues.isEmpty() })
+    }
+}

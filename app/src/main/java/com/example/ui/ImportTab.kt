@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -126,6 +128,7 @@ fun ImportTab(viewModel: AppViewModel) {
     val context = LocalContext.current
     val geminiKey by viewModel.geminiApiKey.collectAsState()
     val openAiKey by viewModel.openAiKey.collectAsState()
+    val allowOpenAiVision by viewModel.allowOpenAiVisionFallback.collectAsState()
     var isAnalyzing by remember { mutableStateOf(false) }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
@@ -186,9 +189,9 @@ fun ImportTab(viewModel: AppViewModel) {
         }
     }
 
-    // Photo Gallery picker launcher
+    // Photo Picker launcher (zero-permission Google Play compliant)
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
             try {
@@ -204,7 +207,7 @@ fun ImportTab(viewModel: AppViewModel) {
                     }
                     recentBitmaps.add(0, bitmap)
                     coroutineScope.launch {
-                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey)
+                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey, allowOpenAiVision)
                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                         isAnalyzing = false
@@ -234,7 +237,7 @@ fun ImportTab(viewModel: AppViewModel) {
                     }
                     recentBitmaps.add(0, bitmap)
                     coroutineScope.launch {
-                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey)
+                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bitmap, geminiKey, openAiKey, allowOpenAiVision)
                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                         isAnalyzing = false
@@ -1206,7 +1209,11 @@ fun ImportTab(viewModel: AppViewModel) {
                         }
 
                         OutlinedButton(
-                            onClick = { galleryLauncher.launch("image/*") },
+                            onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceInput),
                             border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
                             modifier = Modifier
@@ -1359,7 +1366,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                                     isAnalyzing = true
                                                     lastAnalyzedBitmap = bmp
                                                     coroutineScope.launch {
-                                                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bmp, geminiKey, openAiKey)
+                                                        val analysisResult = com.example.service.analyzePackageImageWithDebug(bmp, geminiKey, openAiKey, allowOpenAiVision)
                                                         val targetStatus = if (ocrTargetMode == "SEKTORY") "SEKTOR" else ocrPackageStatus
                                                         viewModel.addParsedImagePackages(analysisResult.items, defaultStatus = targetStatus, debugReport = analysisResult.debugReport)
                                                         isAnalyzing = false
@@ -1811,8 +1818,13 @@ fun ImportTab(viewModel: AppViewModel) {
                 items = filteredStaging,
                 key = { index, item -> "${index}_${item.id}_${item.type}" }
             ) { _, item ->
+                val isNeedsConfirm = item.flowStatus == "WYMAGA POTWIERDZENIA" || item.status == "review"
                 val isPending = item.flowStatus == "OCZEKIWANIE"
-                val statusBadgeColor = if (isPending) NeonWc else NeonZostaje
+                val statusBadgeColor = when {
+                    isNeedsConfirm -> StatusWarning
+                    isPending -> NeonWc
+                    else -> NeonZostaje
+                }
                 val isDhl = item.awb.length == 10 && item.awb.all { it.isDigit() }
                 val isFedex = item.awb.length == 12 && item.awb.all { it.isDigit() }
                 val isSector = item.type == "sector"
@@ -1875,20 +1887,20 @@ fun ImportTab(viewModel: AppViewModel) {
                                     onClick = {
                                         clipboard.setText(AnnotatedString(item.awb))
                                     },
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, contentDescription = "Kopiuj AWB", tint = TextSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
 
-                            // Quick Action Buttons (Accept / Reject) - Glove friendly 46dp
+                            // Quick Action Buttons (Accept / Reject) - Glove friendly 48dp
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = { viewModel.acceptStagingItem(item.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(46.dp)
+                                    modifier = Modifier.height(48.dp)
                                 ) {
                                     Icon(Icons.Filled.Check, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
@@ -1900,10 +1912,32 @@ fun ImportTab(viewModel: AppViewModel) {
                                     border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(46.dp)
+                                    modifier = Modifier.height(48.dp)
                                 ) {
                                     Icon(Icons.Filled.Close, contentDescription = "Odrzuć", tint = NeonError, modifier = Modifier.size(16.dp))
                                 }
+                            }
+                        }
+
+                        if (isNeedsConfirm && item.issues.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(StatusWarning.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, StatusWarning.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = item.issues.joinToString(" • "),
+                                    color = StatusWarning,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 12.sp
+                                )
                             }
                         }
 
@@ -1978,13 +2012,21 @@ fun ImportTab(viewModel: AppViewModel) {
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
-                                            if (isPending) Icons.Filled.Schedule else Icons.Filled.Inventory2,
+                                            when {
+                                                isNeedsConfirm -> Icons.Filled.Warning
+                                                isPending -> Icons.Filled.Schedule
+                                                else -> Icons.Filled.Inventory2
+                                            },
                                             contentDescription = null,
                                             tint = statusBadgeColor,
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = if (isPending) "OCZEKIWANIE" else "ZOSTAJE",
+                                            text = when {
+                                                isNeedsConfirm -> "DO POTW."
+                                                isPending -> "OCZEKIWANIE"
+                                                else -> "ZOSTAJE"
+                                            },
                                             color = statusBadgeColor,
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold

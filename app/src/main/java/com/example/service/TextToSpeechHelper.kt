@@ -526,11 +526,19 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("ZAŁADOWANO KOMPLET") ->
                 if (longMode) text else "Komplet załadowany"
             uppercase.contains("BŁĘDNY ZAŁADUNEK") || uppercase.contains("ZŁY KONTENER") ->
-                if (longMode) text else "Uwaga! Zły kontener"
+                if (longMode) text else "Uwaga! Błędny załadunek"
             uppercase.contains("JEDNOSTKA ZABLOKOWANA") ->
                 if (longMode) "Uwaga! Jednostka zablokowana w kwarantannie" else "Jednostka zablokowana"
+            uppercase.contains("ZABLOKOWANO JEDNOSTKĘ") ->
+                if (longMode) text else "Zablokowano jednostkę"
+            uppercase.contains("ODBLOKOWANO JEDNOSTKĘ") ->
+                if (longMode) text else "Odblokowano"
             uppercase.contains("NIEZNANY KOD") ->
                 if (longMode) "Nieznany kod E-Bramy" else "Nieznany kod"
+            uppercase.contains("ZAMKNIĘTO WYDANIE") ->
+                if (longMode) text else "Zamknięto wydanie"
+            uppercase.contains("RAPORT 100 PROCENT") ->
+                if (longMode) text else "Raport sto procent"
             uppercase.contains("SYNCHRONIZACJA CHMURY") ->
                 if (longMode) text else "Synchronizacja gotowa"
 

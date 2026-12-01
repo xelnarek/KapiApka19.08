@@ -43,6 +43,8 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertTrue(html.contains("status === 'ONLINE'"))
     org.junit.Assert.assertTrue(html.contains("/api/bulk_update"))
     org.junit.Assert.assertTrue(html.contains("escapeHtml("))
+    org.junit.Assert.assertTrue(html.contains("15 stron"))
+    org.junit.Assert.assertFalse(html.contains("12 stron"))
 
     listOf(
       "vendor/tailwindcss.js",
@@ -106,6 +108,15 @@ class ExampleRobolectricTest {
       org.junit.Assert.assertEquals(200, vendorConn.responseCode)
       org.junit.Assert.assertTrue(vendorConn.contentType.contains("application/javascript"))
       vendorConn.disconnect()
+
+      // Test /audyt.pdf endpoint serves dynamic Full Suite audit content
+      val auditConn = java.net.URL("http://127.0.0.1:$testPort/audyt.pdf").openConnection() as java.net.HttpURLConnection
+      auditConn.connectTimeout = 4000
+      auditConn.readTimeout = 4000
+      org.junit.Assert.assertEquals(200, auditConn.responseCode)
+      val auditBytes = auditConn.inputStream.use { it.readBytes() }
+      org.junit.Assert.assertTrue("Audit response must be non-empty", auditBytes.size > 500)
+      auditConn.disconnect()
     } finally {
       server.stop()
     }

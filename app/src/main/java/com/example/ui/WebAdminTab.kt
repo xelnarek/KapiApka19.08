@@ -739,18 +739,18 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("MASTER AUDYT & WYCENA (12 STRON PDF)", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Bold)
+                                Text("MASTER AUDYT & WYCENA (15 STRON PDF)", fontSize = 9.sp, color = NeonB25, fontWeight = FontWeight.Bold)
                                 Box(
                                     modifier = Modifier
                                         .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
                                         .border(1.dp, NeonZostaje.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    Text("FULL SUITE", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
-                                "Kompletna monografia: diagramy klas, silnik separatorów, BCP, wagi BLE, ZPL, NIS-2, analiza plusów/minusów (Comarch, Asseco, Zebra, SAP), TCO 3-letnie i pakiety SLA.",
+                                "Kompletna monografia: Gate CFS Export/Import (alejki, waga sumaryczna, E-Brama), Paczki & T1/MRN, Firebase LIVE + Outbox, SecureVault AES-GCM, AudioTrack PCM + TTS, Zebra ZPL II, benchmark rynkowy, TCO 3-letnie (1080 h) i pakiety SLA.",
                                 fontSize = 10.sp,
                                 color = TextSecondary,
                                 lineHeight = 14.sp

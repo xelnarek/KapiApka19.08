@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -70,6 +71,7 @@ import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -83,7 +85,9 @@ fun SummaryTab(viewModel: AppViewModel) {
 
     val activeUser by viewModel.activeUser.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
+    val cloudConnectionStatus by viewModel.cloudConnectionStatus.collectAsState()
     val activeUsersCount by viewModel.activeUsersCount.collectAsState()
+    val cloudAuthScope = rememberCoroutineScope()
     val geminiKey by viewModel.geminiApiKey.collectAsState()
     val isTestingGeminiKey by viewModel.isTestingGeminiKey.collectAsState()
     val geminiTestResult by viewModel.geminiTestResult.collectAsState()
@@ -94,6 +98,7 @@ fun SummaryTab(viewModel: AppViewModel) {
     val ttsMode by viewModel.ttsMode.collectAsState()
     val audioEnabled by viewModel.audioEnabled.collectAsState()
     val multiColliStepByStep by viewModel.multiColliStepByStep.collectAsState()
+    val allowOpenAiVision by viewModel.allowOpenAiVisionFallback.collectAsState()
 
     val totalPackages = remember(inboundPackages, historyPackages) { inboundPackages.size + historyPackages.size }
     val totalInboundWeight = remember(inboundPackages) { inboundPackages.sumOf { it.weight ?: 0.0 } }
@@ -349,7 +354,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 }
                             }
 
-                            Text("PROFIL OPERATORA I KONTO GOOGLE", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text("PROFIL OPERATORA I CHMURA", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -380,22 +385,51 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         )
                                     )
 
+                                    val statusAccent = when (cloudConnectionStatus) {
+                                        "LIVE" -> NeonZostaje
+                                        "RECONNECTING", "AUTH_REQUIRED" -> NeonWc
+                                        else -> NeonError
+                                    }
+                                    val statusLabel = when (cloudConnectionStatus) {
+                                        "LIVE" -> "CHMURA: LIVE"
+                                        "RECONNECTING" -> "CHMURA: ŁĄCZENIE"
+                                        "AUTH_REQUIRED" -> "AKTYWUJ CHMURĘ"
+                                        else -> "CHMURA: OFFLINE"
+                                    }
                                     Button(
-                                        onClick = { viewModel.toggleCloudOnlineMode() },
+                                        onClick = {
+                                            if (cloudConnectionStatus == "AUTH_REQUIRED") {
+                                                cloudAuthScope.launch {
+                                                    performGoogleSignIn(
+                                                        context = context,
+                                                        onSuccess = { _, email ->
+                                                            if (viewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                                                viewModel.setUserEmail(email)
+                                                            }
+                                                        },
+                                                        onError = { msg ->
+                                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                        }
+                                                    )
+                                                }
+                                            } else {
+                                                viewModel.toggleCloudOnlineMode()
+                                            }
+                                        },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (isCloudOnline) NeonZostaje.copy(alpha = 0.16f) else NeonError.copy(alpha = 0.16f)
+                                            containerColor = statusAccent.copy(alpha = 0.16f)
                                         ),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .height(48.dp)
-                                            .border(1.dp, if (isCloudOnline) NeonZostaje.copy(alpha = 0.65f) else NeonError.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                            .border(1.dp, statusAccent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
-                                                if (isCloudOnline) "CHMURA: ONLINE" else "CHMURA: OFFLINE",
+                                                statusLabel,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isCloudOnline) NeonZostaje else NeonError
+                                                color = statusAccent
                                             )
                                             Text("Aktywnych: $activeUsersCount", fontSize = 8.5.sp, color = TextSecondary)
                                         }
@@ -454,7 +488,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 ) {
                                     Icon(Icons.Filled.Sync, contentDescription = null, tint = NeonError, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("ZMIEŃ KONTO GOOGLE / PRZEŁĄCZ UŻYTKOWNIKA", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                    Text("WYLOGUJ / PRZEŁĄCZ OPERATORA", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                 }
                             }
 
@@ -724,6 +758,46 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 }
                             }
 
+                            if (isAdmin) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfaceInput)
+                                        .border(
+                                            1.dp,
+                                            if (allowOpenAiVision) NeonWc.copy(alpha = 0.65f) else BorderDark,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { viewModel.setAllowOpenAiVisionFallback(!allowOpenAiVision) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = "ZAPASOWY OCR OPENAI VISION",
+                                            color = if (allowOpenAiVision) NeonWc else TextPrimary,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (allowOpenAiVision)
+                                                "WŁĄCZONY: przy braku wyniku Gemini zdjęcia etykiet mogą być wysłane do OpenAI."
+                                            else
+                                                "WYŁĄCZONY (domyślnie): OpenAI obsługuje wyłącznie głos TTS, bez wysyłki zdjęć.",
+                                            color = TextSecondary,
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 13.sp
+                                        )
+                                    }
+                                    Switch(
+                                        checked = allowOpenAiVision,
+                                        onCheckedChange = { viewModel.setAllowOpenAiVisionFallback(it) }
+                                    )
+                                }
+                            }
+
                             // Dual-Engine Collaboration Banner
                             Row(
                                 modifier = Modifier
@@ -737,7 +811,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                             ) {
                                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = NeonB25, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "DUAL-AI: Gemini (Główny OCR & Vision) 🤝 OpenAI (Głos TTS & Zapasowy Vision)",
+                                    text = if (allowOpenAiVision)
+                                        "DUAL-AI: Gemini (OCR & Vision) 🤝 OpenAI (Głos TTS & Zapasowy Vision)"
+                                    else
+                                        "AI: Gemini / ML Kit (OCR etykiet) + OpenAI (tylko głos TTS)",
                                     color = NeonB25,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
@@ -902,6 +979,19 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                             Spacer(modifier = Modifier.height(4.dp))
                             Text("KONSERWACJA DANYCH I PAMIĘCI PODRĘCZNEJ", color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+
+                            OutlinedButton(
+                                onClick = { viewModel.refreshAppAndTempCache() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .testTag("refresh_temp_cache_button"),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Filled.Sync, contentDescription = "Odśwież cache", tint = NeonB25, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("ODŚWIEŻ CACHE TYMCZASOWY (BEZPIECZNE)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NeonB25)
+                            }
 
                             Button(
                                 onClick = { viewModel.wipeAllSessionAndCache() },
@@ -1585,7 +1675,7 @@ fun SummaryTab(viewModel: AppViewModel) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Card: MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF - 12 STRON)
+            // Card: MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA (PDF - 15 STRON)
             val isMasterAuditBusy = isGeneratingAuditPdf || isSendingReportEmail
             Box(
                 modifier = Modifier
@@ -1615,7 +1705,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (isGeneratingAuditPdf || isSendingReportEmail) {
                         ProcessingHUDIndicator(
-                            text = if (isGeneratingAuditPdf) "GENEROWANIE MASTER PDF (12 STRON)..." else "WYSYŁANIE RAPORTU E-MAIL...",
+                            text = if (isGeneratingAuditPdf) "GENEROWANIE MASTER PDF (15 STRON)..." else "WYSYŁANIE RAPORTU E-MAIL...",
                             detail = "Kompresja graficzna Canvas i szyfrowanie SMTPS",
                             accentColor = NeonB25
                         )
@@ -1633,7 +1723,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
                             Text(
-                                "MASTER AUDYT & WYCENA (12 STRON)",
+                                "MASTER AUDYT & WYCENA (15 STRON)",
                                 color = TextPrimary,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 12.5.sp,
@@ -1646,12 +1736,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 .border(1.dp, NeonZostaje.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
-                            Text("PROD-READY", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                            Text("FULL SUITE", color = NeonZostaje, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Text(
-                        "Kompletna monografia inżynierska: sterownik Zebra ZM600 (ZPL II, Socket 9100, telemetria ~HS, 7 kodów kreskowych 1D/2D), protokoły IoT/BLE, silnik separatorów, audyt NIS-2/RODO, benchmark rynkowy (Zebra, Comarch, SAP) oraz model TCO i pakiety SLA we Wrocławiu.",
+                        "Kompletna monografia inżynierska 2026: KapiKluska Global (Gate CFS, alejki, waga sumaryczna, E-Brama), Paczki & Rejestr T1/MRN, Firestore LIVE + SQLite Outbox, Dual-AI OCR + App Check, AudioTrack PCM + TTS, Zebra ZM600 ZPL II, SecureVault AES-GCM oraz kosztorys WBS Wrocław i SLA.",
                         fontSize = 10.5.sp,
                         color = TextSecondary,
                         lineHeight = 15.sp
@@ -1662,10 +1752,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AuditMetricPill("CZAS IT", "720 h", TextPrimary, Modifier.weight(1f))
-                        AuditMetricPill("WYCENA NETTO", "158 400 zł", NeonZostaje, Modifier.weight(1.3f))
-                        AuditMetricPill("TCO 3 LATA", "167 tys. zł", TextSecondary, Modifier.weight(1.2f))
-                        AuditMetricPill("ZWROT ROI", "< 4.0 mies", NeonZostaje, Modifier.weight(1.1f))
+                        AuditMetricPill("CZAS IT", "1 080 h", TextPrimary, Modifier.weight(1f))
+                        AuditMetricPill("WYCENA NETTO", "248 400 zł", NeonZostaje, Modifier.weight(1.35f))
+                        AuditMetricPill("TCO 3 LATA", "262 tys. zł", TextSecondary, Modifier.weight(1.2f))
+                        AuditMetricPill("ZWROT ROI", "< 3.5 mies", NeonZostaje, Modifier.weight(1.1f))
                     }
 
                     Row(

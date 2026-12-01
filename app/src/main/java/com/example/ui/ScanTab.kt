@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
@@ -92,7 +91,6 @@ fun ScanTab(viewModel: AppViewModel) {
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val cameraPermissionState = rememberPermissionState(android.Manifest.permission.CAMERA)
-    val micPermissionState = rememberPermissionState(android.Manifest.permission.RECORD_AUDIO)
 
     val isScanProcessing by viewModel.isScanProcessing.collectAsState()
     val scanStatus by viewModel.scanStatus.collectAsState()
@@ -307,7 +305,7 @@ fun ScanTab(viewModel: AppViewModel) {
                     )
                 }
 
-                // Quick Action Bar: Wklej Masowo, Cofnij, Dyktuj
+                // Quick Action Bar: Wklej Masowo, Cofnij
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -354,30 +352,6 @@ fun ScanTab(viewModel: AppViewModel) {
                             Icon(Icons.AutoMirrored.Filled.Undo, "Cofnij", tint = NeonWc, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("COFNIJ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                        }
-                    }
-
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(BorderStroke(1.dp, NeonB25.copy(alpha = 0.55f)), RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (micPermissionState.status.isGranted) viewModel.startListening()
-                                else micPermissionState.launchPermissionRequest()
-                            },
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Mic, "Mikrofon", tint = NeonB25, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("DYKTUJ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                         }
                     }
                 }

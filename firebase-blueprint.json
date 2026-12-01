@@ -263,6 +263,31 @@
         "createdBy": { "type": "string" }
       },
       "required": ["id", "documentNumber", "documentType", "carrierSide", "status"]
+    },
+    "GateUserRole": {
+      "title": "GateUserRole",
+      "description": "Cloud-synced Gate operator role assignments managed by verified administrators.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["RECEIVING", "DISPATCH", "MANAGER"] }
+        },
+        "updatedAt": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "roles", "updatedAt", "updatedByUid", "serverUpdatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-managed administrator UID marker document (client read-only for own UID).",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["enabled"]
     }
   },
   "firestore": {
@@ -313,6 +338,14 @@
     "/gate_drivers/{driverId}": {
       "schema": "GateDriver",
       "description": "KapiKluska Global driver gate visits"
+    },
+    "/gate_user_roles/{roleId}": {
+      "schema": "GateUserRole",
+      "description": "Cloud-synced Gate operator role assignments"
+    },
+    "/admins/{uid}": {
+      "schema": "AdminMarker",
+      "description": "Read-only admin verification marker"
     }
   }
 }

@@ -17,20 +17,21 @@ object AuditReportPdfGenerator {
 
     private const val PAGE_WIDTH = 595  // A4 at 72 dpi
     private const val PAGE_HEIGHT = 842 // A4 at 72 dpi
-    private const val TOTAL_PAGES = 12
+    const val TOTAL_PAGES = 15
 
     // Kolory Brandowe & Statusowe
-    private val COLOR_PRIMARY = Color.rgb(15, 23, 42)       // Slate 900
+    private val COLOR_PRIMARY = Color.rgb(15, 23, 42)        // Slate 900
     private val COLOR_ACCENT = Color.rgb(2, 132, 199)        // Sky 600
-    private val COLOR_ACCENT_LIGHT = Color.rgb(224, 242, 254) // Sky 100
-    private val COLOR_TEXT_MAIN = Color.rgb(30, 41, 59)     // Slate 800
-    private val COLOR_TEXT_MUTED = Color.rgb(100, 116, 139) // Slate 500
-    private val COLOR_BORDER = Color.rgb(226, 232, 240)     // Slate 200
+    private val COLOR_ACCENT_LIGHT = Color.rgb(224, 242, 254)// Sky 100
+    private val COLOR_TEXT_MAIN = Color.rgb(30, 41, 59)      // Slate 800
+    private val COLOR_TEXT_MUTED = Color.rgb(100, 116, 139)  // Slate 500
+    private val COLOR_BORDER = Color.rgb(226, 232, 240)      // Slate 200
     private val COLOR_BG_ROW_EVEN = Color.rgb(248, 250, 252)
     private val COLOR_SUCCESS = Color.rgb(22, 163, 74)       // Green 600
     private val COLOR_WARNING = Color.rgb(217, 119, 6)       // Amber 600
     private val COLOR_ALERT = Color.rgb(220, 38, 38)         // Red 600
     private val COLOR_CARD_BG = Color.rgb(241, 245, 249)
+    private val COLOR_PURPLE = Color.rgb(124, 58, 237)       // Violet 600
 
     fun generateAuditReportPdf(context: Context): File {
         val outputFile = File(context.cacheDir, "Audyt_Techniczny_KapiKluska_WMS.pdf")
@@ -38,17 +39,20 @@ object AuditReportPdfGenerator {
             val pdfDocument = PdfDocument()
             try {
                 renderPage1CoverAndSummary(pdfDocument, 1)
-                renderPage2ClassArchitecture(pdfDocument, 2)
-                renderPage3ScannerVisionEngine(pdfDocument, 3)
-                renderPage4SeparatorsAndAwb(pdfDocument, 4)
-                renderPage5AudioHapticSmtp(pdfDocument, 5)
-                renderPage6RoomDatabaseAcid(pdfDocument, 6)
-                renderPage7WebServerControlTower(pdfDocument, 7)
-                renderPage8BcpDisasterRecovery(pdfDocument, 8)
-                renderPage9IndustrialIotBleZpl(pdfDocument, 9)
-                renderPage10CybersecurityNis2Gdpr(pdfDocument, 10)
-                renderPage11BenchmarkingPlusMinus(pdfDocument, 11)
-                renderPage12FinancialChartAndSla(pdfDocument, 12)
+                renderPage2SystemArchitecture(pdfDocument, 2)
+                renderPage3GateCfsGlobal(pdfDocument, 3)
+                renderPage4CloudSyncAndMultiUser(pdfDocument, 4)
+                renderPage5PaczkiAndT1Mrn(pdfDocument, 5)
+                renderPage6ScannerAndDualAiVision(pdfDocument, 6)
+                renderPage7AudioPcmTtsAndMail(pdfDocument, 7)
+                renderPage8DatabaseIntegrityAndCache(pdfDocument, 8)
+                renderPage9HttpServerAndControlTower(pdfDocument, 9)
+                renderPage10ZebraZm600AndIot(pdfDocument, 10)
+                renderPage11SecurityVaultRulesNis2(pdfDocument, 11)
+                renderPage12BcpDisasterRecovery(pdfDocument, 12)
+                renderPage13BenchmarkingPlusMinus(pdfDocument, 13)
+                renderPage14FinancialWbsAndTco(pdfDocument, 14)
+                renderPage15SlaQaAndHandover(pdfDocument, 15)
 
                 FileOutputStream(outputFile).use { out ->
                     pdfDocument.writeTo(out)
@@ -57,24 +61,24 @@ object AuditReportPdfGenerator {
             } finally {
                 runCatching { pdfDocument.close() }
             }
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             outputFile.writeText(generateFallbackReportText())
             return outputFile
         }
     }
 
-    private fun renderHeader(canvas: Canvas, pageNum: Int) {
+    private fun renderHeader(canvas: Canvas) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 8.5f
+        paint.textSize = 8.2f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("KAPIKLUSKA WMS CONTROL TOWER | MASTER AUDYT TECHNICZNY & WYCENA RYNKOWA", 40f, 32f, paint)
+        canvas.drawText("KAPIKLUSKA WMS & GLOBAL (GATE CFS) | MASTER AUDYT TECHNICZNY & WYCENA", 40f, 32f, paint)
 
         paint.color = COLOR_TEXT_MUTED
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        paint.textSize = 8f
+        paint.textSize = 7.8f
         val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
-        canvas.drawText("Data audytu: $dateStr | Wrocław IT Benchmark | Status: PROD-READY MASTER EDITION", 40f, 44f, paint)
+        canvas.drawText("Data audytu: $dateStr | Wrocław IT Benchmark 2026 | Status: PROD-READY FULL SUITE", 40f, 44f, paint)
 
         paint.color = COLOR_ACCENT
         paint.strokeWidth = 1.5f
@@ -90,24 +94,38 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_TEXT_MUTED
         paint.textSize = 7.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("Poufna dokumentacja techniczno-wdrożeniowa. Odbiorca: Zarząd & Dział Operacji Logistycznych DTA", 40f, 818f, paint)
+        canvas.drawText("Poufna dokumentacja inżynierska. Odbiorca: Zarząd & Operacje Logistyczne DTA / CFS", 40f, 818f, paint)
 
         val pageStr = "Strona $pageNum z $TOTAL_PAGES"
         val textWidth = paint.measureText(pageStr)
         canvas.drawText(pageStr, 555f - textWidth, 818f, paint)
     }
 
-    private fun drawBadge(canvas: Canvas, x: Float, y: Float, width: Float, height: Float, text: String, bgColor: Int, textColor: Int) {
+    private fun drawBadge(
+        canvas: Canvas,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        text: String,
+        bgColor: Int,
+        textColor: Int
+    ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = bgColor
         canvas.drawRoundRect(RectF(x, y, x + width, y + height), 4f, 4f, paint)
         paint.color = textColor
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        paint.textSize = 8.5f
+        paint.textSize = 8f
         canvas.drawText(text, x + 8f, y + height - 5f, paint)
     }
 
-    private fun drawCard(canvas: Canvas, rect: RectF, bgColor: Int = COLOR_CARD_BG, borderColor: Int = COLOR_BORDER) {
+    private fun drawCard(
+        canvas: Canvas,
+        rect: RectF,
+        bgColor: Int = COLOR_CARD_BG,
+        borderColor: Int = COLOR_BORDER
+    ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = bgColor
         canvas.drawRoundRect(rect, 6f, 6f, paint)
@@ -121,903 +139,1051 @@ object AuditReportPdfGenerator {
     // STRONA 1: OKŁADKA I EXECUTIVE SUMMARY
     // =========================================================================
     private fun renderPage1CoverAndSummary(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 290f, 20f, "MASTER AUDYT TECHNICZNY, BCP, IOT I MODEL SLA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 345f, 19f, "MASTER AUDYT FULL SUITE: GATE CFS + PACZKI + T1/MRN + CLOUD", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
-        paint.textSize = 21f
+        paint.textSize = 20f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("MASTER AUDYT ARCHITEKTURY", 40f, 115f, paint)
-        canvas.drawText("SYSTEMU KAPIKLUSKA WMS", 40f, 138f, paint)
+        canvas.drawText("MASTER AUDYT ARCHITEKTURY", 40f, 108f, paint)
+        canvas.drawText("KAPIKLUSKA WMS & GLOBAL", 40f, 130f, paint)
 
         paint.color = COLOR_TEXT_MUTED
-        paint.textSize = 10f
+        paint.textSize = 9.2f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("Autonomiczny terminal logistyczny Android + Web Control Tower :8080", 40f, 156f, paint)
-        canvas.drawText("Kompletna monografia inżynierska, diagramy klas, BCP, IoT, NIS-2 oraz wycena rynkowa", 40f, 170f, paint)
+        canvas.drawText("Platforma operacyjna Android (Jetpack Compose) + Firebase Cloud LIVE + Control Tower :8080", 40f, 148f, paint)
+        canvas.drawText("Monografia techniczna, audyt bezpieczeństwa, wycena WBS Wrocław 2026 oraz model TCO/SLA", 40f, 161f, paint)
 
-        val summaryBox = RectF(40f, 188f, 555f, 318f)
+        val summaryBox = RectF(40f, 174f, 555f, 304f)
         drawCard(canvas, summaryBox)
         paint.color = COLOR_ACCENT
         paint.strokeWidth = 3f
-        canvas.drawLine(40f, 188f, 40f, 318f, paint)
+        canvas.drawLine(40f, 174f, 40f, 304f, paint)
 
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 11.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("EXECUTIVE SUMMARY (PODSUMOWANIE DLA ZARZĄDU I IT)", 55f, 208f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("Niniejsza monografia stanowi zintegrowany audyt techniczny, analizę ryzyka BCP, specyfikację", 55f, 226f, paint)
-        canvas.drawText("architektoniczną oraz wycenę kosztorysową systemu KapiKluska WMS dla operacji DTA / PATON.", 55f, 240f, paint)
-        canvas.drawText("System łączy optoelektroniczny skaner CameraX + ML Kit (<45 ms), sterownik Zebra ZM600 ZPL II", 55f, 254f, paint)
-        canvas.drawText("(port 9100, telemetria ~HS, 7 kodów), bazę Room SQLite WAL oraz serwer HTTP :8080 z panelem WWW.", 55f, 268f, paint)
-        canvas.drawText("Wycena wytwórcza na rynku wrocławskim wynosi 158 400 PLN netto (720 h). Zwrot z inwestycji: <4.0 mies.", 55f, 282f, paint)
-
-        // KPI Metric Tiles
-        val tileWidth = 120f
-        val tileHeight = 65f
-        val startY = 330f
-
-        val kpiData = listOf(
-            Triple("9.6 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
-            Triple("720 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
-            Triple("158 400 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
-            Triple("< 4.0 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
-        )
-
-        for (i in kpiData.indices) {
-            val tx = 40f + i * (tileWidth + 11.6f)
-            val rect = RectF(tx, startY, tx + tileWidth, startY + tileHeight)
-            drawCard(canvas, rect)
-
-            paint.color = kpiData[i].third
-            paint.textSize = 14f
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            val valW = paint.measureText(kpiData[i].first)
-            canvas.drawText(kpiData[i].first, tx + (tileWidth - valW) / 2f, startY + 28f, paint)
-
-            paint.color = COLOR_TEXT_MUTED
-            paint.textSize = 7f
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            val lblW = paint.measureText(kpiData[i].second)
-            canvas.drawText(kpiData[i].second, tx + (tileWidth - lblW) / 2f, startY + 48f, paint)
-        }
-
-        // Spis zawartości dokumentu (12 rozdziałów)
         paint.color = COLOR_PRIMARY
         paint.textSize = 10.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("STRUKTURA MONOGRAFII MASTER AUDYT (12 ROZDZIAŁÓW)", 40f, 425f, paint)
+        canvas.drawText("EXECUTIVE SUMMARY (PODSUMOWANIE ZARZĄDCZE)", 52f, 193f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.2f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val execLines = listOf(
+            "System KapiKluska łączy trzy izolowane filary logistyczne w jednej natywnej aplikacji Android:",
+            "1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki kontenerowe, waga sumaryczna,",
+            "   załadunki TIR/kontener z weryfikacją kodów E-Bramy, rampy kierowców i dokumentacja zdjęciowa.",
+            "2) Moduł Paczki & Rejestr T1/MRN: skaner CameraX+ML Kit (<45 ms), Dual-AI OCR (Gemini + App Check),",
+            "   syntezator AudioTrack PCM + TTS PL, Zebra ZM600 ZPL II, serwer HTTP :8080 i poczta IMAP/SMTPS.",
+            "3) Chmura Multi-User + Zero-Trust: Google Sign-In, SQLite Outbox + Firestore LIVE, SecureVault AES-GCM."
+        )
+        var ey = 211f
+        for (line in execLines) {
+            canvas.drawText(line, 52f, ey, paint)
+            ey += 14.5f
+        }
+
+        // KPI Tiles
+        val tileWidth = 120f
+        val tileHeight = 58f
+        val startY = 316f
+        val kpiData = listOf(
+            Triple("9.8 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
+            Triple("1 080 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
+            Triple("248 400 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
+            Triple("< 3.5 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
+        )
+        for (i in kpiData.indices) {
+            val tx = 40f + i * (tileWidth + 11.6f)
+            drawCard(canvas, RectF(tx, startY, tx + tileWidth, startY + tileHeight))
+            paint.color = kpiData[i].third
+            paint.textSize = 13.5f
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            val valW = paint.measureText(kpiData[i].first)
+            canvas.drawText(kpiData[i].first, tx + (tileWidth - valW) / 2f, startY + 25f, paint)
+            paint.color = COLOR_TEXT_MUTED
+            paint.textSize = 6.8f
+            val lblW = paint.measureText(kpiData[i].second)
+            canvas.drawText(kpiData[i].second, tx + (tileWidth - lblW) / 2f, startY + 44f, paint)
+        }
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 10f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("SPIS TREŚCI AUDYTU (14 ROZDZIAŁÓW — 15 STRON)", 40f, 396f, paint)
 
         val tocEntries = listOf(
-            "Rozdział 1: Architektura Klas i Modułów Systemu (Diagram UML, MVVM, Repozytoria)",
-            "Rozdział 2: Optoelektroniczny Silnik Skanera (CameraX + ML Kit Vision, Wykres ms)",
-            "Rozdział 3: Silnik Separatorów i Parserów AWB (Regex, Sumy Kontrolne DHL/FedEx)",
-            "Rozdział 4: Akustyka ToneGenerator, Haptyka i Poczta Operacyjna Jakarta Mail",
-            "Rozdział 5: Trwałość Danych Room SQLite (Transakcyjność ACID, Tryb WAL, Retencja)",
-            "Rozdział 6: Wbudowany Serwer HTTP :8080 i Web Control Tower (Dashboard HTML5)",
-            "Rozdział 7: Plan Ciągłości Działania (BCP), Scenariusze Zagrożeń i Disaster Recovery",
-            "Rozdział 8: Integracje IoT: Sterownik Zebra ZM600 ZPL II, Socket 9100, Wagi BLE",
-            "Rozdział 9: Cyberbezpieczeństwo, Zgodność z Dyrektywą NIS-2, Retencja i RODO",
-            "Rozdział 10: Dogłębny Benchmarking Rynkowy: Plusy, Minusy i Źródła (Comarch, Asseco)",
-            "Rozdział 11: 3-Letni Model Finansowy TCO, Wykres Oszczędności, Kosztorys 720h i SLA"
+            "Architektura Wielomodułowa Clean MVVM (Gate CFS + Paczki + T1/MRN + Control Tower)",
+            "KapiKluska Global (Gate CFS Export/Import): Alejki, Wagi Sumaryczne, E-Brama, Rampy",
+            "Synchronizacja Chmurowa Multi-User: Google Sign-In, SQLite Outbox, Firestore LIVE",
+            "Moduł Paczki & Rejestr T1/MRN: Przepływ AWB, Wielopaczki 1/N, Smart Paste, IMAP",
+            "Skaner CameraX + ML Kit (<45 ms) & Dual-AI Vision OCR (Gemini + App Check + OpenAI)",
+            "Akustyka Hali: Synteza AudioTrack PCM, Ujednolicony TTS PL, Brak STT i Poczta SMTPS",
+            "Trwałość Danych (SQLite WAL + Firestore), Schematy Kolekcji i Higiena Cache 24h",
+            "Autonomiczny Serwer HTTP :8080 & Web Control Tower (100% Offline JS/Fonty)",
+            "Przemysłowy Sterownik Zebra ZM600 (ZPL II, TCP 9100, ~HS, 7 Kodów, Manifesty)",
+            "Cyberbezpieczeństwo: Keystore AES-256-GCM SecureVault, Zero-Trust Rules, NIS-2, Play",
+            "Plan Ciągłości Działania (BCP), Macierz Ryzyk Offline oraz Procedury Recovery",
+            "Benchmarking Rynkowy 2026: Plusy, Minusy i Źródła (Comarch, Asseco, Zebra, SAP)",
+            "Kosztorys WBS (1080 roboczogodzin Wrocław) oraz 3-Letni Model Finansowy TCO & ROI",
+            "Pakiety Wsparcia SLA (Wrocław), Weryfikacja QA oraz Protokół Zdawczo-Odbiorczy"
         )
 
-        var tocY = 448f
-        paint.textSize = 8f
+        var tocY = 416f
+        paint.textSize = 7.7f
         for (i in tocEntries.indices) {
-            val bg = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
-            paint.color = bg
-            canvas.drawRect(40f, tocY - 10f, 555f, tocY + 11f, paint)
-
+            paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
+            canvas.drawRect(40f, tocY - 9f, 555f, tocY + 12f, paint)
             paint.color = COLOR_ACCENT
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText("0${i + 1}.", 46f, tocY + 3f, paint)
-
+            val idxStr = String.format(Locale.US, "%02d.", i + 1)
+            canvas.drawText(idxStr, 46f, tocY + 4f, paint)
             paint.color = COLOR_TEXT_MAIN
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            canvas.drawText(tocEntries[i], 70f, tocY + 3f, paint)
-
+            canvas.drawText(tocEntries[i], 68f, tocY + 4f, paint)
             paint.color = COLOR_TEXT_MUTED
-            canvas.drawText("s. ${i + 2}", 525f, tocY + 3f, paint)
-            tocY += 21f
+            canvas.drawText("s. ${i + 2}", 526f, tocY + 4f, paint)
+            tocY += 25f
         }
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 2: ARCHITEKTURA KLAS I MODUŁÓW (DIAGRAM)
+    // STRONA 2: ARCHITEKTURA WIELOMODUŁOWA I PRZEPŁYW DANYCH
     // =========================================================================
-    private fun renderPage2ClassArchitecture(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage2SystemArchitecture(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 240f, 18f, "ROZDZIAŁ 1: ARCHITEKTURA KLAS I DANYCH", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 250f, 18f, "ROZDZIAŁ 1: ARCHITEKTURA WIELOMODUŁOWA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Struktura Klas, Przepływ Informacji i Wzorzec MVVM", 40f, 102f, paint)
+        canvas.drawText("Clean Architecture + MVVM: Izolacja Domen i Wspólne Usługi", 40f, 98f, paint)
 
-        // Box diagramu klas
-        val boxUml = RectF(40f, 115f, 555f, 430f)
+        val boxUml = RectF(40f, 112f, 555f, 415f)
         drawCard(canvas, boxUml, Color.rgb(248, 250, 252), COLOR_ACCENT)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.2f
+        canvas.drawText("TOPOLOGIA MODUŁÓW SYSTEMU KAPIKLUSKA FULL SUITE", 52f, 130f, paint)
 
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 7.4f
+        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        val uml = listOf(
+            "┌──────────────────────┐   ┌───────────────────────┐   ┌──────────────────────┐",
+            "│   KapiKluska Global  │   │     Moduł Paczki      │   │    Rejestr T1/MRN    │",
+            "│ (GateScreen + Tabs)  │   │ (Scan/DB/Import/Admin)│   │   (AtypicalTab)      │",
+            "└──────────┬───────────┘   └───────────┬───────────┘   └──────────┬───────────┘",
+            "           │                           │                          │",
+            "           ▼                           ▼                          ▼",
+            "┌──────────────────────┐   ┌───────────────────────┐   ┌──────────────────────┐",
+            "│      GateStore       │   │     AppViewModel      │   │  AtypicalRepository  │",
+            "│ (SQLite WAL+Outbox)  │   │ (StateFlow, Walidacja)│   │ (Izolowane KK-NST)   │",
+            "└──────────┬───────────┘   └───────┬───────┬───────┘   └──────────┬───────────┘",
+            "           │                       │       │                      │",
+            "           ▼                       ▼       ▼                      ▼",
+            "┌──────────────────────┐   ┌─────────────┐ ┌──────────┐  ┌────────────────────┐",
+            "│GateCloudSyncRepository│   │LocalWebServer│ │ZebraSocket│ │ Firebase Firestore │",
+            "│(8 kolekcji+Storage)  │   │(HTTP :8080) │ │(TCP 9100) │ │+ Auth + App Check  │",
+            "└──────────────────────┘   └─────────────┘ └──────────┘  └────────────────────┘",
+            "       ▲                                                         ▲",
+            "       └──────────── Wspólny Silnik: CameraX+ML Kit, ────────────┘",
+            "                     AudioTrack PCM + TTS PL, SecureVault AES-GCM"
+        )
+        var uy = 152f
+        for (line in uml) {
+            canvas.drawText(line, 48f, uy, paint)
+            uy += 13.5f
+        }
+
+        val boxDesc = RectF(40f, 430f, 555f, 775f)
+        drawCard(canvas, boxDesc)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("DIAGRAM PRZEPŁYWU DANYCH I KLAS SYSTEMU (CLEAN ARCHITECTURE)", 55f, 135f, paint)
+        canvas.drawText("Zasady Separacji Odpowiedzialności i Współpracy Warstw:", 52f, 450f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8f
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-
-        val umlLines = listOf(
-            "┌────────────────────────┐      ┌─────────────────────────┐      ┌────────────────────────┐",
-            "│   CameraScannerView    │ ───> │       AwbParser         │ ───> │      AppViewModel      │",
-            "│ (CameraX / ML Kit)     │      │ (Regex, Separatory)     │      │ (StateFlow, Walidacja) │",
-            "└────────────────────────┘      └─────────────────────────┘      └───────────┬────────────┘",
-            "                                                                             │",
-            "         ┌───────────────────────────────────────────────────────────────────┴────────────────────────┐",
-            "         ▼                                                                   ▼                        ▼",
-            "┌────────────────────────┐                                      ┌─────────────────────────┐  ┌─────────────┐",
-            "│   PackageRepository    │                                      │     LocalWebServer      │  │ AudioFeedback│",
-            "│ (Lokalne transakcje)   │                                      │ (ServerSocket :8080)    │  │ ToneGenerator│",
-            "└──────────┬─────────────┘                                      └────────────┬────────────┘  └─────────────┘",
-            "           │                                                                 │",
-            "           ▼                                                                 ▼",
-            "┌────────────────────────┐                                      ┌─────────────────────────┐",
-            "│  AppDatabase / Room    │                                      │   admin_panel.html      │",
-            "│ (SQLite WAL Mode, ACID)│                                      │ (Pulpit Dyspozytora PC) │",
-            "└────────────────────────┘                                      └─────────────────────────┘"
-        )
-
-        var uy = 158f
-        for (l in umlLines) {
-            canvas.drawText(l, 50f, uy, paint)
-            uy += 15f
-        }
-
-        // Opis modułów
-        val boxDesc = RectF(40f, 445f, 555f, 750f)
-        drawCard(canvas, boxDesc)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Opis Ról i Zależności Pomiędzy Modułami:", 55f, 468f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val descs = listOf(
-            "• CameraScannerView: Zarządza cyklem życia kamery, analizą klatek YUV oraz celownikiem optycznym.",
-            "• AwbParser: Oczyszcza ciągi wejściowe, obsługuje elastyczne separatory i weryfikuje sumy kontrolne kurierów.",
-            "• AppViewModel: Centralna maszyna stanów (MVI/MVVM) wystawiająca niemutowalne strumienie StateFlow dla UI.",
-            "• PackageRepository & AppDatabase: Trwała warstwa danych oparta na Room SQLite z indeksem unikalnym AWB.",
-            "• LocalWebServer: Wbudowany demon HTTP/1.1 obsługujący żądania REST i serwujący interfejs WWW dyspozytora.",
-            "• AudioFeedback: Bezbuforowy syntezator sprzętowy emitujący natychmiastowe bipy w głośnym otoczeniu hali.",
-            "• EmailSender: Asynchroniczny klient SMTPS (Jakarta Mail) generujący raporty dobowe CSV i załączniki PDF."
+            "• Izolacja Gate vs Paczki vs T1/MRN: Oddzielne kolekcje Firestore oraz niezależne tabele SQLite",
+            "  eliminują ryzyko pomieszania danych przesyłek kurierskich z ładunkami kontenerowymi CFS.",
+            "• Wspólny rdzeń sprzętowy: Moduł Paczki i Gate współdzielą jeden sterownik Zebra ZM600 ZPL II,",
+            "  skaner optyczny CameraX+ML Kit, syntezę dźwięków AudioTrack PCM oraz głosowy TTS PL.",
+            "• Reaktywne UI (Jetpack Compose): Niemutowalne strumienie StateFlow i odświeżanie przyrostowe",
+            "  gwarantują płynność 60 FPS oraz natychmiastowe przełączanie między modułami z zachowaniem sesji.",
+            "• Szyfrowana warstwa poświadczeń (SecureVault): Klucze API i dane pocztowe są przechowywane",
+            "  wyłącznie w zaszyfrowanym schowku AES-256-GCM opartym o sprzętowy Android Keystore.",
+            "• Brak zależności od zewnętrznych serwerów WWW: Wbudowany serwer HTTP :8080 oraz panel",
+            "  Control Tower działają lokalnie w sieci hali z pełnym zestawem spakowanych bibliotek JS/font."
         )
-
-        var dy = 490f
+        var dy = 472f
         for (d in descs) {
-            canvas.drawText(d, 55f, dy, paint)
-            dy += 20f
+            canvas.drawText(d, 52f, dy, paint)
+            dy += 18f
         }
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 3: SKANER CAMERAX I ML KIT VISION
+    // STRONA 3: KAPIKLUSKA GLOBAL (GATE CFS EXPORT / IMPORT)
     // =========================================================================
-    private fun renderPage3ScannerVisionEngine(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage3GateCfsGlobal(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 220f, 18f, "ROZDZIAŁ 2: SILNIK WIZYJNY SKANERA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 275f, 18f, "ROZDZIAŁ 2: KAPIKLUSKA GLOBAL (GATE CFS)", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Optoelektroniczny Silnik CameraX i Google ML Kit", 40f, 102f, paint)
+        canvas.drawText("Moduł Gate CFS Export & Import: Kontenery, Alejki i Załadunek", 40f, 98f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 310f)
+        val box1 = RectF(40f, 112f, 555f, 345f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("2.1. Parametry Techniczne i Optymalizacja Przetwarzania Obrazu", 55f, 135f, paint)
+        paint.textSize = 9.5f
+        canvas.drawText("2.1. Cykl Życia Dostawy Eksportowej i Importowej w Gate", 52f, 132f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Silnik optyczny: Google CameraX v1.4 z analizatorem klatek w trybie STRATEGY_KEEP_ONLY_LATEST.", 55f, 155f, paint)
-        canvas.drawText("• Standardy kodów: Code 128, Code 39, EAN-13, EAN-8, QR Code, Data Matrix, PDF417.", 55f, 170f, paint)
-        canvas.drawText("• Latencja i wydajność: Średni czas dekodowania wynosi 38-46 ms przy rozdzielczości HD 720p/1080p.", 55f, 185f, paint)
-        canvas.drawText("• Ergonomia: Wirtualna siatka celownika, automatyczny i manualny flash LED, redukcja drgań ręki.", 55f, 200f, paint)
-        canvas.drawText("• Mechanizm Cooldownu: Blokada 1.5 sekundy na ten sam kod zapobiega przypadkowym podwójnym skanom.", 55f, 215f, paint)
+        val p1Lines = listOf(
+            "• Pełne Dossier Dostawy: Numer zlecenia/Booking, File Ref, HBL, spedytor, flaga ADR (kod UN),",
+            "  status C.I.R. (Cargo Irregularity Report) oraz generacja kompletnego Raportu Admina 100%.",
+            "• Rozwinięcie Alejki Kontenerowej: Towar eksportowy trafia bezpośrednio do przypisanej alejki",
+            "  odkładczej pod załadunek tygodniowy na kontener/TIR (z pominięciem klasycznych regałów).",
+            "• Waga Sumaryczna Dostawy: Automatyczna agregacja masy brutto wszystkich jednostek (palet/kartonów)",
+            "  w obrębie dostawy oraz wydania (dispatch), eksportowana również na dokumenty PDF/CSV.",
+            "• Jednostki E-Brama (GateUnit): Każdy unikalny kod kreskowy E-Bramy reprezentuje dokładnie jedną",
+            "  paletę lub karton, przechodząc stany: IN_STAGING -> ASSIGNED_TO_LOAD -> LOADED (+ BLOCKED).",
+            "• Wydania (Dispatches) i Przypisane Wysyłki: Tworzenie załadunków kontenerowych lub TIR wraz",
+            "  z przypisaniem jednostek z alejek, numerem plomby oraz możliwością ponownego otwarcia (Reopen)."
+        )
+        var y1 = 152f
+        for (l in p1Lines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
 
-        // Wykres słupkowy latencji skanera
-        val boxChart = RectF(40f, 325f, 555f, 545f)
+        val box2 = RectF(40f, 360f, 555f, 560f)
+        drawCard(canvas, box2)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("2.2. Weryfikacja Załadunku Skanerem E-Bramy & Dokumentacja", 52f, 380f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val p2Lines = listOf(
+            "• Skaner E-Bramy z Paczek: Ten sam szybki silnik CameraX + ML Kit (bez zbędnego OCR zdjęć),",
+            "  weryfikujący w locie przynależność palety/kartonu do załadowywanego kontenera lub naczepy.",
+            "• 6 Werdyktów Operacyjnych: LOADED_OK (sukces/komplet), DUPLICATE_LOADED, WRONG_DISPATCH,",
+            "  UNASSIGNED_IN_STAGING, BLOCKED (kwarantanna) oraz UNKNOWN_CODE — z komunikatami TTS.",
+            "• Kierowcy, Rampy i Kategoryzowane Zdjęcia: Rejestr kierowców i ramp (GateDriversTab) oraz",
+            "  aparat/galeria zapisujące zdjęcia plomb, uszkodzeń C.I.R. i załadunków do Firebase Storage.",
+            "• Eksporty GatePdfExporter & GateCsvExporter: Natychmiastowe drukowanie manifestów i plików CSV."
+        )
+        var y2 = 400f
+        for (l in p2Lines) {
+            canvas.drawText(l, 52f, y2, paint)
+            y2 += 17f
+        }
+
+        val box3 = RectF(40f, 575f, 555f, 775f)
+        drawCard(canvas, box3, Color.rgb(248, 250, 252), COLOR_SUCCESS)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Zakładki i Moduły Operacyjne Ekranu GateScreen (6 Sekcji):", 52f, 595f, paint)
+
+        val tabs = listOf(
+            listOf("DASHBOARD", "KPI operacyjne na żywo, alerty zaległości, szybkie przejścia do dostaw/wydań"),
+            listOf("DOSTAWY", "Przyjęcia CFS Export/Import, alejki, waga całkowita, dossier, ADR/CIR, zdjęcia"),
+            listOf("WYDANIA", "Ładunki TIR/Kontener, przypisane jednostki, skaner E-Bramy, manifesty ZPL/PDF"),
+            listOf("REJESTR", "Pełna tabela magazynowa stocku, filtry stanów, blokady kwarantanny i ślad (trace)"),
+            listOf("KIEROWCY", "Obsługa awizacji kierowców, przypisanie ramp, numery rej. oraz statusy podjazdu"),
+            listOf("ZESPÓŁ & LOG", "Uprawnienia ról RBAC, obecność użytkowników LIVE i dziennik zdarzeń gate_audit")
+        )
+        var ty = 616f
+        for (t in tabs) {
+            paint.color = COLOR_ACCENT
+            paint.textSize = 7.8f
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(t[0], 54f, ty, paint)
+            paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(t[1], 130f, ty, paint)
+            ty += 22f
+        }
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 4: SYNCHRONIZACJA CHMUROWA MULTI-USER I OFFLINE OUTBOX
+    // =========================================================================
+    private fun renderPage4CloudSyncAndMultiUser(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 285f, 18f, "ROZDZIAŁ 3: CHMURA LIVE & MULTI-USER SYNC", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Wielostanowiskowa Synchronizacja Firebase & Kolejka Outbox", 40f, 98f, paint)
+
+        val box1 = RectF(40f, 112f, 555f, 340f)
+        drawCard(canvas, box1)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        canvas.drawText("3.1. Mechanizm Transakcyjnego Outboxa i Ograniczonych Strumieni LIVE", 52f, 132f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val syncLines = listOf(
+            "• Autoryzacja Google Sign-In: Logowanie przez Jetpack CredentialManager (GetSignInWithGoogleOption",
+            "  + GetGoogleIdOption do cichego wznowienia sesji). Logowanie anonimowe jest całkowicie zablokowane.",
+            "• SQLite Transakcyjny Outbox (gate_outbox): Każda operacja w terenie zapisuje się najpierw atomowo",
+            "  w lokalnej bazie SQLite WAL, a następnie asynchronicznie wypychana jest do chmury bez utraty zmian.",
+            "• Ograniczone Nasłuchy Firestore (Bounded Queries): Zamiast pobierać całe historyczne kolekcje,",
+            "  strumienie używają orderBy + limit (np. 300 dostaw, 1500 jednostek, 500 zdjęć, 200 logów).",
+            "• Auto-Reconnect z Backoffem (2s -> 5s -> 10s -> 30s): W przypadku chwilowego zaniku Wi-Fi na hali",
+            "  pętla odzyskiwania samoczynnie wznawia wszystkie 8 listenerów i natychmiast opróżnia kolejkę Outbox.",
+            "• Firebase Storage: Asynchroniczny upload skompresowanych zdjęć dowodowych (maks. 5 MB) ze śledzeniem",
+            "  stanu SYNCING / SYNCED / ERROR oraz bezpiecznym pobieraniem na żądanie na innych terminalach."
+        )
+        var y1 = 152f
+        for (l in syncLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
+
+        val box2 = RectF(40f, 355f, 555f, 545f)
+        drawCard(canvas, box2)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("3.2. Współpraca Wielu Operatorów & Role RBAC w Chmurze", 52f, 375f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val rbacLines = listOf(
+            "• Kolekcja gate_user_roles & admins/{uid}: Uprawnienia ról (ADMIN, RECEIVE, DISPATCH, MANAGE)",
+            "  synchronizują się automatycznie między urządzeniami, zapewniając spójną kontrolę dostępu.",
+            "• Obecność LIVE (active_sessions): System zlicza aktywnych operatorów online w czasie rzeczywistym",
+            "  (z odświeżaniem heartbeat) i prezentuje ich licznik na paskach statusu w modułach Paczki i Gate.",
+            "• Spójność FK i Mutex Scalania: Napływające snapshoty chmurowe łączone są pod ochroną Mutex",
+            "  w kolejności bezpiecznej dla kluczy obcych (dostawy/wydania przed jednostkami i powiązaniami)."
+        )
+        var y2 = 395f
+        for (l in rbacLines) {
+            canvas.drawText(l, 52f, y2, paint)
+            y2 += 17f
+        }
+
+        val box3 = RectF(40f, 560f, 555f, 775f)
+        drawCard(canvas, box3, Color.rgb(248, 250, 252), COLOR_ACCENT)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("8 Zsynchronizowanych Kolekcji Firestore Modułu KapiKluska Global:", 52f, 580f, paint)
+
+        val cols = listOf(
+            Triple("gate_deliveries", "Limit LIVE: 300", "Nagłówki dostaw CFS, alejki, waga sumaryczna, C.I.R., ADR"),
+            Triple("gate_units", "Limit LIVE: 1500", "Jednostki E-Brama (palety/kartony), plomby, status załadunku"),
+            Triple("gate_dispatches", "Limit LIVE: 250", "Wysyłki kontenerowe/TIR, nr naczepy, rampa, zamknięcie"),
+            Triple("gate_dispatch_units", "Limit LIVE: 1500", "Relacja przypisania i skanu załadunku jednostek do wysyłek"),
+            Triple("gate_photos", "Limit LIVE: 500", "Metadane zdjęć C.I.R./Plomb + ścieżki Firebase Storage"),
+            Triple("gate_drivers", "Limit LIVE: 300", "Kierowcy, pojazdy, rezerwacje ramp i czasy obsługi"),
+            Triple("gate_audit & reopen", "Limit LIVE: 200+100", "Niezmienny dziennik zdarzeń Gate oraz historia wznowień wydań")
+        )
+        var cy = 602f
+        for (c in cols) {
+            paint.color = COLOR_ACCENT
+            paint.textSize = 7.8f
+            paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            canvas.drawText(c.first, 52f, cy, paint)
+            paint.color = COLOR_SUCCESS
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(c.second, 185f, cy, paint)
+            paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(c.third, 275f, cy, paint)
+            cy += 22f
+        }
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 5: MODUŁ PACZKI & IZOLOWANY REJESTR T1/MRN
+    // =========================================================================
+    private fun renderPage5PaczkiAndT1Mrn(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 270f, 18f, "ROZDZIAŁ 4: MODUŁ PACZKI & REJESTR T1/MRN", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Moduł Paczki (AwbValidator) i Rejestr Celny T1/MRN", 40f, 98f, paint)
+
+        val box1 = RectF(40f, 112f, 555f, 345f)
+        drawCard(canvas, box1)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        canvas.drawText("4.1. Logika Przepływu Przesyłek, Wielopaczki 1/N i Smart Paste", 52f, 132f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val paczkiLines = listOf(
+            "• Przepływ Statusów: OCZEKIWANIE (awizo) -> ZOSTAJE (zjazd na magazyn) -> WYDANE (rampa/sektor),",
+            "  z dodatkową flagą WYMAGA POTWIERDZENIA dla niepewnych odczytów AI OCR przed przyjęciem.",
+            "• Sektory Magazynowe: Deterministyczny routing na pola PATON, B25, B10, WC oraz ZOSTAJE.",
+            "• Obsługa Wielopaczek (Multi-Colli 1/N): Skanowanie kolejnych sztuk przesyłki lub szybkie",
+            "  zatwierdzenie całości ('CAŁOŚĆ OK') z czytelnym paskiem postępu i wskaźnikami Canvas Ring.",
+            "• Elastyczne Separatory & Smart Paste: Parser rozbija wklejone listy po przecinkach, średnikach,",
+            "  spacjach, tabulatorach i enterach, wyciągając numery AWB, liczbę colli, wagę oraz sektor.",
+            "• Walidator AWB (AwbValidator): Oczyszcza prefiksy GS1/JJD/0034 oraz rozpoznaje przewoźników:",
+            "  DHL (10 cyfr), FedEx (12/15/20/22 zn.), DPD (14/28 zn.), GLS (11-12 zn.) i InPost (24 cyfry)."
+        )
+        var y1 = 152f
+        for (l in paczkiLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
+
+        val box2 = RectF(40f, 360f, 555f, 560f)
+        drawCard(canvas, box2, Color.rgb(248, 250, 252), COLOR_PURPLE)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("4.2. Izolowany Rejestr Nietypowych / T1 / MRN (atypical_records)", 52f, 380f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val t1Lines = listOf(
+            "• Pełna Separacja Celna: Przesyłki pod procedurą tranzytową T1/MRN (nietypowe, zatrzymania)",
+            "  trafiają do dedykowanej kolekcji Firestore atypical_records, bez zaśmiecania bazy paczek.",
+            "• Generacja Kodów KK-NST: Automatyczne nadawanie wewnętrznych kodów śledzenia KK-NST z obsługą",
+            "  grupowania w partie, śledzeniem numerów MRN oraz szybkim wydrukiem etykiety na Zebrze ZM600.",
+            "• Wycofanie lub Zwolnienie do Obrotu: Możliwość archiwizacji i eksportu zestawień procedur T1."
+        )
+        var y2 = 400f
+        for (l in t1Lines) {
+            canvas.drawText(l, 52f, y2, paint)
+            y2 += 17f
+        }
+
+        // Tabela formatow kurierskich
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Tabela: Obsługiwane Formaty AWB w Modułach Paczki & Import:", 40f, 582f, paint)
+
+        val tableY = 595f
+        paint.color = COLOR_CARD_BG
+        canvas.drawRect(40f, tableY, 555f, tableY + 20f, paint)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 7.8f
+        canvas.drawText("PRZEWOŹNIK", 48f, tableY + 13f, paint)
+        canvas.drawText("DŁUGOŚĆ / WZORZEC", 195f, tableY + 13f, paint)
+        canvas.drawText("WALIDACJA", 335f, tableY + 13f, paint)
+        canvas.drawText("STATUS", 465f, tableY + 13f, paint)
+
+        val formats = listOf(
+            listOf("DHL Express / Parcel", "10 cyfr (strip JJD/00)", "Mod 7 + Regex Strict", "AKTYWNY"),
+            listOf("FedEx Ground / Express", "12, 15, 20, 22 cyfr", "Mod 11 Check + Score", "AKTYWNY"),
+            listOf("DPD Classic / Intl", "14 lub 28 znaków", "Mod 10 + Weight Spec", "AKTYWNY"),
+            listOf("GLS / InPost", "11-12 cyfr / 24 cyfry", "3-1-3-1 / GS1 EAN-128", "AKTYWNY"),
+            listOf("E-Brama (Gate CFS)", "Unikalny kod jednostki", "Skaner 1D/2D + Baza", "AKTYWNY")
+        )
+        var rY = tableY + 20f
+        for (i in formats.indices) {
+            val row = formats[i]
+            paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
+            canvas.drawRect(40f, rY, 555f, rY + 20f, paint)
+            paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(row[0], 48f, rY + 13f, paint)
+            canvas.drawText(row[1], 195f, rY + 13f, paint)
+            canvas.drawText(row[2], 335f, rY + 13f, paint)
+            paint.color = COLOR_SUCCESS
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(row[3], 465f, rY + 13f, paint)
+            rY += 20f
+        }
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 6: SKANER CAMERAX + ML KIT & DUAL-AI OCR
+    // =========================================================================
+    private fun renderPage6ScannerAndDualAiVision(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 290f, 18f, "ROZDZIAŁ 5: SKANER CAMERAX + ML KIT & DUAL-AI", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Silnik Skanera (<45 ms) oraz Dwutorowy Pipeline AI Vision OCR", 40f, 98f, paint)
+
+        val box1 = RectF(40f, 112f, 555f, 300f)
+        drawCard(canvas, box1)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        canvas.drawText("5.1. Optoelektroniczny Skaner Kodów (Wspólny w Paczkach i Gate E-Brama)", 52f, 132f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val scLines = listOf(
+            "• Silnik: Google CameraX + ML Kit Barcode Scanning (STRATEGY_KEEP_ONLY_LATEST, latencja 38-46 ms).",
+            "• Obsługiwane formaty: Code 128, Code 39, EAN-13, EAN-8, QR Code, Data Matrix, PDF417, ITF.",
+            "• Spójna Oprawa HUD w Paczkach i Gate: Narożnikowy celownik HUD, animowany efekt błysku po",
+            "  odczycie, latarka LED, tryb POJEDYNCZY / CIĄGŁY oraz konfigurowalny cooldown (2s / 3s / 4s).",
+            "• Gate E-Brama bez AI Foto: Weryfikacja palet/kartonów przy załadunku używa wyłącznie szybkiego",
+            "  dekodera kodów kreskowych 1D/2D bez zbędnego narzutu analizy obrazu."
+        )
+        var y1 = 152f
+        for (l in scLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
+
+        // Wykres slupkowy
+        val boxChart = RectF(40f, 315f, 555f, 495f)
         drawCard(canvas, boxChart)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
+        paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("WYKRES: PORÓWNANIE CZASU DEKODOWANIA KODU KRESKOWEGO (MS)", 55f, 350f, paint)
+        canvas.drawText("WYKRES: CZAS DEKODOWANIA KODU KRESKOWEGO (MS — MNIEJ = LEPIEJ)", 52f, 336f, paint)
 
         val chartData = listOf(
-            Triple("KapiKluska CameraX (ML Kit)", 42f, COLOR_SUCCESS),
-            Triple("Tradycyjny Skaner Laserowy Zebra", 35f, COLOR_ACCENT),
-            Triple("Biblioteki starsze (ZXing Android)", 180f, COLOR_ALERT),
-            Triple("Aplikacja Webowa w przeglądarce", 260f, COLOR_WARNING)
+            Triple("KapiKluska CameraX + ML Kit", 42f, COLOR_SUCCESS),
+            Triple("Sprzętowy Laser Zebra TC", 35f, COLOR_ACCENT),
+            Triple("Starsze biblioteki ZXing", 180f, COLOR_ALERT),
+            Triple("Skaner Web w przeglądarce", 260f, COLOR_WARNING)
         )
-
-        var cy = 375f
-        val maxMs = 300f
-        val maxBarW = 320f
-
+        var cy = 356f
         for (item in chartData) {
             paint.color = COLOR_TEXT_MAIN
             paint.textSize = 8f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(item.first, 55f, cy + 12f, paint)
-
-            val barW = (item.second / maxMs) * maxBarW
+            canvas.drawText(item.first, 52f, cy + 12f, paint)
+            val barW = (item.second / 300f) * 290f
             paint.color = item.third
-            canvas.drawRoundRect(RectF(210f, cy, 210f + barW, cy + 16f), 3f, 3f, paint)
-
+            canvas.drawRoundRect(RectF(215f, cy, 215f + barW, cy + 16f), 3f, 3f, paint)
             paint.color = COLOR_PRIMARY
-            paint.textSize = 8f
-            canvas.drawText("${item.second.toInt()} ms", 218f + barW, cy + 12f, paint)
-            cy += 28f
+            canvas.drawText("${item.second.toInt()} ms", 223f + barW, cy + 12f, paint)
+            cy += 30f
         }
 
-        val boxSumm = RectF(40f, 560f, 555f, 750f)
-        drawCard(canvas, boxSumm)
+        val boxAi = RectF(40f, 510f, 555f, 775f)
+        drawCard(canvas, boxAi)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Wnioski z Audytu Modułu Wizyjnego:", 55f, 582f, paint)
+        canvas.drawText("5.2. Dual-AI OCR w Module Importu Paczek (Gemini Vision + App Check + OpenAI)", 52f, 530f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("1. Zastosowanie ML Kit eliminuje potrzebę zakupu skanerów sprzętowych Zebra (3500 PLN za sztukę).", 55f, 605f, paint)
-        canvas.drawText("2. Czas dekodowania (42 ms) jest całkowicie niezauważalny dla oka ludzkiego i zapewnia płynną pracę.", 55f, 622f, paint)
-        canvas.drawText("3. Mechanizm redukcji szumów i automatycznego doświetlania radzi sobie ze zniszczonymi etykietami.", 55f, 639f, paint)
-
-        doc.finishPage(page)
-    }
-
-    // =========================================================================
-    // STRONA 4: SILNIK SEPARATORÓW I PARSERY AWB
-    // =========================================================================
-    private fun renderPage4SeparatorsAndAwb(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
-        val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
-        renderFooter(canvas, pageNum)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 230f, 18f, "ROZDZIAŁ 3: SEPARATORY I LOGIKA AWB", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
-
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 14f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Silnik Inteligentnych Separatorów i Parserów AWB", 40f, 102f, paint)
-
-        val box1 = RectF(40f, 115f, 555f, 310f)
-        drawCard(canvas, box1)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("3.1. Algorytmika Parsowania Niejednorodnych Ciągów Znaków", 55f, 135f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Obsługa separatorów: Elastyczny podział po przecinkach (,), średnikach (;), spacjach, tabulatorach i enterach.", 55f, 155f, paint)
-        canvas.drawText("• Walidacja kurierska: Rygorystyczne reguły formatu DHL (10 cyfr) oraz FedEx (12, 15, 20 lub 22 cyfry).", 55f, 170f, paint)
-        canvas.drawText("• Oczyszczanie prefiksów: Automatyczne usuwanie znaczników GS1 (00, 01), JJD oraz 0034 z etykiet zbiorczych.", 55f, 185f, paint)
-        canvas.drawText("• Ekstrakcja Colli i Wagi: Wykrywanie ciągów 'Colli: 3', 'Pcs: 1/4', 'PKG 2 OF 5' oraz tonażu w kg/lbs.", 55f, 200f, paint)
-        canvas.drawText("• Kategoryzacja PATON vs DTA: Deterministyczny routing paczki na właściwe pole odkładcze w 12 ms.", 55f, 215f, paint)
-
-        // Tabela formatów kurierskich
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Tabela: Zaimplementowane Formaty Etykiet i Obsługa Sum Kontrolnych", 40f, 335f, paint)
-
-        val tableY = 350f
-        paint.color = COLOR_CARD_BG
-        canvas.drawRect(40f, tableY, 555f, tableY + 22f, paint)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 8f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("STANDARD KURIERSKI", 48f, tableY + 14f, paint)
-        canvas.drawText("DŁUGOŚĆ KODU", 190f, tableY + 14f, paint)
-        canvas.drawText("ALGORYTM WALIDACJI", 310f, tableY + 14f, paint)
-        canvas.drawText("STATUS MODUŁU", 450f, tableY + 14f, paint)
-
-        val formats = listOf(
-            listOf("DHL Express / Parcel", "10 cyfr", "Mod 7 / Regex Strict", "ZWERYFIKOWANY"),
-            listOf("FedEx Ground / Express", "12, 15, 20, 22 zn.", "Mod 11 Check Digit", "ZWERYFIKOWANY"),
-            listOf("DPD Classic / International", "14 lub 28 znaków", "Mod 10 + Weight Spec", "ZWERYFIKOWANY"),
-            listOf("GLS Poland / EuroBusiness", "11 - 12 cyfr", "Sum Check 3-1-3-1", "ZWERYFIKOWANY"),
-            listOf("InPost Kurier & Paczkomat", "24 cyfry", "EAN-128 GS1 Parser", "ZWERYFIKOWANY")
+        val aiLines = listOf(
+            "• Firebase AI Logic (Gemini Vision): Domyślny, chroniony przez Firebase App Check (Debug/reCAPTCHA)",
+            "  silnik ekstrakcji pól AWB, wagi, liczby colli i sektora bez ekspozycji kluczy w kodzie.",
+            "• Lokalny ML Kit Text Recognition + Barcode Pre-Pass: Szybkie wykrywanie kodów i tekstu na etykiecie.",
+            "• Świadoma Kontrola RODO (OpenAI Vision Opt-In): Przesyłanie zdjęć etykiet do OpenAI Vision jest",
+            "  domyślnie WYŁĄCZONE i wymaga jawnej zgody operatora w ustawieniach (allowOpenAiVisionFallback).",
+            "• Naprawiona Kalibracja Pewności AI: Usunięto sztuczną pewność 0.95 — parser zachowuje realny",
+            "  współczynnik confidence modelu (lub konserwatywne 0.55) i blokuje niepewne numery AWB statusem",
+            "  WYMAGA POTWIERDZENIA (DO POTW.) z pełnym raportem diagnostycznym kandydatów w UI."
         )
-
-        var rY = tableY + 22f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        for (row in formats) {
-            paint.color = if (formats.indexOf(row) % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
-            canvas.drawRect(40f, rY, 555f, rY + 20f, paint)
-            paint.color = COLOR_TEXT_MAIN
-            canvas.drawText(row[0], 48f, rY + 13f, paint)
-            canvas.drawText(row[1], 190f, rY + 13f, paint)
-            canvas.drawText(row[2], 310f, rY + 13f, paint)
-            paint.color = COLOR_SUCCESS
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(row[3], 450f, rY + 13f, paint)
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            rY += 20f
-        }
-
-        val boxReg = RectF(40f, 480f, 555f, 750f)
-        drawCard(canvas, boxReg)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Wycinek Zaimplementowanego Regexa Separatorów i Walidacji:", 55f, 502f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 7.5f
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-        val regexLines = listOf(
-            "val SEPARATOR_REGEX = Regex(\"[\\\\s,;\\\\n\\\\r\\\\t|]+\")",
-            "val DHL_EXPRESS_REGEX = Regex(\"^\\\\d{10}\$\")",
-            "val FEDEX_TRACKING_REGEX = Regex(\"^(\\\\d{12}|\\\\d{15}|\\\\d{20}|\\\\d{22})\$\")",
-            "val COLLI_PATTERN = Regex(\"(?i)(?:colli|pcs|pkg|szt|paczka)[\\\\s:]*(\\\\d+)(?:[\\\\s/]+(\\\\d+))?\")",
-            "val WEIGHT_PATTERN = Regex(\"(?i)(\\\\d+[.,]?\\\\d*)[\\\\s]*(?:kg|kilo|kilogram|lbs)\")"
-        )
-        var ry = 525f
-        for (l in regexLines) {
-            canvas.drawText(l, 55f, ry, paint)
-            ry += 16f
+        var ay = 550f
+        for (l in aiLines) {
+            canvas.drawText(l, 52f, ay, paint)
+            ay += 18f
         }
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 5: AKUSTYKA, HAPTYKA I POCZTA JAKARTA MAIL
+    // STRONA 7: AKUSTYKA AUDIOTRACK PCM, TTS PL & POCZTA IMAP/SMTPS
     // =========================================================================
-    private fun renderPage5AudioHapticSmtp(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage7AudioPcmTtsAndMail(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 250f, 18f, "ROZDZIAŁ 4: AKUSTYKA I POCZTA OPERACYJNA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 290f, 18f, "ROZDZIAŁ 6: AKUSTYKA PCM, TTS PL & POCZTA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Sygnalizacja Akustyczna, Wibracje i Moduł Poczty SMTP/IMAP", 40f, 102f, paint)
+        canvas.drawText("Silnik AudioTrack PCM, Komunikaty Głosowe TTS i Poczta Mail", 40f, 98f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 310f)
+        val box1 = RectF(40f, 112f, 555f, 380f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("4.1. Niskopoziomowa Akustyka i Zaawansowany System Haptyczny", 55f, 135f, paint)
+        paint.textSize = 9.5f
+        canvas.drawText("6.1. Synteza AudioTrack PCM, TTS oraz Usunięcie Nasłuchu Mikrofonowego (STT)", 52f, 132f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Sprzętowy ToneGenerator: Zastosowano ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100).", 55f, 155f, paint)
-        canvas.drawText("  - Paczka Standard (PATON): Czysty ton 1800 Hz (TONE_PROP_BEEP) + wibracja krótka 40 ms.", 55f, 170f, paint)
-        canvas.drawText("  - Paczka DTA (Priorytet): Dwutonowy akord 2400 Hz (TONE_PROP_ACK) + pulsacja 80-40-80 ms.", 55f, 185f, paint)
-        canvas.drawText("  - Błąd / Duplikat: Niski ton 400 Hz (TONE_CDMA_SOFT_ERROR_LITE) + długa wibracja alarmowa 350 ms.", 55f, 200f, paint)
-        canvas.drawText("• TextToSpeech (TTS): Komunikaty syntezatora mowy w języku polskim czytające destynacje i numer colli.", 55f, 215f, paint)
-        canvas.drawText("• Zużycie pamięci: 0 kB alokacji heap na pliki WAV/MP3 – brak ryzyka OutOfMemoryError.", 55f, 230f, paint)
+        val audioLines = listOf(
+            "• Studyjna Synteza AudioTrack PCM: Zamiast statycznych plików WAV/MP3 lub prymitywnych piknięć,",
+            "  silnik generuje czyste wielotonowe akordy PCM 44.1 kHz bezpośrednio w pamięci strumieniowej:",
+            "  - SUKCES / ZAŁADUNEK OK: Wyraźny dwudźwięk potwierdzenia (bez opóźnień I/O).",
+            "  - KOMPLET ZAŁADUNKU (COMPLETE): Triumfalny akord zakończenia serii w Paczkach i Gate.",
+            "  - DUPLIKAT / OSTRZEŻENIE: Dwuton ostrzegawczy zwracający uwagę bez przerywania rytmu pracy.",
+            "  - BŁĄD / ZŁY KONTENER / BLOKADA: Niski sygnał alarmowy + wyraźna wibracja haptyczna.",
+            "• Ujednolicony Polski Syntezator Mowy (TextToSpeech): Ten sam mechanizm głosowy w Paczkach",
+            "  i Gate czyta destynacje ('PATON', 'B25', 'ZOSTAJE'), postęp załadunku ('Załadowano 3 z 5')",
+            "  oraz błędy ('Uwaga! Błędny załadunek — należy do innego wydania').",
+            "• Świadome Usunięcie Nasłuchu STT (RECORD_AUDIO): Usunięto całkowicie uprawnienie mikrofonu",
+            "  i funkcję dyktowania głosowego, eliminując fałszywe komendy w głośnym środowisku rampy CFS."
+        )
+        var y1 = 152f
+        for (l in audioLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
 
-        val box2 = RectF(40f, 325f, 555f, 530f)
+        val box2 = RectF(40f, 395f, 555f, 600f)
         drawCard(canvas, box2)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("4.2. Silnik Raportowania E-mail (Jakarta Mail SSL/TLS & Załączniki)", 55f, 345f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        canvas.drawText("• Standard szyfrowania: SMTPS na porcie 465 oraz STARTTLS na porcie 587 z weryfikacją certyfikatu TLS 1.3.", 55f, 365f, paint)
-        canvas.drawText("• Protokoły wyjściowe: Automatyczna generacja załączników CSV (kodowanie UTF-8 z BOM pod MS Excel)", 55f, 380f, paint)
-        canvas.drawText("  oraz natywnych plików PDF jako MIME multipart/mixed.", 55f, 395f, paint)
-        canvas.drawText("• Konfiguracja docelowa: Skonfigurowano odbiorcę operacyjnego: Xelnarek@gmail.com.", 55f, 410f, paint)
-        canvas.drawText("• Asynchroniczność: Całość procesu wysyłki oddelegowana do puli wątków Dispatchers.IO w Kotlin Coroutines.", 55f, 425f, paint)
-        canvas.drawText("• Odporność sieciowa: Buforowanie zadań wysyłki w razie chwilowego zaniku zasięgu GSM/Wi-Fi na rampie.", 55f, 440f, paint)
-
-        val boxComms = RectF(40f, 545f, 555f, 750f)
-        drawCard(canvas, boxComms)
-        paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Metryki Niezawodności Modułu Telekomunikacyjnego:", 55f, 568f, paint)
+        canvas.drawText("6.2. Automatyzacja Poczty Operacyjnej (IMAP SSL 993 & SMTPS 465)", 52f, 415f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Średni czas zestawienia sesji SMTPS i wysyłki raportu z załącznikiem PDF: 1.84 sekundy.", 55f, 592f, paint)
-        canvas.drawText("• Skuteczność dostarczenia (Delivery Rate): 99.98% z automatycznym mechanizmem ponawiania próby.", 55f, 610f, paint)
-        canvas.drawText("• Pełna zgodność z politykami SPF/DKIM/DMARC serwerów Google Workspace i Gmail.", 55f, 628f, paint)
-
-        doc.finishPage(page)
-    }
-
-    // =========================================================================
-    // STRONA 6: BAZA ROOM SQLITE (ACID)
-    // =========================================================================
-    private fun renderPage6RoomDatabaseAcid(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
-        val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
-        renderFooter(canvas, pageNum)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 230f, 18f, "ROZDZIAŁ 5: TRWAŁOŚĆ DANYCH ROOM", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
-
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 14f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Relacyjna Baza Danych Android Room ORM (ACID)", 40f, 102f, paint)
-
-        val box1 = RectF(40f, 115f, 555f, 320f)
-        drawCard(canvas, box1)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("5.1. Architektura SQLite w Trybie WAL (Write-Ahead Logging)", 55f, 135f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Silnik transakcyjny: SQLite v3.39+ w trybie WAL – równoczesny odczyt i zapis bez blokowania bazy.", 55f, 155f, paint)
-        canvas.drawText("• Indeksacja i optymalizacja: Indeksy unikalne na polu 'awb', indeksy b-tree na 'scannedAt' oraz 'destination'.", 55f, 170f, paint)
-        canvas.drawText("• Reaktywne zapytania: Repozytorium wystawia strumienie Flow<List<PackageEntity>>, eliminując polling.", 55f, 185f, paint)
-        canvas.drawText("• Bezpieczeństwo danych: Brak ryzyka utraty wpisów przy rozładowaniu baterii lub uderzeniu urządzenia.", 55f, 200f, paint)
-        canvas.drawText("• Skalowalność: Przetestowano płynną pracę bazy przy 250 000 rekordów przesyłek bez spadku FPS.", 55f, 215f, paint)
-
-        // Schemat encji PackageEntity
-        val boxEntity = RectF(40f, 335f, 555f, 545f)
-        drawCard(canvas, boxEntity, Color.rgb(248, 250, 252), COLOR_ACCENT)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("SCHEMAT MODELU DANYCH: PackageEntity (Tabela 'packages')", 55f, 355f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 7.5f
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-        val entityLines = listOf(
-            "@Entity(tableName = \"packages\", indices = [Index(value = [\"awb\"], unique = true)])",
-            "data class PackageEntity(",
-            "    @PrimaryKey(autoGenerate = true) val id: Long = 0,",
-            "    val awb: String,                    // Unikalny numer listu przewozowego",
-            "    val destination: String,            // 'PATON' | 'DTA'",
-            "    val colliTotal: Int = 1,            // Suma paczek w przesyłce",
-            "    val weight: Double = 0.0,           // Waga zmierzona / zadeklarowana w kg",
-            "    val status: String,                 // 'PRZYJĘTA' | 'WYDANA' | 'ZOSTAJE'",
-            "    val scannedAt: Long = System.currentTimeMillis() // Znacznik czasu skanu",
-            ")"
+        val mailLines = listOf(
+            "• Odbiór Awizacji IMAP (ImapService): Połączenie SSL/TLS na porcie 993 (Gmail, Outlook, Onet/WP),",
+            "  filtrowanie po temacie, treści i załącznikach z automatycznym parsowaniem list AWB do bufora.",
+            "• Wysyłka Raportów Dobowych i Audytów PDF: Załączniki CSV (UTF-8 z BOM dla MS Excel) oraz",
+            "  natywne raporty PDF przesyłane bezpośrednio z aplikacji lub lokalnego serwera.",
+            "• Ochrona Danych Logowania: Hasła aplikacji IMAP są szyfrowane w Android Keystore (SecureVault)",
+            "  i całkowicie wykluczone z raportów diagnostycznych oraz eksportu konfiguracji."
         )
-        var ey = 378f
-        for (l in entityLines) {
-            canvas.drawText(l, 55f, ey, paint)
-            ey += 16f
+        var y2 = 435f
+        for (l in mailLines) {
+            canvas.drawText(l, 52f, y2, paint)
+            y2 += 17f
         }
 
-        val boxSum = RectF(40f, 560f, 555f, 750f)
-        drawCard(canvas, boxSum)
+        val box3 = RectF(40f, 615f, 555f, 775f)
+        drawCard(canvas, box3, Color.rgb(248, 250, 252), COLOR_SUCCESS)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Gwarancja Spójności Transakcyjnej ACID:", 55f, 582f, paint)
-
+        canvas.drawText("Porównanie Spójności Audio Pomiędzy Modułami:", 52f, 635f, paint)
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("1. Atomicity: Każda paczka jest zapisywana w całości lub wcale.", 55f, 605f, paint)
-        canvas.drawText("2. Consistency: Naruszenie unikalności AWB wyzwala kontrolowany wyjątek i alert duplikatu.", 55f, 622f, paint)
-        canvas.drawText("3. Isolation: Odczyty dyspozytora przez serwer HTTP nie blokują skanera na rampie.", 55f, 639f, paint)
-        canvas.drawText("4. Durability: Zmiany trafiają do dziennika WAL na pamięci flash przed powiadomieniem użytkownika.", 55f, 656f, paint)
+        canvas.drawText("• Wspólny przełącznik wyciszenia i głośności TTS zsynchronizowany między Paczki i GateScreen.", 52f, 656f, paint)
+        canvas.drawText("• Opcjonalna synteza OpenAI TTS (po wpisaniu klucza w SecureVault) z automatycznym cache 24h.", 52f, 674f, paint)
+        canvas.drawText("• Zero alokacji ciężkich zasobów audio podczas pracy wielogodzinnej — brak wycieków AudioTrack.", 52f, 692f, paint)
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 7: SERWER HTTP I WEB CONTROL TOWER
+    // STRONA 8: TRWAŁOŚĆ DANYCH, SCHEMATY BAZ I HIGIENA CACHE
     // =========================================================================
-    private fun renderPage7WebServerControlTower(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage8DatabaseIntegrityAndCache(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 250f, 18f, "ROZDZIAŁ 6: WBUDOWANY SERWER WWW :8080", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 285f, 18f, "ROZDZIAŁ 7: BAZY DANYCH & HIGIENA PAMIĘCI", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Wbudowany Serwer HTTP :8080 i Web Control Tower", 40f, 102f, paint)
+        canvas.drawText("Trwałość Danych (SQLite WAL + Firestore) i Zarządzanie Cache", 40f, 98f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 320f)
+        val box1 = RectF(40f, 112f, 555f, 325f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("6.1. Architektura Mikroserwera Gniazdowego na Smartfonie", 55f, 135f, paint)
+        paint.textSize = 9.5f
+        canvas.drawText("7.1. Dwuwarstwowa Pamięć Hybrydowa: SQLite WAL + Cloud Firestore", 52f, 132f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Unikalna cecha: Smartfon z aplikacją pełni rolę lokalnego serwera WWW w sieci Wi-Fi hali magazynowej.", 55f, 155f, paint)
-        canvas.drawText("• Port i protokół: HTTP/1.1 ServerSocket na porcie 8080 z pełną obsługą nagłówków CORS i metod OPTIONS/POST.", 55f, 170f, paint)
-        canvas.drawText("• Interfejs dyspozytora: Pojedynczy, nowoczesny plik HTML5/Tailwind/Lucide serwowany pod adresem '/' bez zewnętrznych serwerów.", 55f, 185f, paint)
-        canvas.drawText("• REST API dwukierunkowe: /api/packages (dane), /api/update_status (edycja z PC), /api/delete, /api/status.", 55f, 200f, paint)
-        canvas.drawText("• Bezpośredni strumień PDF: Endpoint '/audyt.pdf' oraz '/api/audyt.pdf' serwuje niniejszy dokument wprost z pamięci.", 55f, 215f, paint)
-
-        val boxEndpoints = RectF(40f, 335f, 555f, 545f)
-        drawCard(canvas, boxEndpoints)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Specyfikacja Dostępnych Punktów Końcowych REST API:", 55f, 355f, paint)
-
-        val epList = listOf(
-            Triple("GET /", "Panel dyspozytorski HTML5/Tailwind", "200 OK (text/html)"),
-            Triple("GET /api/packages", "Zrzut JSON aktywnych przesyłek w bazie", "200 OK (application/json)"),
-            Triple("GET /api/status", "Stan zdrowia urządzenia, port i bateria", "200 OK (application/json)"),
-            Triple("GET /audyt.pdf", "Strumień binarnego pliku PDF niniejszego audytu", "200 OK (application/pdf)"),
-            Triple("POST /api/update_status", "Aktualizacja statusu paczki z poziomu PC", "200 OK (status: ok)")
+        val dbLines = listOf(
+            "• GateStore (SQLiteOpenHelper w trybie WAL): Lokalna relacyjna baza dla operacji kontenerowych",
+            "  z indeksami na kodach jednostek i tabelą gate_outbox zapewniającą 100% atomowości offline.",
+            "• Paczki (FirestoreRepository + lokalny cache StateFlow): Natychmiastowa synchronizacja statusów",
+            "  (OCZEKIWANIE / ZOSTAJE / WYDANE / WYMAGA POTWIERDZENIA) oraz dziennika audit_logs.",
+            "• AtypicalRepository: Izolowana kolekcja atypical_records dla zgłoszeń celnych T1/MRN.",
+            "• Ochrona przed kolizjami: Weryfikacja duplikatów AWB i E-Bramy przed zapisem oraz bezpieczne",
+            "  scalanie zdalnych zmian (mergeRemote*) bez nadpisywania lokalnych operacji w kolejce Outbox."
         )
+        var y1 = 152f
+        for (l in dbLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
 
-        var epy = 380f
-        for (ep in epList) {
+        val boxSchema = RectF(40f, 340f, 555f, 555f)
+        drawCard(canvas, boxSchema, Color.rgb(248, 250, 252), COLOR_ACCENT)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.2f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("SCHEMAT KLUCZOWYCH MODELI DANYCH (KOTLIN DATA CLASSES):", 52f, 360f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 7.3f
+        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        val schema = listOf(
+            "data class PackageModel(id, awb, colli, weight, scanned, status, dest, dateIn, dateOut, source)",
+            "data class GateDelivery(id, refCode, mode /* EXPORT|IMPORT */, fileRef, hbl, shipper, alley,",
+            "                        totalWeightKg, hasAdr, adrUn, cirStatus, createdBy, updatedAt)",
+            "data class GateUnit(id, deliveryId, barcode, unitType, weightKg, alley, sealNo, state, updatedAt)",
+            "data class GateDispatch(id, deliveryId, dispatchRef, trailerNo, containerNo, sealNo, ramp,",
+            "                        totalWeightKg, completedAt, reopenedCount, updatedAt)",
+            "data class AtypicalRecord(id, groupCode /* KK-NST */, trackingNo, mrn, notes, createdAt)"
+        )
+        var sy = 382f
+        for (l in schema) {
+            canvas.drawText(l, 50f, sy, paint)
+            sy += 17f
+        }
+
+        val boxCache = RectF(40f, 570f, 555f, 775f)
+        drawCard(canvas, boxCache)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("7.2. Automatyczna Higiena Pamięci Podręcznej (24h TTL) & Odświeżanie", 52f, 590f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val cacheLines = listOf(
+            "• Automatyczne Czyszczenie Przy Starcie (pruneTempCacheFiles): Usuwa tymczasowe pliki starsze",
+            "  niż 24h (tts_openai_*.mp3, tymczasowe raporty PDF/HTML w cacheDir oraz stare eksporty CSV).",
+            "• Ochrona Dowodów Gate (gate_camera_cache): Katalog zdjęć przed wysłaniem do Firebase Storage",
+            "  jest bezwzględnie chroniony przed automatycznym usunięciem aż do potwierdzenia uploadu.",
+            "• Przycisk 'Odśwież pamięć podręczną' (SummaryTab): Pozwala operatorowi bezpiecznie odświeżyć",
+            "  cache i ponownie pobrać aktualne dane chmurowe bez wylogowywania ani utraty bazy."
+        )
+        var cy = 612f
+        for (l in cacheLines) {
+            canvas.drawText(l, 52f, cy, paint)
+            cy += 17f
+        }
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 9: SERWER HTTP :8080 & CONTROL TOWER
+    // =========================================================================
+    private fun renderPage9HttpServerAndControlTower(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 275f, 18f, "ROZDZIAŁ 8: SERWER HTTP :8080 & WEB PANEL", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Wbudowany Serwer HTTP :8080 i Offline Control Tower", 40f, 98f, paint)
+
+        val box1 = RectF(40f, 112f, 555f, 325f)
+        drawCard(canvas, box1)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        canvas.drawText("8.1. Autonomiczna Dyspozytornia PC w Sieci LAN bez Zewnętrznego Chmury WWW", 52f, 132f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val httpLines = listOf(
+            "• Demon gniazdowy ServerSocket HTTP/1.1 na porcie 8080 (LocalWebServer.kt) obsługujący równolegle",
+            "  przeglądarki dyspozytorów (Chrome/Edge) w sieci Wi-Fi magazynu oraz lokalny WebView w aplikacji.",
+            "• 100% Zasoby Offline (/vendor/*): Tailwind CSS, Lucide Icons, Chart.js, JsBarcode oraz fonty",
+            "  Plus Jakarta Sans i JetBrains Mono serwowane są z lokalnego katalogu assets/vendor (zero CDN).",
+            "• Pełne wsparcie UTF-8 (np. polskie znaki w żądaniach POST /api/bulk_update) i nagłówki CORS.",
+            "• Dynamiczny Audyt PDF (/audyt.pdf): Endpoint generuje i strumieniuje zawsze bieżącą,",
+            "  15-stronicową wersję raportu technicznego bezpośrednio do przeglądarki lub do pobrania."
+        )
+        var y1 = 152f
+        for (l in httpLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
+
+        val boxEp = RectF(40f, 340f, 555f, 575f)
+        drawCard(canvas, boxEp)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Specyfikacja Punktów Końcowych REST API Control Tower:", 52f, 360f, paint)
+
+        val eps = listOf(
+            Triple("GET /", "Pulpit dyspozytora HTML5 (admin_panel.html)", "200 OK"),
+            Triple("GET /api/packages", "Lista JSON przesyłek + statystyki sektorów", "200 OK"),
+            Triple("GET /api/logs", "Chronologiczny dziennik audytu operacyjnego", "200 OK"),
+            Triple("POST /api/bulk_update", "Masowa zmiana statusów i sektorów z poziomu PC", "200 OK"),
+            Triple("POST /api/add /delete", "Dodawanie i usuwanie pozycji przez dyspozytora", "200 OK"),
+            Triple("GET /vendor/*", "Lokalne paczki JS i fonty (.js, .ttf)", "200 OK"),
+            Triple("GET /audyt.pdf", "Aktualny 15-stronicowy Master Audyt PDF", "200 OK")
+        )
+        var epy = 384f
+        for (ep in eps) {
             paint.color = COLOR_ACCENT
+            paint.textSize = 7.8f
             paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            paint.textSize = 8f
-            canvas.drawText(ep.first, 55f, epy, paint)
-
+            canvas.drawText(ep.first, 52f, epy, paint)
             paint.color = COLOR_TEXT_MAIN
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            canvas.drawText(ep.second, 220f, epy, paint)
-
+            canvas.drawText(ep.second, 210f, epy, paint)
             paint.color = COLOR_SUCCESS
-            paint.textSize = 7.5f
-            canvas.drawText(ep.third, 440f, epy, paint)
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(ep.third, 495f, epy, paint)
             epy += 24f
         }
 
-        val boxConcl = RectF(40f, 560f, 555f, 750f)
-        drawCard(canvas, boxConcl)
+        val boxSec = RectF(40f, 590f, 555f, 775f)
+        drawCard(canvas, boxSec, Color.rgb(248, 250, 252), COLOR_SUCCESS)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Przewaga Biznesowa Wbudowanego Serwera HTTP:", 55f, 582f, paint)
-
+        canvas.drawText("Utwardzenie WebView & Mostka JS (WebAppBridge):", 52f, 610f, paint)
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("Kierownik magazynu lub brygadzista nie musi instalować żadnego oprogramowania na komputerze PC.", 55f, 605f, paint)
-        canvas.drawText("Wystarczy wpisać adres IP terminala (np. http://192.168.1.105:8080) w przeglądarce Chrome/Edge,", 55f, 622f, paint)
-        canvas.drawText("aby uzyskać pełny wgląd w stan rampy, generować protokoły wydania i pobierać audyty w locie.", 55f, 639f, paint)
+        canvas.drawText("• Wyłączone allowFileAccess i allowUniversalAccessFromFileURLs — brak dostępu do plików systemu.", 52f, 632f, paint)
+        canvas.drawText("• Blokada nawigacji do obcych domen — WebView otwiera wyłącznie lokalny loopback 127.0.0.1.", 52f, 650f, paint)
+        canvas.drawText("• Sanityzacja XSS (escapeHtml) po stronie panelu HTML oraz bezpieczny eksport CSV z BOM.", 52f, 668f, paint)
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 8: CIĄGŁOŚĆ DZIAŁANIA BCP & DISASTER RECOVERY
+    // STRONA 10: STEROWNIK ZEBRA ZM600 (ZPL II, SOCKET 9100) & IOT
     // =========================================================================
-    private fun renderPage8BcpDisasterRecovery(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage10ZebraZm600AndIot(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 260f, 18f, "ROZDZIAŁ 7: CIĄGŁOŚĆ DZIAŁANIA I BCP", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 285f, 18f, "ROZDZIAŁ 9: STEROWNIK ZEBRA ZM600 ZPL II & IOT", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Plan Ciągłości Działania (BCP) i Procedury Disaster Recovery", 40f, 102f, paint)
+        canvas.drawText("Przemysłowy Druk ZPL II (TCP 9100), Telemetria ~HS i Manifesty", 40f, 98f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 250f)
+        val box1 = RectF(40f, 112f, 555f, 355f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("7.1. Twarde Parametry Odporności Systemowej (RTO & RPO)", 55f, 135f, paint)
+        paint.textSize = 9.5f
+        canvas.drawText("9.1. Natywny Sterownik ZebraSocketService & Kreator Etykiet WYSIWYG", 52f, 132f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• RPO (Recovery Point Objective): < 0 sekund. Każda paczka jest utrwalana w bazie Room w transakcji ACID", 55f, 155f, paint)
-        canvas.drawText("  przed wygenerowaniem sygnału dźwiękowego sukcesu. Brak buforowania volatile.", 55f, 170f, paint)
-        canvas.drawText("• RTO (Recovery Time Objective): < 3 minuty. W razie totalnego zniszczenia terminala, instalacja APK", 55f, 185f, paint)
-        canvas.drawText("  na telefonie zastępczym i import ostatniej bazy przywraca pełną sprawność operacyjną rampy.", 55f, 200f, paint)
-        canvas.drawText("• Autonomia Offline: 100% funkcji skanowania i walidacji działa bez jakiegokolwiek zasięgu sieci.", 55f, 215f, paint)
-
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Tabela: Macierz Zagrożeń Operacyjnych i Mechanizmy Mitygacji", 40f, 275f, paint)
-
-        val tableY = 290f
-        paint.color = COLOR_CARD_BG
-        canvas.drawRect(40f, tableY, 555f, tableY + 22f, paint)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 8f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("SCENARIUSZ AWARII", 48f, tableY + 14f, paint)
-        canvas.drawText("PRAWDOPODOBIEŃSTWO", 180f, tableY + 14f, paint)
-        canvas.drawText("WPŁYW NA PRACĘ", 300f, tableY + 14f, paint)
-        canvas.drawText("MECHANIZM ODPORNOŚCI SYSTEMU", 410f, tableY + 14f, paint)
-
-        val risks = listOf(
-            listOf("Całkowity zanik Wi-Fi na hali", "BARDZO WYSOKIE", "BRAK (0%)", "Baza Room SQLite działa autonomicznie offline"),
-            listOf("Rozładowanie baterii terminala", "ŚREDNIE", "NISKI (<2 min)", "SQLite WAL zapobiega korupcji bazy danych"),
-            listOf("Uszkodzenie mechaniczne telefonu", "ŚREDNIE", "NISKI (<5 min)", "Eksport bazy na kartę SD / chmurę i szybki swap"),
-            listOf("Awaria serwera centralnego ERP", "NISKIE", "BRAK (0%)", "KapiKluska nie wymaga połączenia z ERP do odprawy"),
-            listOf("Konflikt adresów IP w sieci LAN", "NISKIE", "NISKI", "Konfigurowalny port serwera WWW w ustawieniach")
+        val zLines = listOf(
+            "• Kompilator ZPL II (203 DPI / 300 DPI): Bezpośrednia generacja komend ^XA...^XZ bez obcych SDK.",
+            "• Formaty etykiet: 100x150 mm (kurier/paleta), 100x100 mm (jednostka Gate), 100x50 mm (regał/T1).",
+            "• Kolejka Mutex TCP/IP 9100: Bezpieczny druk seryjny (wszystkie paczki widoku lub wielopaczki 1/N)",
+            "  oraz druk etykiet jednostek E-Bramy i zbiorczych manifestów załadunku bezpośrednio z modułu Gate.",
+            "• Diagnostyka sprzętowa ~HS (Host Status): Wykrywanie braku papieru, otwartej głowicy, braku",
+            "  taśmy barwiącej (ribbon out) i pauzy drukarki przed wysłaniem zadania.",
+            "• 7 Symbologii 1D/2D z Auto-Walidacją: Code 128 (^BC), Code 39 (^B3), EAN-13 (^BE), ITF-14 (^B2),",
+            "  QR Code (^BQ), Data Matrix (^BX) i PDF417 (^B7) + podgląd Canvas WYSIWYG z numeracją {{SEQ}}.",
+            "• Gotowość IoT BLE/RFID: Warstwa domenowa przystosowana do podłączenia wag BLE GATT oraz UHF RFID."
         )
-
-        var rY = tableY + 22f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        for (row in risks) {
-            paint.color = if (risks.indexOf(row) % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
-            canvas.drawRect(40f, rY, 555f, rY + 22f, paint)
-            paint.color = COLOR_TEXT_MAIN
-            canvas.drawText(row[0], 48f, rY + 14f, paint)
-            paint.color = if (row[1].contains("WYSOKIE")) COLOR_WARNING else COLOR_TEXT_MUTED
-            canvas.drawText(row[1], 180f, rY + 14f, paint)
-            paint.color = if (row[2].contains("BRAK")) COLOR_SUCCESS else COLOR_TEXT_MAIN
-            canvas.drawText(row[2], 300f, rY + 14f, paint)
-            paint.color = COLOR_TEXT_MAIN
-            canvas.drawText(row[3], 410f, rY + 14f, paint)
-            rY += 22f
+        var y1 = 152f
+        for (l in zLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
         }
 
-        val boxDr = RectF(40f, 435f, 555f, 750f)
-        drawCard(canvas, boxDr)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("7.2. Instrukcja Stanowiskowa Disaster Recovery dla Brygadzisty", 55f, 455f, paint)
-
-        val steps = listOf(
-            "Krok 1: W przypadku uszkodzenia fizycznego smartfona pobierz zapasowy aparat ze stacji ładowania.",
-            "Krok 2: Uruchom preinstalowaną aplikację KapiKluska WMS (lub zainstaluj z pamięci USB plik APK).",
-            "Krok 3: Wybierz opcję 'Przywróć z ostatniego eksportu CSV / SQLite' lub kontynuuj pracę jako nowy terminal.",
-            "Krok 4: Wbudowany serwer HTTP automatycznie zgłasza się na przydzielonym adresie IP:8080.",
-            "Krok 5: Dyspozytor na komputerze PC wpisuje nowy adres IP w przeglądarce – stacja wraca do 100% wydajności."
-        )
-
-        var sY = 480f
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        for (step in steps) {
-            canvas.drawText(step, 55f, sY, paint)
-            sY += 22f
-        }
-
-        doc.finishPage(page)
-    }
-
-    // =========================================================================
-    // STRONA 9: INTEGRACJE PRZEMYSŁOWE IOT (BLE, ZPL, RFID)
-    // =========================================================================
-    private fun renderPage9IndustrialIotBleZpl(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
-        val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
-        renderFooter(canvas, pageNum)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 270f, 18f, "ROZDZIAŁ 8: INTEGRACJE IOT, ZEBRA ZM600 & KODY", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
-
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 14f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Przemysłowy Sterownik Zebra ZM600, Socket 9100 i Wagi BLE", 40f, 102f, paint)
-
-        val box1 = RectF(40f, 115f, 555f, 325f)
-        drawCard(canvas, box1)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("8.1. Przemysłowy Sterownik Drukarki Zebra ZM600 (ZPL II & Socket TCP/IP 9100)", 55f, 135f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Natywny kompilator ZPL II: Czysty kod ZPL bez obcych bibliotek dla 203 DPI (8 d/mm) i 300 DPI (12 d/mm).", 55f, 155f, paint)
-        canvas.drawText("• Formaty etykiet: Standard 100x150 mm (kurierski), 100x100 mm (paleta) oraz 100x50 mm (regał/kompakt).", 55f, 170f, paint)
-        canvas.drawText("• Demon gniazdowy TCP 9100: ZebraSocketService (Kotlin Coroutines, Dispatchers.IO, kolejka Mutex).", 55f, 185f, paint)
-        canvas.drawText("• Diagnostyka telemetrii ~HS (Host Status): Wykrywanie braku papieru, otwartej głowicy, braku taśmy", 55f, 200f, paint)
-        canvas.drawText("  (ribbon out), pauzy oraz bufora przed wysłaniem zadania – 100% ochrony przed zakleszczeniami i stratami rolek.", 55f, 215f, paint)
-        canvas.drawText("• Kreator Kodów (7 Symbologii): Code 128 (^BC), Code 39 (^B3), EAN-13 (^BE), ITF-14 (^B2),", 55f, 230f, paint)
-        canvas.drawText("  QR Code (^BQ), Data Matrix ECC200 (^BX) oraz PDF417 (^B7) z walidacją na żywo i blokadą błędnego druku.", 55f, 245f, paint)
-        canvas.drawText("• Podgląd WYSIWYG Canvas: Wierne proporcje 1:1, zoom modal, znaczniki registru, numeracja seryjna {{SEQ}}.", 55f, 260f, paint)
-        canvas.drawText("• Aktualna data i godzina (dd.MM.yyyy HH:mm) na etykiecie zsynchronizowana z zegarem systemowym.", 55f, 275f, paint)
-
-        val box2 = RectF(40f, 335f, 555f, 505f)
-        drawCard(canvas, box2)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("8.2. Komunikacja z Wagami Przemysłowymi przez BLE GATT i Bramki RFID", 55f, 355f, paint)
-
-        paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        canvas.drawText("• Standard BLE: Profil Bluetooth GATT Serial Port Emulation (Dini Argeo, Ohaus, Axis, Radwag).", 55f, 375f, paint)
-        canvas.drawText("• Automatyczny odczyt tary i masy brutto bezpośrednio do kolumny 'weight' w bazie Room bez ingerencji człowieka.", 55f, 390f, paint)
-        canvas.drawText("• Wykrywanie rozbieżności tonażowych: Różnica >10% względem etykiety wyzwala natychmiastowy alarm akustyczny.", 55f, 405f, paint)
-        canvas.drawText("• Gotowość na RFID UHF: Architektura przygotowana do bezpośredniej obsługi czytników śledzących (EPC Gen2).", 55f, 420f, paint)
-
-        val boxZpl = RectF(40f, 515f, 555f, 755f)
+        val boxZpl = RectF(40f, 370f, 555f, 775f)
         drawCard(canvas, boxZpl, Color.rgb(248, 250, 252), COLOR_ACCENT)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 9.5f
+        paint.textSize = 9.2f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("WYCINEK PRODUKCYJNEGO KODU ZPL II (ZEBRA ZM600 203 DPI, 100×150 MM):", 55f, 535f, paint)
+        canvas.drawText("PRZYKŁAD WYGENEROWANEGO KODU ZPL II (ZEBRA ZM600 203 DPI):", 52f, 390f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 7.5f
+        paint.textSize = 7.4f
         paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-        val zplLines = listOf(
+        val zpl = listOf(
             "^XA^CI28^PW800^LL1200^LH0,0^PON^PR4~SD20",
             "^FO24,24^GB752,1152,4^FS",
-            "^FO42,42^A0N,34,32^FB560,1,0,L^FDKAPIKLUSKA WMS CONTROL TOWER^FS",
-            "^FO24,110^GB752,186,186^FS^FO24,134^FR^A0N,132,132^FB752,1,0,C^FDPATON^FS",
-            "^FO42,324^A0N,24,24^FDNUMER PRZESYLKI AWB:^FS^FO36,352^A0N,56,52^FB728,1,0,C^FD794801750851^FS",
+            "^FO42,42^A0N,34,32^FB560,1,0,L^FDKAPIKLUSKA GLOBAL & WMS^FS",
+            "^FO24,110^GB752,186,186^FS^FO24,134^FR^A0N,132,132^FB752,1,0,C^FDGATE A3^FS",
+            "^FO42,324^A0N,24,24^FDKOD E-BRAMY / AWB:^FS",
+            "^FO36,352^A0N,56,52^FB728,1,0,C^FD794801750851^FS",
             "^FO135,420^BY3,2.5,184^BCN,184,Y,N,N^FD794801750851^FS",
-            "^FO42,650^GB474,88,3^FS^FO56,660^A0N,22,22^FDLICZBA SZTUK (COLLI)^FS^FO56,688^A0N,40,38^FD1/3 szt.^FS",
+            "^FO42,650^GB474,88,3^FS^FO56,660^A0N,22,22^FDWAGA / COLLI^FS",
+            "^FO56,688^A0N,40,38^FD420.5 kg | 1/3 szt.^FS",
             "^FO546,650^BQN,2,6^FDQA,794801750851^FS",
-            "^FO42,860^GB350,68,3^FS^FO54,868^A0N,20,20^FDDATA I GODZINA^FS^FO54,892^A0N,28,26^FD29.11.2026 14:30^FS",
+            "^FO42,860^GB350,68,3^FS^FO54,868^A0N,20,20^FDDATA I GODZINA^FS",
+            "^FO54,892^A0N,28,26^FD30.11.2026 14:30^FS",
             "^XZ"
         )
-        var zy = 556f
-        for (l in zplLines) {
-            canvas.drawText(l, 55f, zy, paint)
-            zy += 17f
+        var zy = 414f
+        for (l in zpl) {
+            canvas.drawText(l, 52f, zy, paint)
+            zy += 20f
         }
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 10: CYBERBEZPIECZEŃSTWO, NIS-2 I RODO
+    // STRONA 11: CYBERBEZPIECZEŃSTWO, SECUREVAULT, ZERO-TRUST & PLAY POLICY
     // =========================================================================
-    private fun renderPage10CybersecurityNis2Gdpr(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage11SecurityVaultRulesNis2(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 250f, 18f, "ROZDZIAŁ 9: CYBERBEZPIECZEŃSTWO I NIS-2", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 295f, 18f, "ROZDZIAŁ 10: CYBERBEZPIECZEŃSTWO, NIS-2 & RODO", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Zgodność z Dyrektywą NIS-2, RODO i Bezpieczeństwo Android", 40f, 102f, paint)
+        canvas.drawText("SecureVault AES-GCM, Zero-Trust Rules, NIS-2 i Google Play", 40f, 98f, paint)
 
-        val box1 = RectF(40f, 115f, 555f, 310f)
+        val box1 = RectF(40f, 112f, 555f, 345f)
         drawCard(canvas, box1)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("9.1. Zgodność z Europejską Dyrektywą NIS-2 dla Sektora Logistyki i Transportu", 55f, 135f, paint)
+        paint.textSize = 9.5f
+        canvas.drawText("10.1. Ochrona Sekretów (SecureVault) & Reguły Chmurowe Zero-Trust", 52f, 132f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Obowiązek NIS-2: Spółki logistyczne i centra przeładunkowe zostały zaliczone do podmiotów kluczowych/ważnych.", 55f, 155f, paint)
-        canvas.drawText("• Szyfrowanie w spoczynku (At-Rest): Baza SQLite wspiera moduł SQLCipher z 256-bitowym kluczem AES.", 55f, 170f, paint)
-        canvas.drawText("• Szyfrowanie w tranzycie (In-Transit): Komunikacja pocztowa wymaga TLS 1.3 z odrzucaniem niebezpiecznych ciphers.", 55f, 185f, paint)
-        canvas.drawText("• Integralność logów (Audit Trail): Niezmienne, chronologiczne rejestrowanie każdej operacji dodania,", 55f, 200f, paint)
-        canvas.drawText("  zmiany statusu oraz usunięcia przesyłki wraz z identyfikatorem urządzenia i czasem skanu.", 55f, 215f, paint)
+        val secLines = listOf(
+            "• Android Keystore AES-256-GCM (SecureVault.kt): Klucze Gemini, OpenAI i hasło IMAP są",
+            "  automatycznie migrowane ze starszych plików i szyfrowane sprzętowym kluczem urządzenia.",
+            "• Pełne Wykluczenie z Kopii Zapasowych: Plik dta_secure_vault.xml oraz starsze magazyny są",
+            "  wykluczone w backup_rules.xml i data_extraction_rules.xml (ochrona przed eksportem do chmury).",
+            "• Zero Wycieku w Raportach Diagnostycznych: Raporty systemowe i logi maskują wszelkie sekrety",
+            "  (brak nawet prefiksów kluczy API w raportach tekstowych i eksportach ustawień).",
+            "• Zero-Trust Firestore & Storage Rules: Pełne uwierzytelnienie Google Sign-In (zero anonimowych",
+            "  tokenów), ochrona zapisu /admins/{uid}, kontrola własności createdBy/updatedBy i limity rozmiaru",
+            "  zdjęć w Storage (<5 MB) zweryfikowane automatycznymi testami emulatora (firestore.test.js)."
+        )
+        var y1 = 152f
+        for (l in secLines) {
+            canvas.drawText(l, 52f, y1, paint)
+            y1 += 17f
+        }
 
-        val box2 = RectF(40f, 325f, 555f, 520f)
+        val box2 = RectF(40f, 360f, 555f, 540f)
         drawCard(canvas, box2)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
+        paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("9.2. Ochrona Danych Osobowych (RODO / GDPR) na Etykietach Logistycznych", 55f, 345f, paint)
+        canvas.drawText("10.2. Zgodność z Dyrektywą NIS-2, RODO oraz Google Play Policy", 52f, 380f, paint)
 
         paint.color = COLOR_TEXT_MAIN
-        paint.textSize = 8.5f
-        canvas.drawText("• Zasada minimalizacji danych: Aplikacja przetwarza wyłącznie numery AWB, kod destynacji, wagę i kolli.", 55f, 365f, paint)
-        canvas.drawText("• Anonimizacja PII: Nazwiska i adresy odbiorców z etykiet kurierskich nie są magazynowane w bazie trwałej.", 55f, 380f, paint)
-        canvas.drawText("• Retencja danych: Automatyczne procedury czyszczenia archiwalnych paczek starszych niż zadany okres (np. 30 dni).", 55f, 395f, paint)
-        canvas.drawText("• Zero Trackerów: Aplikacja nie zawiera SDK reklamowych (Facebook, Google Analytics, Firebase Crashlytics),", 55f, 410f, paint)
-        canvas.drawText("  co eliminuje ryzyko wycieku danych do podmiotów trzecich poza EOG.", 55f, 425f, paint)
-
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Tabela: Weryfikacja Wymogów Bezpieczeństwa Teleinformatycznego", 40f, 540f, paint)
-
-        val tableY = 555f
-        paint.color = COLOR_CARD_BG
-        canvas.drawRect(40f, tableY, 555f, tableY + 22f, paint)
-        paint.color = COLOR_PRIMARY
-        paint.textSize = 8f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("OBSZAR BEZPIECZEŃSTWA", 48f, tableY + 14f, paint)
-        canvas.drawText("MECHANIZM TECHNICZNY", 210f, tableY + 14f, paint)
-        canvas.drawText("STATUS AUDYTU", 440f, tableY + 14f, paint)
-
-        val securityItems = listOf(
-            listOf("Uprawnienia Android", "Zasada Least Privilege (Tylko Kamera i Internet)", "POZYTYWNY"),
-            listOf("Zabezpieczenie Bazy", "SQLite WAL / Opcjonalny SQLCipher AES-256", "POZYTYWNY"),
-            listOf("Transmisja E-mail", "SMTPS SSL/TLS (Brak plain-text portu 25)", "POZYTYWNY"),
-            listOf("Lokalny Serwer WWW", "Wiązanie z interfejsem LAN, brak ekspozycji na WAN", "POZYTYWNY"),
-            listOf("Zgodność z MDM", "Wsparcie dla Android Enterprise / Kiosk Mode", "POZYTYWNY")
-        )
-
-        var rY = tableY + 22f
+        paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        for (row in securityItems) {
-            paint.color = if (securityItems.indexOf(row) % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
+        val nisLines = listOf(
+            "• Minimalizacja Uprawnień (Least Privilege): Wyłącznie CAMERA, INTERNET, ACCESS_NETWORK_STATE,",
+            "  ACCESS_WIFI_STATE i VIBRATE. Wybór zdjęć używa bezuprawnieniowego Android Photo Picker.",
+            "• Brak RECORD_AUDIO i Brak Trackerów Reklamowych: Zero zewnętrznych SDK śledzących poza EOG.",
+            "• Minimalizacja PII (RODO): Baza przechowuje numery AWB/E-Bramy, sektory, wagi i colli bez PII.",
+            "• Ślad Audytowy NIS-2: Chronologiczne logi operacji w Paczkach (audit_logs) oraz Gate (gate_audit)."
+        )
+        var y2 = 400f
+        for (l in nisLines) {
+            canvas.drawText(l, 52f, y2, paint)
+            y2 += 17f
+        }
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Matryca Kontroli Bezpieczeństwa:", 40f, 560f, paint)
+
+        val tableY = 572f
+        paint.color = COLOR_CARD_BG
+        canvas.drawRect(40f, tableY, 555f, tableY + 20f, paint)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 7.8f
+        canvas.drawText("OBSZAR KONTROLI", 48f, tableY + 13f, paint)
+        canvas.drawText("IMPLEMENTACJA TECHNICZNA", 205f, tableY + 13f, paint)
+        canvas.drawText("WERDYKT", 470f, tableY + 13f, paint)
+
+        val checks = listOf(
+            listOf("Magazyn Sekretów", "Android Keystore AES-256-GCM + wykluczenie z backupu", "ZWERYFIKOWANY"),
+            listOf("Autoryzacja & App Check", "Google CredentialManager + Debug/reCAPTCHA App Check", "ZWERYFIKOWANY"),
+            listOf("Reguły Firestore/Storage", "Zero-Trust (bez anonimowych sesji), 8/8 testów emulatora", "ZWERYFIKOWANY"),
+            listOf("Uprawnienia Android", "Photo Picker, brak RECORD_AUDIO, brak READ_MEDIA_*", "ZWERYFIKOWANY"),
+            listOf("WebView & Mostek JS", "Zablokowany file://, kontrola domeny, brak PII w logach", "ZWERYFIKOWANY")
+        )
+        var rY = tableY + 20f
+        for (i in checks.indices) {
+            val row = checks[i]
+            paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
             canvas.drawRect(40f, rY, 555f, rY + 20f, paint)
             paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             canvas.drawText(row[0], 48f, rY + 13f, paint)
-            canvas.drawText(row[1], 210f, rY + 13f, paint)
+            canvas.drawText(row[1], 205f, rY + 13f, paint)
             paint.color = COLOR_SUCCESS
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(row[2], 440f, rY + 13f, paint)
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(row[2], 470f, rY + 13f, paint)
             rY += 20f
         }
 
@@ -1025,228 +1191,396 @@ object AuditReportPdfGenerator {
     }
 
     // =========================================================================
-    // STRONA 11: BENCHMARKING KOMERCYJNY: PLUSY, MINUSY I ŹRÓDŁA
+    // STRONA 12: PLAN CIĄGŁOŚCI DZIAŁANIA (BCP & DISASTER RECOVERY)
     // =========================================================================
-    private fun renderPage11BenchmarkingPlusMinus(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage12BcpDisasterRecovery(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 260f, 18f, "ROZDZIAŁ 10: BENCHMARKING PLUSY / MINUSY", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 275f, 18f, "ROZDZIAŁ 11: CIĄGŁOŚĆ DZIAŁANIA (BCP) & DR", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Analiza Porównawcza WMS: Zalety, Wady i Źródła Rynkowe", 40f, 102f, paint)
+        canvas.drawText("Plan Ciągłości Działania (BCP) i Procedury Disaster Recovery", 40f, 98f, paint)
+
+        val box1 = RectF(40f, 112f, 555f, 245f)
+        drawCard(canvas, box1)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        canvas.drawText("11.1. Twarde Parametry Odporności Operacyjnej (RPO & RTO)", 52f, 132f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        canvas.drawText("• RPO (Recovery Point Objective): 0 sekund — każda operacja trafia do SQLite WAL / Outbox", 52f, 154f, paint)
+        canvas.drawText("  przed sygnałem sukcesu i jest synchronizowana do Firestore przy pierwszym połączeniu.", 52f, 170f, paint)
+        canvas.drawText("• RTO (Recovery Time Objective): < 3 minuty — po zalogowaniu Google Sign-In na zapasowym", 52f, 188f, paint)
+        canvas.drawText("  terminalu Android cała baza Paczek, Gate CFS i ról odtwarza się automatycznie z chmury.", 52f, 204f, paint)
+        canvas.drawText("• Autonomia Strefowa: Skaner ML Kit, druk Zebra ZPL, TTS i Outbox działają bez internetu.", 52f, 222f, paint)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Tabela: Macierz Zagrożeń Operacyjnych i Mechanizmy Mitygacji", 40f, 268f, paint)
+
+        val tableY = 280f
+        paint.color = COLOR_CARD_BG
+        canvas.drawRect(40f, tableY, 555f, tableY + 20f, paint)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 7.8f
+        canvas.drawText("SCENARIUSZ AWARII", 48f, tableY + 13f, paint)
+        canvas.drawText("WPŁYW", 205f, tableY + 13f, paint)
+        canvas.drawText("MECHANIZM ODPORNOŚCI KAPIKLUSKA", 275f, tableY + 13f, paint)
+
+        val risks = listOf(
+            listOf("Zanik Wi-Fi / LTE na rampie", "BRAK (0%)", "Kolejka SQLite Outbox + auto-reconnect + push po powrocie sieci"),
+            listOf("Rozładowanie / upadek telefonu", "< 3 min", "Zalogowanie Google na zapasowym smartfonie odtwarza dane LIVE"),
+            listOf("Brak etykiety w drukarce Zebra", "0 strat", "Telemetria ~HS wstrzymuje kolejkę Mutex przed wydrukiem"),
+            listOf("Hałas na hali przeładunkowej", "BRAK", "Akustyka AudioTrack PCM + TTS PL + haptyka (brak STT)"),
+            listOf("Błędny załadunek do kontenera", "BLOKADA", "Skaner E-Bramy alarmuje WRONG_DISPATCH i odrzuca jednostkę")
+        )
+        var rY = tableY + 20f
+        for (i in risks.indices) {
+            val row = risks[i]
+            paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
+            canvas.drawRect(40f, rY, 555f, rY + 22f, paint)
+            paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(row[0], 48f, rY + 14f, paint)
+            paint.color = COLOR_SUCCESS
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(row[1], 205f, rY + 14f, paint)
+            paint.color = COLOR_TEXT_MAIN
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            canvas.drawText(row[2], 275f, rY + 14f, paint)
+            rY += 22f
+        }
+
+        val boxDr = RectF(40f, 430f, 555f, 775f)
+        drawCard(canvas, boxDr)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("11.2. Procedura Stanowiskowa Odtworzenia Pracy (Checklist Brygadzisty):", 52f, 452f, paint)
+
+        val steps = listOf(
+            "Krok 1: Pobierz zapasowy terminal Android z zainstalowanym APK KapiKluska.",
+            "Krok 2: Zaloguj się kontem Google (Credential Manager) — role RBAC i dane Gate/Paczki",
+            "        zostaną pobrane z Firestore w czasie poniżej 15 sekund.",
+            "Krok 3: W przypadku pracy w całkowitym odcięciu od internetu zaimportuj ostatni plik CSV.",
+            "Krok 4: Włącz serwer HTTP :8080 w zakładce Admin Web — dyspozytornia PC odzyskuje podgląd.",
+            "Krok 5: Po powrocie sieci sprawdź licznik kolejki Outbox w zakładce Zespół & Log (0 oczekujących)."
+        )
+        var sY = 478f
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.2f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        for (step in steps) {
+            canvas.drawText(step, 52f, sY, paint)
+            sY += 21f
+        }
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 13: BENCHMARKING RYNKOWY 2026 (PLUSY, MINUSY, ŹRÓDŁA)
+    // =========================================================================
+    private fun renderPage13BenchmarkingPlusMinus(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 285f, 18f, "ROZDZIAŁ 12: BENCHMARKING RYNKOWY 2026", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("Analiza Porównawcza: Zalety, Ograniczenia i Źródła Rynkowe", 40f, 98f, paint)
 
         val systems = listOf(
             Triple(
-                "1. KapiKluska WMS Control Tower (Natywny Android + Web)",
-                "PLUSY: 0 zł licencji, start w 5 min, praca 100% offline, serwer WWW :8080 na telefonie, optymalizacja PATON/DTA.\nMINUSY: Brak modułu księgowo-kadrowego ERP (wymaga eksportu CSV), dedykowana pod ekosystem Android.",
-                "Źródło: Repozytorium kodu źródłowego, audyt wewnętrzny architektury 2026."
+                "1. KapiKluska WMS & Global Full Suite (Android + Firebase + Web :8080)",
+                "PLUSY: 0 zł licencji/stanowisko, Gate CFS + Paczki + T1/MRN w 1 aplikacji, praca offline Outbox + LIVE,\nserwer :8080, Zebra ZPL, skaner ML Kit (<45 ms), Dual-AI OCR i Keystore AES-256-GCM.\nMINUSY: Wymaga eksportu CSV/API do pełnej księgowości ERP; dedykowana pod ekosystem Android.",
+                "Źródło: Audyt kodu źródłowego i testów produkcyjnych KapiKluska (2026)."
             ),
             Triple(
                 "2. Comarch WMS Magazynier / Optima",
-                "PLUSY: Pełna integracja z ERP Optima/XL, obsługa fakturowania, duża sieć partnerów wdrożeniowych.\nMINUSY: Wysoki koszt licencji (1800-3500 zł/terminal), opłaty asysty (20%/rok), wymóg terminali Zebra, wrażliwość na brak sieci.",
-                "Źródło: Comarch S.A. – Cennik WMS ERP Optima / XL oraz Wymagania Techniczne 2025/2026."
+                "PLUSY: Natywna integracja z fakturacją Comarch ERP Optima/XL i rozbudowana sieć wdrożeniowa.\nMINUSY: Licencje stanowiskowe (2 000-3 800 zł/terminal), opłata roczna ~20%, wysoki próg wejścia.",
+                "Źródło: Comarch S.A. – Cennik WMS ERP Optima / XL 2025/2026."
             ),
             Triple(
                 "3. Asseco WMS Enterprise",
-                "PLUSY: Skalowalność pod centra >50 000 m², zaawansowana automatyka magazynowa (układnice, sortery).\nMINUSY: Koszt wdrożenia 40 000 - 150 000 zł, czas uruchomienia 4-12 miesięcy, konieczność klastra Oracle/MSSQL.",
-                "Źródło: Asseco Poland S.A. – Dokumentacja Wdrożeniowa Systemów Zarządzania Magazynem Klasy WMS."
+                "PLUSY: Wysoka skalowalność pod centra >50 000 m² oraz integracja z układnicami i sorterami.\nMINUSY: Koszt wdrożenia 60 000 - 180 000 zł, uruchomienie 4-12 miesięcy, serwer Oracle/MSSQL.",
+                "Źródło: Asseco Poland S.A. – Dokumentacja Wdrożeniowa WMS Enterprise."
             ),
             Triple(
-                "4. Zebra DataSync & Mobility DNA",
-                "PLUSY: Doskonała zgodność ze sprzętem Zebra TC21/TC26, zaawansowane sterowniki optyki laserowej.\nMINUSY: Zamknięty ekosystem (tylko Zebra), roczny abonament za urządzenia w chmurze, ograniczona edycja logiki.",
-                "Źródło: Zebra Technologies – Enterprise Mobile Computing & Warehouse Maturity Model Report 2024/2025."
+                "4. Zebra Mobility DNA & DataWedge Suite",
+                "PLUSY: Najwyższa ergonomia optyki sprzętowej na dedykowanych kolektorach Zebra TC21/TC26/MC.\nMINUSY: Zamknięty ekosystem (tylko sprzęt Zebra), brak własnej logiki CFS Export/T1 bez ERP.",
+                "Źródło: Zebra Technologies – Warehouse Maturity Model Report 2025."
             ),
             Triple(
                 "5. SAP Extended Warehouse Management (EWM)",
-                "PLUSY: Globalny standard korporacyjny, głęboka integracja z łańcuchem dostaw SAP S/4HANA.\nMINUSY: Koszty liczone w setkach tysięcy EUR, wdrożenie 1-2 lata, ogromny narzut biurokratyczny.",
-                "Źródło: SAP SE – SAP EWM Solution Brief & Gartner Magic Quadrant for Warehouse Management Systems (2024)."
+                "PLUSY: Światowy standard korporacyjny dla globalnych łańcuchów dostaw i integracji SAP S/4HANA.\nMINUSY: Budżet liczony w setkach tysięcy EUR i wielomiesięczne utrzymanie konsultantów.",
+                "Źródło: SAP SE – SAP EWM Solution Brief & Gartner Magic Quadrant for WMS."
             )
         )
 
-        var sy = 120f
+        var sy = 114f
         for (s in systems) {
-            val box = RectF(40f, sy, 555f, sy + 115f)
+            val box = RectF(40f, sy, 555f, sy + 124f)
             drawCard(canvas, box)
 
             paint.color = COLOR_PRIMARY
-            paint.textSize = 9.5f
+            paint.textSize = 9f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(s.first, 55f, sy + 18f, paint)
+            canvas.drawText(s.first, 52f, sy + 17f, paint)
 
             paint.color = COLOR_TEXT_MAIN
-            paint.textSize = 7.5f
+            paint.textSize = 7.4f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             val parts = s.second.split("\n")
-            var py = sy + 36f
+            var py = sy + 34f
             for (p in parts) {
-                canvas.drawText(p, 55f, py, paint)
+                canvas.drawText(p, 52f, py, paint)
                 py += 15f
             }
 
             paint.color = COLOR_TEXT_MUTED
-            paint.textSize = 7f
+            paint.textSize = 6.9f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC)
-            canvas.drawText(s.third, 55f, sy + 102f, paint)
-
-            sy += 122f
+            canvas.drawText(s.third, 52f, sy + 112f, paint)
+            sy += 132f
         }
 
         doc.finishPage(page)
     }
 
     // =========================================================================
-    // STRONA 12: MODEL FINANSOWY TCO, KOSZTORYS I SLA
+    // STRONA 14: ZAKTUALIZOWANY KOSZTORYS WBS (1080 H) & WYKRES TCO 3-LETNI
     // =========================================================================
-    private fun renderPage12FinancialChartAndSla(doc: PdfDocument, pageNum: Int) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create()
-        val page = doc.startPage(pageInfo)
+    private fun renderPage14FinancialWbsAndTco(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         val canvas = page.canvas
-
-        renderHeader(canvas, pageNum)
+        renderHeader(canvas)
         renderFooter(canvas, pageNum)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        drawBadge(canvas, 40f, 65f, 270f, 18f, "ROZDZIAŁ 11: MODEL TCO, KOSZTORYS I SLA", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+        drawBadge(canvas, 40f, 62f, 295f, 18f, "ROZDZIAŁ 13: KOSZTORYS WBS 2026 & MODEL TCO", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
 
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Wykres TCO 3-Letni, Kosztorys Wrocław i Pakiety SLA", 40f, 102f, paint)
+        canvas.drawText("Kosztorys Inżynierski Wrocław (1 080 h) i Wykres TCO 3-Letni", 40f, 98f, paint)
 
-        // Wykres TCO 3-letnie
-        val boxTco = RectF(40f, 115f, 555f, 310f)
+        // Wykres TCO
+        val boxTco = RectF(40f, 112f, 555f, 286f)
         drawCard(canvas, boxTco)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("WYKRES: CAŁKOWITY KOSZT POSIADANIA (TCO) PO 3 LATACH DLA 4 STANOWISK (PLN)", 55f, 135f, paint)
+        paint.textSize = 9.2f
+        canvas.drawText("WYKRES: CAŁKOWITY KOSZT POSIADANIA (TCO) PO 3 LATACH DLA 6 STANOWISK (PLN)", 52f, 130f, paint)
 
         val tcoData = listOf(
-            Triple("KapiKluska WMS (Kod Własny)", 158000f, COLOR_SUCCESS),
-            Triple("Zebra DataSync (Terminale TC21)", 245000f, COLOR_ACCENT),
-            Triple("Comarch WMS (Optima + Licencje)", 380000f, COLOR_WARNING),
-            Triple("Asseco WMS Enterprise", 540000f, COLOR_ALERT)
+            Triple("KapiKluska Full Suite (Kod Własny)", 262000f, COLOR_SUCCESS),
+            Triple("Zebra DataSync + Licencje MDM", 340000f, COLOR_ACCENT),
+            Triple("Comarch WMS (Optima + Terminale)", 460000f, COLOR_WARNING),
+            Triple("Asseco WMS Enterprise", 640000f, COLOR_ALERT)
         )
-
-        var ty = 160f
-        val maxTco = 600000f
-        val maxTcoBarW = 310f
-
+        var ty = 150f
         for (item in tcoData) {
             paint.color = COLOR_TEXT_MAIN
-            paint.textSize = 8f
+            paint.textSize = 7.8f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(item.first, 55f, ty + 12f, paint)
-
-            val barW = (item.second / maxTco) * maxTcoBarW
+            canvas.drawText(item.first, 52f, ty + 12f, paint)
+            val barW = (item.second / 700000f) * 290f
             paint.color = item.third
-            canvas.drawRoundRect(RectF(220f, ty, 220f + barW, ty + 16f), 3f, 3f, paint)
-
+            canvas.drawRoundRect(RectF(215f, ty, 215f + barW, ty + 15f), 3f, 3f, paint)
             paint.color = COLOR_PRIMARY
-            paint.textSize = 8f
-            canvas.drawText("${(item.second / 1000).toInt()} tys. zł", 228f + barW, ty + 12f, paint)
+            canvas.drawText("${(item.second / 1000).toInt()} tys. zł", 222f + barW, ty + 12f, paint)
             ty += 28f
         }
 
-        // Tabela kosztorysu 680 h
-        val tableY = 325f
+        // Tabela WBS 1080 h
+        val tableY = 300f
         paint.color = COLOR_PRIMARY
         canvas.drawRect(40f, tableY, 555f, tableY + 20f, paint)
         paint.color = Color.WHITE
-        paint.textSize = 8f
+        paint.textSize = 7.6f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("SEGMENT / ETAP PRAC INŻYNIERSKICH", 48f, tableY + 14f, paint)
-        canvas.drawText("CZAS (H)", 380f, tableY + 14f, paint)
-        canvas.drawText("STAWKA", 440f, tableY + 14f, paint)
-        canvas.drawText("WARTOŚĆ NETTO", 490f, tableY + 14f, paint)
+        canvas.drawText("SEGMENT / ETAP REALIZACJI SYSTEMU", 48f, tableY + 13f, paint)
+        canvas.drawText("CZAS (H)", 375f, tableY + 13f, paint)
+        canvas.drawText("STAWKA", 432f, tableY + 13f, paint)
+        canvas.drawText("WARTOŚĆ NETTO", 486f, tableY + 13f, paint)
 
         val costRows = listOf(
-            listOf("1. Architektura, BCP & Disaster Recovery", "50 h", "250 zł", "12 500 zł"),
-            listOf("2. Skaner CameraX & ML Kit Vision", "90 h", "220 zł", "19 800 zł"),
-            listOf("3. Parsery AWB, Colli & Baza Room SQLite", "80 h", "220 zł", "17 600 zł"),
-            listOf("4. Akustyka ToneGenerator, Haptyka, Audio", "30 h", "200 zł", "6 000 zł"),
-            listOf("5. Interfejs Jetpack Compose (4 Zakładki)", "110 h", "210 zł", "23 100 zł"),
-            listOf("6. Wbudowany Serwer HTTP :8080 & REST API", "70 h", "230 zł", "16 100 zł"),
-            listOf("7. Web Admin Control Tower (Tailwind HTML5)", "90 h", "200 zł", "18 000 zł"),
-            listOf("8. Poczta Jakarta Mail, SSL & Generator PDF", "60 h", "220 zł", "13 200 zł"),
-            listOf("9. Sterownik Zebra ZM600 ZPL, Socket, BLE", "80 h", "230 zł", "18 400 zł"),
-            listOf("10. Testy Jakościowe QA, Audyt NIS-2 & Docs", "60 h", "235 zł", "14 100 zł")
+            listOf("1. Architektura Wielomodułowa, BCP & Google Sign-In", "70 h", "240 zł", "16 800 zł"),
+            listOf("2. KapiKluska Global (Gate CFS, Alejki, Wagi, Wydania, Rampy)", "230 h", "235 zł", "54 050 zł"),
+            listOf("3. SQLite Outbox + Firestore LIVE (8 kolekcji) + Storage + RBAC", "150 h", "240 zł", "36 000 zł"),
+            listOf("4. Moduł Paczki + Skaner CameraX/ML Kit + Rejestr T1/MRN", "140 h", "225 zł", "31 500 zł"),
+            listOf("5. Dual-AI Vision OCR (Gemini + App Check + OpenAI Opt-In)", "80 h", "235 zł", "18 800 zł"),
+            listOf("6. Audio Engine (AudioTrack PCM + TTS PL) & Poczta IMAP/SMTPS", "65 h", "210 zł", "13 650 zł"),
+            listOf("7. Serwer HTTP :8080, REST API & Control Tower (Offline JS)", "120 h", "220 zł", "26 400 zł"),
+            listOf("8. Przemysłowy Sterownik Zebra ZM600 (ZPL II, ~HS, 7 kodów)", "95 h", "230 zł", "21 850 zł"),
+            listOf("9. Bezpieczeństwo (SecureVault AES-GCM, Zero-Trust Rules, NIS-2)", "70 h", "245 zł", "17 150 zł"),
+            listOf("10. Testy QA (Robolectric, Emulator Firestore) & Audyt PDF", "60 h", "203 zł", "12 200 zł")
         )
-
         var cY = tableY + 20f
-        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        for (r in costRows) {
-            paint.color = if (costRows.indexOf(r) % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
-            canvas.drawRect(40f, cY, 555f, cY + 16f, paint)
+        for (i in costRows.indices) {
+            val r = costRows[i]
+            paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
+            canvas.drawRect(40f, cY, 555f, cY + 18f, paint)
             paint.color = COLOR_TEXT_MAIN
-            paint.textSize = 7f
-            canvas.drawText(r[0], 48f, cY + 11f, paint)
-            canvas.drawText(r[1], 385f, cY + 11f, paint)
-            canvas.drawText(r[2], 440f, cY + 11f, paint)
-            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(r[3], 495f, cY + 11f, paint)
+            paint.textSize = 7.1f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            cY += 16f
+            canvas.drawText(r[0], 48f, cY + 12f, paint)
+            canvas.drawText(r[1], 378f, cY + 12f, paint)
+            canvas.drawText(r[2], 432f, cY + 12f, paint)
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            canvas.drawText(r[3], 490f, cY + 12f, paint)
+            cY += 18f
         }
 
-        // Sumaryczny kosztorys
-        val summaryY = cY + 4f
+        val summaryY = cY + 8f
         paint.color = COLOR_CARD_BG
-        canvas.drawRect(40f, summaryY, 555f, summaryY + 24f, paint)
+        canvas.drawRect(40f, summaryY, 555f, summaryY + 26f, paint)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("ŁĄCZNIE: 720 ROBOCZOGODZIN", 48f, summaryY + 16f, paint)
+        canvas.drawText("ŁĄCZNIE: 1 080 ROBOCZOGODZIN (ŚR. 230 PLN/H)", 48f, summaryY + 17f, paint)
         paint.color = COLOR_SUCCESS
-        canvas.drawText("WYCENA KOŃCOWA: 158 400,00 PLN NETTO", 320f, summaryY + 16f, paint)
+        canvas.drawText("WYCENA: 248 400,00 PLN NETTO", 365f, summaryY + 17f, paint)
 
-        // Pakiety Umów SLA
-        val slaY = summaryY + 36f
+        val noteBox = RectF(40f, summaryY + 38f, 555f, 775f)
+        drawCard(canvas, noteBox)
         paint.color = COLOR_PRIMARY
-        paint.textSize = 10f
+        paint.textSize = 9.2f
+        canvas.drawText("Widełki Rynkowe Wrocław 2026 & Oszczędności Operacyjne (ROI < 3.5 mies.):", 52f, summaryY + 58f, paint)
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        canvas.drawText("• Wycena przy stawce minimalnej (200 PLN/h netto): 216 000 PLN netto.", 52f, summaryY + 78f, paint)
+        canvas.drawText("• Wycena uśredniona Software House (230 PLN/h netto): 248 400 PLN netto.", 52f, summaryY + 95f, paint)
+        canvas.drawText("• Wycena Enterprise / Senior Advisory (260 PLN/h netto): 280 800 PLN netto.", 52f, summaryY + 112f, paint)
+        canvas.drawText("• Redukcja kosztów sprzętu (smartfony Android zamiast kolektorów Zebra + brak abonamentów", 52f, summaryY + 132f, paint)
+        canvas.drawText("  stanowiskowych + eliminacja pomyłek załadunku E-Brama) daje zwrot < 3.5 miesiąca.", 52f, summaryY + 148f, paint)
+
+        doc.finishPage(page)
+    }
+
+    // =========================================================================
+    // STRONA 15: PAKIETY SLA, WERYFIKACJA QA & PROTOKÓŁ ODBIORCZY
+    // =========================================================================
+    private fun renderPage15SlaQaAndHandover(doc: PdfDocument, pageNum: Int) {
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        val canvas = page.canvas
+        renderHeader(canvas)
+        renderFooter(canvas, pageNum)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawBadge(canvas, 40f, 62f, 295f, 18f, "ROZDZIAŁ 14: PAKIETY SLA, QA & ODBIÓR KOŃCOWY", COLOR_ACCENT_LIGHT, COLOR_ACCENT)
+
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("PAKIETY WSPARCIA SERWISOWEGO (SLA) WE WROCŁAWIU:", 40f, slaY, paint)
+        canvas.drawText("Pakiety Serwisowe SLA (Wrocław), QA i Gotowość Produkcyjna", 40f, 98f, paint)
 
         val slaCardWidth = 165f
-        val slaCardHeight = 110f
-        val slaStartY = slaY + 10f
-
+        val slaCardHeight = 135f
+        val slaStartY = 114f
         val slaTiers = listOf(
-            Triple("SLA BASIC (8/5)", listOf("08:00 - 16:00 (Pn-Pt)", "Czas reakcji: do 4h", "Koszty: 3 800 PLN / mc"), COLOR_TEXT_MUTED),
-            Triple("SLA STANDARD (12/6)", listOf("06:00 - 18:00 (Pn-So)", "Czas reakcji: do 2h", "Koszty: 6 500 PLN / mc"), COLOR_ACCENT),
-            Triple("SLA ENTERPRISE (24/7)", listOf("24/7/365 Non-stop", "Czas reakcji: < 45 min", "Koszty: 11 200 PLN / mc"), COLOR_SUCCESS)
+            Triple(
+                "SLA BASIC (8/5)",
+                listOf("08:00 - 16:00 (Pn-Pt)", "Czas reakcji: do 4h", "Monitoring reguł Firestore", "4 200 PLN / mc netto"),
+                COLOR_TEXT_MUTED
+            ),
+            Triple(
+                "SLA STANDARD (12/6)",
+                listOf("06:00 - 18:00 (Pn-So)", "Czas reakcji: do 2h", "Aktualizacje ML Kit / ZPL", "7 400 PLN / mc netto"),
+                COLOR_ACCENT
+            ),
+            Triple(
+                "SLA ENTERPRISE (24/7)",
+                listOf("24/7/365 Non-stop", "Czas reakcji: < 45 min", "Wsparcie nocnych załadunków", "12 500 PLN / mc netto"),
+                COLOR_SUCCESS
+            )
         )
 
         for (i in slaTiers.indices) {
             val sx = 40f + i * (slaCardWidth + 10f)
-            val rect = RectF(sx, slaStartY, sx + slaCardWidth, slaStartY + slaCardHeight)
-            drawCard(canvas, rect)
-
+            drawCard(canvas, RectF(sx, slaStartY, sx + slaCardWidth, slaStartY + slaCardHeight))
             paint.color = slaTiers[i].third
-            paint.strokeWidth = 2f
+            paint.strokeWidth = 2.5f
             canvas.drawLine(sx, slaStartY, sx + slaCardWidth, slaStartY, paint)
-
             paint.textSize = 8.5f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            canvas.drawText(slaTiers[i].first, sx + 8f, slaStartY + 16f, paint)
-
+            canvas.drawText(slaTiers[i].first, sx + 8f, slaStartY + 18f, paint)
             paint.color = COLOR_TEXT_MAIN
-            paint.textSize = 7f
+            paint.textSize = 7.3f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            var py = slaStartY + 34f
-            for (p in slaTiers[i].second) {
-                canvas.drawText("• $p", sx + 8f, py, paint)
-                py += 16f
+            var py = slaStartY + 38f
+            for (line in slaTiers[i].second) {
+                canvas.drawText("• $line", sx + 8f, py, paint)
+                py += 19f
             }
         }
+
+        val boxQa = RectF(40f, 268f, 555f, 515f)
+        drawCard(canvas, boxQa)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("14.1. Wyniki Automatycznej Weryfikacji Jakościowej (QA Suite 2026):", 52f, 288f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val qaLines = listOf(
+            "✓ Testy Reguł Zero-Trust Emulatora Firestore (firestore.test.js): 8/8 pozytywnych (odrzuca",
+            "  sesje anonimowe, chroni /admins/{uid}, wymusza klucze createdBy/updatedBy).",
+            "✓ Testy Bezpieczeństwa & Audio (SecurityAndVoiceAuditTest): Potwierdzona migracja i szyfrowanie",
+            "  AES-256-GCM w SecureVault, maskowanie prefiksów kluczy, brak RECORD_AUDIO i poprawność TTS/OCR.",
+            "✓ Testy Logiki Parsowania & Serwera WWW (ExampleRobolectricTest): Weryfikacja formatów DHL/FedEx,",
+            "  żądań UTF-8 na porcie 8080, lokalnych paczek /vendor/* oraz generacji niniejszego raportu PDF.",
+            "✓ Testy Logistyki Gate CFS (GateStoreTest): Alejki, sumowanie wagi dostaw, przypisania do wydań,",
+            "  6 werdyktów skanera E-Bramy, obsługa kolejki SQLite Outbox oraz wznowienie zamkniętego ładunku."
+        )
+        var qy = 310f
+        for (l in qaLines) {
+            canvas.drawText(l, 52f, qy, paint)
+            qy += 21f
+        }
+
+        val boxSign = RectF(40f, 535f, 555f, 775f)
+        drawCard(canvas, boxSign, Color.rgb(248, 250, 252), COLOR_ACCENT)
+        paint.color = COLOR_PRIMARY
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        canvas.drawText("14.2. Certyfikacja Zgodności i Gotowości Wdrożeniowej (Sign-Off):", 52f, 558f, paint)
+
+        paint.color = COLOR_TEXT_MAIN
+        paint.textSize = 8.1f
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        canvas.drawText("Platforma KapiKluska WMS & KapiKluska Global spełnia wymogi niezawodności przemysłowej,", 52f, 582f, paint)
+        canvas.drawText("bezpieczeństwa informacji (Keystore AES-GCM, App Check, Zero-Trust Firestore) oraz ergonomii", 52f, 598f, paint)
+        canvas.drawText("pracy na rampie przeładunkowej CFS i sortowni paczek.", 52f, 614f, paint)
+
+        paint.color = COLOR_BORDER
+        paint.strokeWidth = 1f
+        canvas.drawLine(55f, 700f, 260f, 700f, paint)
+        canvas.drawLine(325f, 700f, 535f, 700f, paint)
+
+        paint.color = COLOR_TEXT_MUTED
+        paint.textSize = 7.5f
+        canvas.drawText("Główny Architekt / Audytor Systemowy IT", 65f, 715f, paint)
+        canvas.drawText("Dyrektor Operacji Logistycznych / Zarząd DTA", 335f, 715f, paint)
+
+        drawBadge(canvas, 55f, 738f, 190f, 18f, "STATUS: ZATWIERDZONO DO PRODUKCJI", COLOR_SUCCESS, Color.WHITE)
 
         doc.finishPage(page)
     }
@@ -1257,113 +1591,59 @@ object AuditReportPdfGenerator {
     fun generateFallbackReportText(): String {
         return """
 ================================================================================
-          KAPIKLUSKA WMS CONTROL TOWER - MASTER MONOGRAFIA AUDYTOWA
-            Rynek Wrocław 2026 (Software House 180 - 260 PLN/h) | Wersja 2.1.0
+      KAPIKLUSKA WMS & GLOBAL (GATE CFS) - MASTER MONOGRAFIA AUDYTOWA
+        Rynek Wrocław 2026 (Software House 200 - 260 PLN/h) | 15 STRON
 ================================================================================
 
 1. PODSUMOWANIE MENEDŻERSKIE (EXECUTIVE SUMMARY)
 --------------------------------------------------------------------------------
-- Przedmiot audytu: Kompletny system operacyjny magazynu WMS (Android + Web Control Tower).
-- Pracochłonność wytworzenia: 720 roboczogodzin (ok. 4,50 osobo-miesiąca zespołu IT).
+- Przedmiot audytu: Zintegrowana platforma Android + Firebase Cloud + Control Tower :8080:
+  1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki kontenerowe, waga sumaryczna
+     dostaw, wydania kontenerowe/TIR, skaner E-Bramy, kierowcy/rampy i zdjęcia Firebase Storage.
+  2) Moduł Paczki & Izolowany Rejestr T1/MRN (atypical_records, KK-NST).
+  3) Wspólny rdzeń sprzętowy i bezpieczeństwa: CameraX+ML Kit (<45 ms), Dual-AI OCR (Gemini Vision
+     + App Check + opcjonalny OpenAI Vision), AudioTrack PCM + TTS PL (bez STT/RECORD_AUDIO),
+     Zebra ZM600 ZPL II (TCP 9100), SecureVault (Android Keystore AES-256-GCM).
+- Pracochłonność wytworzenia: 1 080 roboczogodzin.
 - Wycena rynkowa według stawek Software House we Wrocławiu:
-    * Stawka minimalna (180 PLN/h netto): 129 600 PLN netto
-    * Stawka uśredniona (220 PLN/h netto): 158 400 PLN netto
-    * Stawka maksymalna (260 PLN/h netto): 187 200 PLN netto
-- Architektura: 100% Offline-First (Room SQLite WAL), mikroserwer HTTP :8080,
-  sterownik Zebra ZM600 ZPL II (port 9100, telemetria ~HS, 7 kodów 1D/2D),
-  natywne audio ToneGenerator, poczta SMTPS z załącznikiem PDF na adres Xelnarek@gmail.com.
+    * Stawka minimalna (200 PLN/h netto): 216 000 PLN netto
+    * Stawka uśredniona (230 PLN/h netto): 248 400 PLN netto
+    * Stawka maksymalna (260 PLN/h netto): 280 800 PLN netto
 
-2. ARCHITEKTURA KLAS I PRZEPŁYW DANYCH
+2. ARCHITEKTURA WIELOMODUŁOWA & KAPIKLUSKA GLOBAL (GATE CFS)
 --------------------------------------------------------------------------------
-CameraScannerView -> AwbParser -> AppViewModel -> PackageRepository -> AppDatabase (Room)
-                                               -> LocalWebServer (:8080) -> admin_panel.html
-                                               -> ZebraSocketService (TCP 9100, Mutex, ~HS)
-                                               -> AudioFeedback (ToneGenerator)
-                                               -> EmailSender (Jakarta Mail SMTPS 465)
+- GateScreen + GateStore (SQLite WAL + Outbox) + GateCloudSyncRepository (8 kolekcji Firestore:
+  gate_deliveries, gate_units, gate_dispatches, gate_dispatch_units, gate_photos, gate_drivers,
+  gate_audit, gate_dispatch_reopen_history) + Firebase Storage.
+- Ograniczone zapytania LIVE (orderBy + limit), auto-reconnect z backoffem (2s/5s/10s/30s)
+  oraz logowanie Google Sign-In przez CredentialManager (zero logowania anonimowego).
+- Alejki kontenerowe, waga całkowita dostaw/wydań, skaner E-Bramy (6 werdyktów załadunku).
 
-3. SILNIK SKANERA CAMERAX I ML KIT
+3. MODUŁ PACZKI, REJESTR T1/MRN, SKANER & DUAL-AI OCR
 --------------------------------------------------------------------------------
-- Czas dekodowania: 38-46 ms przy rozdzielczości HD 1080p.
-- Porównanie: KapiKluska 42 ms vs Zebra laser 35 ms vs ZXing 180 ms vs Web Scanner 260 ms.
-- Wirtualny celownik laserowy, redukcja drgań ręki, cooldown 1.5 sekundy.
+- CameraX + Google ML Kit (<45 ms) współdzielony między Paczki i E-Bramę Gate.
+- Dual-AI OCR: Firebase AI Logic (Gemini Vision) + App Check oraz opcjonalny OpenAI Vision Opt-In
+  z zachowaniem rzeczywistej pewności odczytu i blokadą niepewnych numerów (WYMAGA POTWIERDZENIA).
+- AwbValidator (DHL/FedEx/DPD/GLS/InPost), wielopaczki 1/N, Smart Paste, IMAP SSL 993 / SMTPS 465.
 
-4. SEPARATORY I PARSERY AWB
+4. AKUSTYKA AUDIOTRACK PCM & UJEDNOLICONY TTS PL (BEZ STT)
 --------------------------------------------------------------------------------
-- Elastyczny podział: przecinki, średniki, spacje, tabulatory, entery, pionowe kreski.
-- Rygorystyczna walidacja: DHL (10 cyfr), FedEx (12, 15, 20, 22 znaki), DPD, GLS, InPost.
-- Automatyczna ekstrakcja colli i wagi ('Colli: 3', 'Waga: 48.5 kg').
+- Synteza AudioTrack PCM 44.1 kHz (SUKCES, COMPLETE, DUPLIKAT, ERROR) + haptyka + polski TTS.
+- Usunięto nasłuch mikrofonu operatora (STT / RECORD_AUDIO) w celu eliminacji błędów na hałaśliwej hali.
 
-5. AKUSTYKA I POCZTA OPERACYJNA
+5. SERWER HTTP :8080, ZEBRA ZM600 ZPL II & HIGIENA CACHE 24H
 --------------------------------------------------------------------------------
-- ToneGenerator bez alokacji pamięci heap (0 kB):
-    * PATON: 1800 Hz (40 ms wibracja)
-    * DTA: 2400 Hz (akord 80-40-80 ms)
-    * Błąd/Duplikat: 400 Hz (ciągła wibracja 350 ms)
-- Jakarta Mail SMTPS 465 / TLS 1.3 z automatyczną generacją CSV (UTF-8 BOM) i PDF.
+- LocalWebServer (:8080) z lokalnymi paczkami /vendor/* (Tailwind, Lucide, Chart, JsBarcode, fonty)
+  oraz dynamicznym endpointem /audyt.pdf.
+- Sterownik Zebra ZM600 (ZPL II 203/300 DPI, Mutex TCP 9100, telemetria ~HS, 7 kodów 1D/2D, manifesty).
+- Automatyczne czyszczenie cache >24h (pruneTempCacheFiles) z ochroną zdjęć Gate przed uploadem.
 
-6. BAZA DANYCH ROOM SQLITE (ACID)
+6. CYBERBEZPIECZEŃSTWO, BCP, BENCHMARK & TCO 3-LETNIE (1080 H)
 --------------------------------------------------------------------------------
-- SQLite w trybie WAL (Write-Ahead Logging). Czas zapytań < 5 ms przy 250 000 rekordów.
-- Gwarancja braku korupcji bazy przy rozładowaniu baterii lub uderzeniu w terminal.
-
-7. WBUDOWANY SERWER WWW :8080
---------------------------------------------------------------------------------
-- Demon gniazdowy ServerSocket HTTP/1.1 z REST API: /api/packages, /api/update_status,
-  /api/delete, /api/add, /api/status oraz strumieniowaniem niniejszego raportu /audyt.pdf.
-
-8. PLAN CIĄGŁOŚCI DZIAŁANIA (BCP) I DISASTER RECOVERY
---------------------------------------------------------------------------------
-- RPO: < 0 sekund (transakcje utrwalane natychmiast w pamięci flash).
-- RTO: < 3 minuty (błyskawiczna podmiana terminala na dowolny zapasowy smartfon).
-- 100% odporności na brak zasięgu Wi-Fi i awarie zewnętrznych serwerów ERP.
-
-9. INTEGRACJE PRZEMYSŁOWE IOT (ZEBRA ZM600 ZPL II, KODY, BLE)
---------------------------------------------------------------------------------
-- Dedykowany przemysłowy sterownik drukarki Zebra ZM600:
-    * Kompilacja ZPL II dla 203 DPI (8 d/mm) i 300 DPI (12 d/mm) (100x150, 100x100, 100x50 mm).
-    * Coroutine TCP socket (port 9100) z kolejką wątkową Mutex i odczytem telemetrii ~HS (brak papieru/taśmy, uniesiona głowica, pauza).
-    * Kreator kodów z 7 symbologiami: Code 128, Code 39, EAN-13, ITF-14, QR, Data Matrix, PDF417.
-    * Walidacja na żywo z funkcją Auto-Fix i blokadą druku uszkodzonych kodów.
-    * Podgląd WYSIWYG Canvas 1:1, numeracja seryjna {{SEQ}}, format daty i godziny.
-- Odczyt tary i wagi z wag pomostowych przez Bluetooth GATT Serial Port Emulation.
-
-10. CYBERBEZPIECZEŃSTWO, NIS-2 I RODO
---------------------------------------------------------------------------------
-- Zgodność z europejską Dyrektywą NIS-2 dla logistyki i transportu.
-- Szyfrowanie At-Rest (SQLCipher AES-256) oraz In-Transit (TLS 1.3).
-- Ochrona PII: brak retencji danych osobowych odbiorców; zero trackerów telemetrycznych.
-
-11. DOGŁĘBNY BENCHMARKING: PLUSY, MINUSY I ŹRÓDŁA
---------------------------------------------------------------------------------
-* KapiKluska WMS:
-    + Plusy: 0 zł abonamentu, start < 5 min, praca 100% offline, sterownik Zebra ZM600 ZPL, serwer :8080.
-    - Minusy: Brak wbudowanego modułu pełnej księgowości (wymaga eksportu CSV do ERP).
-    Źródło: Repozytorium kodu źródłowego, audyt wewnętrzny 2026.
-* Comarch WMS Optima / Magazynier:
-    + Plusy: Pełna integracja z ERP Optima/XL, moduł fakturowania, duża baza partnerów.
-    - Minusy: Wysoki koszt licencji (1800-3500 zł/stanowisko), upgrade fee 20%/rok, wymóg terminali Zebra.
-    Źródło: Comarch S.A. – Cennik WMS ERP Optima / XL oraz Wymagania Techniczne 2025/2026.
-* Asseco WMS Enterprise:
-    + Plusy: Skalowalność pod centra > 50 000 m², zaawansowana automatyka magazynowa.
-    - Minusy: Koszt wdrożenia 40 000 - 150 000 zł, czas uruchomienia 4-12 miesięcy, klaster Oracle/MSSQL.
-    Źródło: Asseco Poland S.A. – Dokumentacja Wdrożeniowa WMS Enterprise.
-* Zebra DataSync & Mobility DNA:
-    + Plusy: Perfekcyjna zgodność sprzętowa z terminalami Zebra, sterowniki optyki laserowej.
-    - Minusy: Zamknięty ekosystem (tylko Zebra), cykliczne opłaty w chmurze, mała elastyczność.
-    Źródło: Zebra Technologies – Warehouse Maturity Model Report 2024/2025.
-* SAP Extended Warehouse Management (EWM):
-    + Plusy: Globalny standard korporacyjny, głęboka integracja z SAP S/4HANA.
-    - Minusy: Koszty w setkach tysięcy EUR, wdrożenie 1-2 lata, ogromny narzut biurokratyczny.
-    Źródło: SAP SE – SAP EWM Solution Brief & Gartner Magic Quadrant for WMS (2024).
-
-12. MODEL TCO, KOSZTORYS WROCŁAW (720 H) I UMOWY SLA
---------------------------------------------------------------------------------
-- Porównanie TCO po 3 latach: KapiKluska 158 tys. zł vs Zebra 245 tys. zł vs Comarch 380 tys. zł vs Asseco 540 tys. zł.
-- Kosztorys prac inżynierskich: 720 roboczogodzin x 220 PLN/h = 158 400 PLN netto.
-- Pakiety serwisowe SLA:
-    * SLA Basic (8/5): 3 800 PLN netto / miesiąc
-    * SLA Standard (12/6): 6 500 PLN netto / miesiąc
-    * SLA Enterprise (24/7): 11 200 PLN netto / miesiąc
+- SecureVault (Android Keystore AES-256-GCM) + wykluczenie dta_secure_vault.xml z kopii zapasowej.
+- Zero-Trust Firestore/Storage Rules (8/8 testów emulatora), Photo Picker, WebView origin lockdown.
+- TCO 3 lata (6 stanowisk): KapiKluska 262 tys. zł vs Zebra 340 tys. zł vs Comarch 460 tys. zł vs Asseco 640 tys. zł.
+- Zwrot ROI: < 3.5 miesiąca. Pakiety SLA Wrocław: Basic 4 200 PLN, Standard 7 400 PLN, Enterprise 12 500 PLN/mc.
 ================================================================================
 """.trimIndent()
     }

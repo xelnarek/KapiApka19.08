@@ -11,8 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,8 +29,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.util.Log
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudQueue
+import android.widget.Toast
 import androidx.compose.ui.platform.testTag
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -71,31 +70,19 @@ fun LoginScreen(
     var adminPassInput by remember { mutableStateOf("") }
     var adminPassError by remember { mutableStateOf("") }
 
-    var cloudUserEmail by remember {
+    var isCloudSessionActive by remember {
         mutableStateOf(
             runCatching {
-                FirebaseAuth.getInstance().currentUser
-                    ?.takeIf { !it.isAnonymous }
-                    ?.let { it.email ?: it.displayName }
-            }.getOrNull()
-        )
-    }
-    var cloudUserName by remember {
-        mutableStateOf(
-            runCatching {
-                FirebaseAuth.getInstance().currentUser
-                    ?.takeIf { !it.isAnonymous }
-                    ?.displayName
-            }.getOrNull()
+                FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous } ?: false
+            }.getOrDefault(false)
         )
     }
 
     DisposableEffect(Unit) {
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
         val listener = FirebaseAuth.AuthStateListener { fa ->
-            val u = fa.currentUser?.takeIf { !it.isAnonymous }
-            cloudUserEmail = u?.email ?: u?.displayName
-            cloudUserName = u?.displayName
+            val u = fa.currentUser
+            isCloudSessionActive = u != null && !u.isAnonymous
         }
         auth?.addAuthStateListener(listener)
         onDispose { auth?.removeAuthStateListener(listener) }
@@ -237,152 +224,6 @@ fun LoginScreen(
                         Text("PACZKI", color = if (selectedModule == "PACZKI") NeonB25 else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                         Text("SKANOWANIE • AWB", color = TextMuted, fontSize = 8.sp)
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Primary Cloud Google Live Login Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        if (!cloudUserEmail.isNullOrBlank()) NeonZostaje.copy(alpha = 0.10f)
-                        else NeonB25.copy(alpha = 0.08f)
-                    )
-                    .border(
-                        1.dp,
-                        if (!cloudUserEmail.isNullOrBlank()) NeonZostaje.copy(alpha = 0.55f)
-                        else NeonB25.copy(alpha = 0.45f),
-                        RoundedCornerShape(16.dp)
-                    )
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (!cloudUserEmail.isNullOrBlank()) Icons.Filled.CloudDone else Icons.Filled.CloudQueue,
-                            contentDescription = "Chmura LIVE",
-                            tint = if (!cloudUserEmail.isNullOrBlank()) NeonZostaje else NeonB25,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = if (!cloudUserEmail.isNullOrBlank()) "SESJA CHMUROWA AKTYWNA" else "LOGOWANIE W CHMURZE • LIVE",
-                            color = if (!cloudUserEmail.isNullOrBlank()) NeonZostaje else NeonB25,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.7.sp
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .background(NeonZostaje.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "LIVE",
-                            color = NeonZostaje,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-                }
-
-                Text(
-                    text = if (!cloudUserEmail.isNullOrBlank()) {
-                        "Zalogowano w chmurze: $cloudUserEmail — synchronizacja czasu rzeczywistego KapiKluska Global jest gotowa."
-                    } else {
-                        "Połącz konto Google, aby uruchomić KapiKluska Global w trybie online z synchronizacją na żywo między urządzeniami."
-                    },
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
-
-                if (!cloudUserEmail.isNullOrBlank()) {
-                    Button(
-                        onClick = {
-                            errorMsg = ""
-                            val userLabel = cloudUserName?.takeIf { it.isNotBlank() } ?: cloudUserEmail ?: "Operator Cloud"
-                            val err = viewModel.loginWithCredentials(userLabel, "", cloudUserEmail)
-                            if (err != null) errorMsg = err
-                        },
-                        enabled = !isLoading,
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje, contentColor = DarkBackground),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("login_continue_cloud_button")
-                    ) {
-                        Icon(Icons.Filled.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (selectedModule == "GATE") "WEJDŹ DO KAPIKLUSKA GLOBAL (LIVE)" else "WEJDŹ W TRYBIE ONLINE",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp,
-                            letterSpacing = 0.4.sp
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        isLoading = true
-                        errorMsg = ""
-                        coroutineScope.launch {
-                            performGoogleSignIn(
-                                context = context,
-                                onSuccess = { displayName, email ->
-                                    val userLabel = displayName?.takeIf { it.isNotBlank() }
-                                        ?: email?.takeIf { it.isNotBlank() }
-                                        ?: "Operator Cloud"
-                                    val err = viewModel.loginWithCredentials(userLabel, "", email)
-                                    if (err != null) errorMsg = err
-                                    isLoading = false
-                                },
-                                onError = { err ->
-                                    errorMsg = err
-                                    isLoading = false
-                                }
-                            )
-                        }
-                    },
-                    enabled = !isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (cloudUserEmail.isNullOrBlank()) NeonZostaje else SurfaceVariantDark,
-                        contentColor = if (cloudUserEmail.isNullOrBlank()) DarkBackground else TextPrimary
-                    ),
-                    border = if (cloudUserEmail.isNullOrBlank()) null else BorderStroke(1.dp, BorderDark),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("login_google_cloud_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccountCircle,
-                        contentDescription = "Konto Google",
-                        tint = if (cloudUserEmail.isNullOrBlank()) DarkBackground else NeonB25,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (cloudUserEmail.isNullOrBlank()) "ZALOGUJ W CHMURZE (GOOGLE)" else "ZMIEŃ KONTO GOOGLE",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 0.5.sp
-                    )
                 }
             }
 
@@ -600,12 +441,57 @@ fun LoginScreen(
                     .testTag("login_local_submit_button")
             ) {
                 Text(
-                    "ZALOGUJ LOKALNIE",
+                    "ZALOGUJ",
                     color = Color(0xFF04101A),
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 12.5.sp,
                     letterSpacing = 0.8.sp
                 )
+            }
+
+            if (!isCloudSessionActive) {
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = {
+                        isLoading = true
+                        errorMsg = ""
+                        coroutineScope.launch {
+                            performGoogleSignIn(
+                                context = context,
+                                onSuccess = { _, email ->
+                                    if (viewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                        viewModel.setUserEmail(email)
+                                    }
+                                    isLoading = false
+                                    Toast.makeText(context, "Synchronizacja chmury aktywowana", Toast.LENGTH_SHORT).show()
+                                },
+                                onError = { err ->
+                                    errorMsg = err
+                                    isLoading = false
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("login_google_cloud_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CloudQueue,
+                        contentDescription = null,
+                        tint = NeonZostaje,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Aktywuj synchronizację chmury (jednorazowo)",
+                        color = NeonZostaje,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

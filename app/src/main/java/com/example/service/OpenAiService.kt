@@ -107,15 +107,20 @@ object OpenAiService {
             val prompt = """
                 Jesteś systemem OCR logistycznego dla magazynu (FedEx, DHL, etykiety kurierskie, manifesty).
                 Przeanalizuj przesłane zdjęcie etykiety.
-                Wyodrębnij:
+                Wyodrębnij wyłącznie dane faktycznie widoczne na etykiecie:
                 1. carrier: 'FEDEX', 'DHL' lub 'UNKNOWN'
                 2. trackingNumber: numer listu (DHL = 10 cyfr, FedEx = 12/15/20/22 cyfry)
-                3. colli: liczba paczek całkowita (liczba całkowita)
-                4. weightKg: waga w kg (liczba)
+                3. colli: całkowita liczba paczek jako liczba całkowita lub null jeśli brak na etykiecie (NIGDY nie zgaduj 1)
+                4. weightKg: waga w kg jako liczba lub null jeśli brak na etykiecie
                 5. sector: sektor jeśli widoczny (PATON, B25, B10, WC), inaczej BRAK
-                
+                6. confidence: ogólna pewność odczytu (liczba 0.0 - 1.0)
+                7. trackingConfidence: pewność numeru listu (liczba 0.0 - 1.0)
+                8. colliConfidence: pewność liczby sztuk (liczba 0.0 - 1.0)
+                9. weightConfidence: pewność wagi (liczba 0.0 - 1.0)
+                10. evidence: krótki fragment tekstu z etykiety potwierdzający numer listu
+
                 Zwróć WYŁĄCZNIE poprawny JSON array obiektów, np:
-                [{"carrier":"FEDEX","trackingNumber":"794801750851","colli":1,"weightKg":12.5,"sector":"PATON"}]
+                [{"carrier":"FEDEX","trackingNumber":"794801750851","colli":1,"weightKg":12.5,"sector":"PATON","confidence":0.92,"trackingConfidence":0.94,"colliConfidence":0.88,"weightConfidence":0.90,"evidence":"TRK# 7948 0175 0851"}]
             """.trimIndent()
 
             val json = JSONObject().apply {
@@ -156,50 +161,112 @@ object OpenAiService {
                 val rootJson = JSONObject(bodyStr)
                 val choices = rootJson.optJSONArray("choices") ?: return@withContext emptyList()
                 val content = choices.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: ""
-                val clean = content.replace(Regex("```json\\n?"), "").replace(Regex("```"), "").trim()
-                val array = try {
-                    JSONArray(clean)
-                } catch (_: Exception) {
-                    try {
-                        val obj = JSONObject(clean)
-                        JSONArray().put(obj)
-                    } catch (_: Exception) {
-                        return@withContext emptyList()
-                    }
-                }
-
-                val result = mutableListOf<Map<String, String>>()
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val rawAwb = item.optString("trackingNumber", item.optString("awb", "")).trim()
-                    val cleanAwb = AwbValidator.cleanAwb(rawAwb)
-                    if (cleanAwb.isBlank()) continue
-                    val carrier = item.optString("carrier", if (cleanAwb.length == 10) "DHL" else "FEDEX").uppercase()
-                    val colli = item.optInt("colli", 0).takeIf { it > 0 }?.toString() ?: ""
-                    val weight = item.optDouble("weightKg", 0.0).takeIf { it > 0.0 }?.toString() ?: ""
-                    val sector = item.optString("sector", "BRAK").ifBlank { "BRAK" }
-
-                    result.add(mapOf(
-                        "awb" to cleanAwb,
-                        "colli" to colli,
-                        "weight" to weight,
-                        "sector" to sector,
-                        "status" to "OCZEKIWANIE",
-                        "carrier" to carrier,
-                        "confidence" to "0.95",
-                        "score" to "95",
-                        "awbSource" to "OPENAI_VISION",
-                        "colliSource" to if (colli.isNotBlank()) "OPENAI" else "NONE",
-                        "weightSource" to if (weight.isNotBlank()) "OPENAI" else "NONE",
-                        "rejectionReason" to ""
-                    ))
-                }
-                result
+                parseVisionResponse(content)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error during OpenAI Vision analysis", e)
             emptyList()
         }
+    }
+
+    internal fun parseVisionResponse(rawContent: String): List<Map<String, String>> {
+        val clean = rawContent.replace(Regex("```json\\n?"), "").replace(Regex("```"), "").trim()
+        if (clean.isBlank()) return emptyList()
+
+        val array = try {
+            JSONArray(clean)
+        } catch (_: Exception) {
+            try {
+                JSONArray().put(JSONObject(clean))
+            } catch (_: Exception) {
+                return emptyList()
+            }
+        }
+
+        val result = mutableListOf<Map<String, String>>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val rawAwb = item.optString("trackingNumber", item.optString("awb", "")).trim()
+            val cleanAwb = AwbValidator.cleanAwb(rawAwb)
+            if (cleanAwb.isBlank()) continue
+
+            val carrierValidation = AwbValidator.validateAwbCarrier(cleanAwb)
+            val rawCarrier = item.optString("carrier", "").trim().uppercase()
+            val carrier = when {
+                rawCarrier == "DHL" || rawCarrier == "FEDEX" -> rawCarrier
+                !carrierValidation.carrier.isNullOrBlank() -> carrierValidation.carrier
+                cleanAwb.length == 10 -> "DHL"
+                else -> "UNKNOWN"
+            }
+
+            val colli = if (!item.isNull("colli")) {
+                item.optInt("colli", 0).takeIf { it > 0 }?.toString().orEmpty()
+            } else ""
+            val weight = if (!item.isNull("weightKg") || !item.isNull("weight")) {
+                val w = if (!item.isNull("weightKg")) item.optDouble("weightKg", 0.0) else item.optDouble("weight", 0.0)
+                w.takeIf { !it.isNaN() && it > 0.0 }?.toString().orEmpty()
+            } else ""
+            val sector = AwbValidator.normalizeSectorName(item.optString("sector", "BRAK")).ifBlank { "BRAK" }
+            val evidence = item.optString("evidence", "").trim()
+
+            // Read model-reported confidence; use a conservative 0.55 fallback when omitted rather than faking 0.95.
+            val rawTrkConf = readNullableDouble(item, "trackingConfidence")
+                ?: readNullableDouble(item, "confidence")
+                ?: 0.55
+            var effectiveConfidence = rawTrkConf.coerceIn(0.0, 1.0)
+            if (!carrierValidation.valid) {
+                effectiveConfidence = minOf(effectiveConfidence, 0.45)
+            }
+            if (colli.isBlank() && weight.isBlank() && evidence.isBlank()) {
+                effectiveConfidence = minOf(effectiveConfidence, 0.65)
+            }
+            val scoreInt = (effectiveConfidence * 100.0).toInt().coerceIn(0, 100)
+
+            val candidate = com.example.data.TrackingCandidate(
+                carrier = carrier,
+                trackingNumber = cleanAwb,
+                confidence = effectiveConfidence,
+                score = scoreInt,
+                source = "VISION",
+                context = evidence.ifBlank { null },
+                isValid = carrierValidation.valid && effectiveConfidence >= 0.50
+            )
+            val isCandidateValid = AwbValidator.validateTrackingCandidate(candidate)
+            val statusVal = if (isCandidateValid && carrierValidation.valid && effectiveConfidence >= 0.50) {
+                "OCZEKIWANIE"
+            } else {
+                "WYMAGA POTWIERDZENIA"
+            }
+            val rejectionReason = if (statusVal == "OCZEKIWANIE") {
+                ""
+            } else {
+                "Wymaga weryfikacji operatora (pewność ${scoreInt}%)"
+            }
+
+            result.add(
+                mapOf(
+                    "awb" to cleanAwb,
+                    "colli" to colli,
+                    "weight" to weight,
+                    "sector" to sector,
+                    "status" to statusVal,
+                    "carrier" to carrier,
+                    "confidence" to String.format(java.util.Locale.US, "%.2f", effectiveConfidence),
+                    "score" to scoreInt.toString(),
+                    "awbSource" to "OPENAI_VISION",
+                    "colliSource" to if (colli.isNotBlank()) "OPENAI" else "NONE",
+                    "weightSource" to if (weight.isNotBlank()) "OPENAI" else "NONE",
+                    "rejectionReason" to rejectionReason
+                )
+            )
+        }
+        return result
+    }
+
+    private fun readNullableDouble(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isNaN()) null else v
     }
 }
 
