@@ -826,6 +826,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncPendingLocalPackages() {
         if (!isCloudActive() || packageSyncScheduled) return
+        if (!_networkAvailable.value) {
+            packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+            return
+        }
         packageSyncScheduled = true
         viewModelScope.launch {
             isSyncing.value = true
@@ -839,7 +843,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     // are removed, so edits made while a batch is uploading cannot be lost.
                     val inboundSnapshot = _localInbound.value.toList()
                     val historySnapshot = _localHistory.value.toList()
-                    val uploadSnapshot = inboundSnapshot + historySnapshot
+                    // When a record exists in both lists, history is the newer state.
+                    val uploadSnapshot = (inboundSnapshot + historySnapshot)
+                        .asReversed()
+                        .distinctBy { it.id }
+                        .asReversed()
                     val acknowledgedIds = withTimeoutOrNull(45_000L) {
                         repository.syncPackagesBatch(uploadSnapshot)
                     } ?: emptySet()
@@ -874,7 +882,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 isSyncing.value = false
                 packageSyncScheduled = false
             }
-            if (shouldContinue) syncPendingLocalPackages()
+            if (shouldContinue) {
+                kotlinx.coroutines.delay(5000L)
+                syncPendingLocalPackages()
+            }
         }
     }
 
@@ -925,8 +936,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         // Resume persisted PACZKI uploads after the account signs in or cloud mode is enabled.
         viewModelScope.launch {
-            combine(isCloudOnline, cloudAuthUid) { online, uid ->
-                online && !uid.isNullOrBlank()
+            combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
+                online && !uid.isNullOrBlank() && network
             }.collect { cloudReady ->
                 if (cloudReady) syncPendingLocalPackages()
             }
