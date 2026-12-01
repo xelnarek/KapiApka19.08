@@ -60,3 +60,8 @@ This is a backend/rules/SDK integration check. It confirms that two authorized c
 - GATE: eight independent snapshot streams; a failed stream reconnects with 2/5/10/30-second backoff without cancelling its siblings. The local outbox/photo recovery loop runs every 20 seconds.
 
 The retry intervals are recovery mechanisms, not the normal incoming-data refresh interval. Firestore sends snapshot events when data changes and manages the underlying connection automatically.
+
+
+## AI Studio → GitHub CI policy
+
+GitHub Actions runs the Android build/config validation and Firestore emulator tests on pushes to any branch, so an AI Studio branch push is checked even before it is merged to `main`. Signed release APK publication remains restricted to a push or manual workflow run on `main`, and only proceeds when the configured stable keystore matches the Firebase Android OAuth certificate.
