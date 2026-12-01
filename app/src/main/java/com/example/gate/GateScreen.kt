@@ -921,45 +921,105 @@ fun GateScreen(
             }
         }
 
-        // 6 Internal KapiKluska Global Sub-Tabs (PULPIT, DOSTAWY, WYDANIA, STANY / SLOTY, KIEROWCY, LOG / ROLE)
+        // Original DTA visual language: strong operational header, clear section hierarchy,
+        // high-contrast active navigation and generous touch targets for warehouse use.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFFFFC928))
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(DarkBackgroundElevated)
-                .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                .height(58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF18252B))
+                .border(1.dp, Color(0xFF34464C), RoundedCornerShape(14.dp))
                 .horizontalScroll(rememberScrollState())
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            GateTab.entries.forEach { tab ->
+            GateTab.entries.forEachIndexed { index, tab ->
                 val isSelected = selectedTab == tab
-                Box(
+                Column(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 76.dp)
+                        .defaultMinSize(minWidth = 88.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isSelected) SurfaceCardHighlight else Color.Transparent)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) Color(0xFFFFC928) else Color.Transparent)
                         .border(
-                            width = 1.dp,
-                            color = if (isSelected) NeonZostaje.copy(alpha = 0.7f) else Color.Transparent,
-                            shape = RoundedCornerShape(9.dp)
+                            width = if (isSelected) 1.dp else 0.dp,
+                            color = if (isSelected) Color(0xFFFFE17A) else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp)
                         )
                         .clickable { selectedTab = tab }
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("gate_tab_${tab.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
+                        text = "%02d".format(index + 1),
+                        color = if (isSelected) Color(0xFF263238).copy(alpha = 0.72f) else Color(0xFF91A4AA),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = JetBrainsMonoFontFamily
+                    )
+                    Text(
                         text = tab.title,
-                        color = if (isSelected) NeonZostaje else TextMuted,
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1
+                        color = if (isSelected) Color(0xFF18252B) else Color(0xFFE5ECEE),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
+
+        // Persistent section context prevents operators losing orientation after switching tabs.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF202F35))
+                .border(1.dp, Color(0xFF35474D), RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = selectedTab.title,
+                color = Color(0xFFFFD34E),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.35.sp
+            )
+            Text(
+                text = when (selectedTab) {
+                    GateTab.DASHBOARD -> "Podsumowanie operacji • alerty • priorytety zmiany"
+                    GateTab.DELIVERIES -> when (deliveryModeFilter) {
+                        GateDeliveryModeFilter.EXPORT_CFS -> "EKSPORT CFS • przyjęcie, dokumenty i jednostki"
+                        GateDeliveryModeFilter.IMPORT_DEVANNING -> "ROZFORMOWANIA • rozładunek i rejestracja jednostek"
+                        GateDeliveryModeFilter.ALL -> "Rejestr dostaw • eksport i rozformowania"
+                    }
+                    GateTab.DISPATCHES -> "ZAŁADUNKI / WYDANIA • kompletacja, skanowanie i zamknięcie"
+                    GateTab.REGISTRY -> when (registryViewMode) {
+                        GateRegistryViewMode.STOCK_TABLE -> "STANY MAGAZYNOWE • lokalizacja i status każdej jednostki"
+                        GateRegistryViewMode.MOVEMENT_SCHEDULE -> "HARMONOGRAM • rampy, sloty i obciążenie"
+                        GateRegistryViewMode.UNIT_CARDS -> "KARTOTEKA E-BRAMY • szczegóły i identyfikowalność"
+                    }
+                    GateTab.DRIVERS -> "KIEROWCY • odprawa, obecność i obsługa ramp"
+                    GateTab.TEAM_AND_LOG -> "ZESPÓŁ I AUDYT • role, zdarzenia i historia operacji"
+                },
+                color = Color(0xFFBDCDD1),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Box(modifier = Modifier.weight(1f)) {
