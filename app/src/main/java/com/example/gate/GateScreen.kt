@@ -1931,7 +1931,7 @@ fun GateScreen(
 
                     GateScannerTarget.REGISTRY_SEARCH -> {
                         registryQuery = clean
-                        emitAudioFeedback("SUCCESS", null)
+                        emitAudioFeedback("SUCCESS", "Wyszukano kod $clean")
                         scannerTarget = null
                     }
                 }

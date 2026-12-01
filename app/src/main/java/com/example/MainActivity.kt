@@ -38,10 +38,10 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val context = LocalContext.current
                     val isLoggedIn by appViewModel.isLoggedIn.collectAsState()
-                    var selectedModule by rememberSaveable { mutableStateOf("GATE") }
+                    var selectedModule by rememberSaveable { mutableStateOf(appViewModel.getSavedWorkspaceModule()) }
                     var hasExplicitlyLoggedOut by rememberSaveable { mutableStateOf(false) }
 
-                    // Online-first startup: restore active Google Cloud session straight into KapiKluska Global Live
+                    // Online-first startup: restore active Google Cloud session straight into preferred workspace
                     LaunchedEffect(Unit) {
                         if (!appViewModel.isLoggedIn.value && !hasExplicitlyLoggedOut) {
                             attemptSilentGoogleSignIn(
@@ -50,10 +50,10 @@ class MainActivity : ComponentActivity() {
                                     val userLabel = displayName?.takeIf { it.isNotBlank() }
                                         ?: email?.takeIf { it.isNotBlank() }
                                         ?: "Operator Cloud"
-                                    selectedModule = "GATE"
+                                    selectedModule = appViewModel.getSavedWorkspaceModule()
                                     appViewModel.loginWithCredentials(userLabel, "", email)
                                 },
-                                onUnauthenticated = { /* Stay on LoginScreen with GATE preselected */ }
+                                onUnauthenticated = { /* Stay on LoginScreen with saved module preselected */ }
                             )
                         }
                     }
@@ -159,7 +159,10 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             viewModel = appViewModel,
                             selectedModule = selectedModule,
-                            onModuleSelected = { selectedModule = it }
+                            onModuleSelected = {
+                                selectedModule = it
+                                appViewModel.setSavedWorkspaceModule(it)
+                            }
                         )
                     }
                 }

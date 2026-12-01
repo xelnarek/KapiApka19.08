@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AwbValidator
 import com.example.data.AwbValidationResult
 import com.example.data.FirestoreRepository
+import com.example.data.GateUserRoleEntry
 import com.example.data.PackageModel
 import com.example.data.PackageOfflineSnapshotMerger
 import com.example.data.StagedItem
@@ -143,8 +144,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 isLoggedIn.value = true
                 prefs.edit().putString("active_user", "Admin Piotr").putBoolean("is_logged_in", true).putBoolean("is_admin", true).apply()
                 addAuditLog("LOGIN", "Zalogowano Administratora Piotr")
+                speak("Zalogowano Administrator Piotr")
                 return null
             } else {
+                speak("Nieprawidłowe hasło administratora")
                 return "BŁĄD: Nieprawidłowe hasło dla Administratora!"
             }
         }
@@ -160,9 +163,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isLoggedIn.value = true
             prefs.edit().putString("active_user", matchedName).putBoolean("is_logged_in", true).putBoolean("is_admin", false).apply()
             addAuditLog("LOGIN", "Zalogowano operatora: $matchedName ($email)")
+            speak("Zalogowano, $matchedName")
             return null
         }
 
+        speak("Brak dostępu dla użytkownika $u")
         return "BRAK DOSTĘPU! Login '$u' nie znajduje się na liście upoważnionych pracowników. Wymagana zgoda Admina (Piotr)."
     }
 
@@ -185,6 +190,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         allowedUsers.value = updated
         prefs.edit().putString("allowed_users", updated.joinToString(",")).apply()
         addAuditLog("ADMIN_USER_MGMT", "Dodano użytkownika do systemu: $clean")
+        if (isCloudActive()) {
+            val currentRoles = gateRolesFor(clean)
+            viewModelScope.launch {
+                val res = repository.upsertGateUserRole(clean, currentRoles)
+                if (res.isFailure) {
+                    val err = res.exceptionOrNull()?.localizedMessage ?: "brak uprawnień administratora chmury"
+                    addAuditLog("GATE_ROLE_SYNC_WARN", "Dodano lokalnie użytkownika $clean, chmura odrzuciła zapis: $err")
+                }
+            }
+        }
         return true
     }
 
@@ -723,11 +738,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setVoiceMode(mode: String) {
         voiceMode.value = mode
         saveSettings()
+        speak(if (mode == "long") "Tryb głosu pełny" else "Tryb głosu krótki")
     }
 
     fun setTtsMode(mode: String) {
         ttsMode.value = mode
         saveSettings()
+        speak("Tryb lektora $mode")
     }
 
     fun setActiveUser(username: String) {
@@ -741,9 +758,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return isAdminState.value
     }
 
+    fun getSavedWorkspaceModule(): String {
+        val raw = prefs.getString("selected_workspace_module", "GATE") ?: "GATE"
+        return if (raw == "PACZKI") "PACZKI" else "GATE"
+    }
+
+    fun setSavedWorkspaceModule(module: String) {
+        val clean = if (module == "PACZKI") "PACZKI" else "GATE"
+        prefs.edit().putString("selected_workspace_module", clean).apply()
+    }
+
     private fun gateRoleAssignments(): JSONObject {
         return runCatching { JSONObject(prefs.getString("gate_user_roles", "{}") ?: "{}") }
             .getOrElse { JSONObject() }
+    }
+
+    private fun applyRemoteGateUserRoles(remoteEntries: List<GateUserRoleEntry>) {
+        if (remoteEntries.isEmpty()) return
+        val assignments = gateRoleAssignments()
+        var rolesChanged = false
+        val nextAllowed = allowedUsers.value.toMutableSet()
+        var usersChanged = false
+
+        remoteEntries.forEach { entry ->
+            val cleanName = entry.username.trim()
+            if (cleanName.isBlank()) return@forEach
+            val sortedRoles = entry.roles.distinct().sorted()
+            val newArray = JSONArray(sortedRoles)
+            val existingArray = assignments.optJSONArray(cleanName)
+            val existingList = buildList {
+                if (existingArray != null) {
+                    for (i in 0 until existingArray.length()) add(existingArray.optString(i))
+                }
+            }
+            if (!assignments.has(cleanName) || existingList != sortedRoles) {
+                assignments.put(cleanName, newArray)
+                rolesChanged = true
+            }
+            if (!cleanName.equals("Admin Piotr", ignoreCase = true) &&
+                !cleanName.equals("Piotr (ADMIN)", ignoreCase = true) &&
+                !cleanName.equals("Piotr", ignoreCase = true) &&
+                nextAllowed.none { it.equals(cleanName, ignoreCase = true) }
+            ) {
+                nextAllowed.add(cleanName)
+                usersChanged = true
+            }
+        }
+
+        if (usersChanged) {
+            allowedUsers.value = nextAllowed
+            prefs.edit().putString("allowed_users", nextAllowed.joinToString(",")).apply()
+        }
+        if (rolesChanged) {
+            prefs.edit().putString("gate_user_roles", assignments.toString()).apply()
+            gateRolesRevision.value += 1
+        }
     }
 
     fun gateRolesFor(username: String = activeUser.value): Set<String> {
@@ -793,6 +862,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("gate_user_roles", assignments.toString()).apply()
         gateRolesRevision.value += 1
         addAuditLog("GATE_ROLE_CHANGE", "Zmieniono uprawnienia GATE użytkownika: $cleanName", validRoles.sorted().joinToString(","))
+        if (isCloudActive()) {
+            viewModelScope.launch {
+                val res = repository.upsertGateUserRole(cleanName, validRoles)
+                if (res.isFailure) {
+                    val err = res.exceptionOrNull()?.localizedMessage ?: "wymagane konto Google Admina"
+                    addAuditLog("GATE_ROLE_SYNC_WARN", "Zapisano role lokalnie dla $cleanName, chmura odrzuciła zapis: $err")
+                }
+            }
+        }
         return true
     }
 
@@ -1001,17 +1079,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Collect real-time active users count if online
+        // Collect real-time active users count if online and signed in with Google
         @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            isCloudOnline.flatMapLatest { online ->
-                if (online && repository.isAvailable()) {
+            combine(isCloudOnline, cloudAuthUid) { online, uid ->
+                online && !uid.isNullOrBlank()
+            }.flatMapLatest { cloudReady ->
+                if (cloudReady) {
                     repository.getActiveUsersCount()
                 } else {
                     flowOf(1)
                 }
             }.collect { count ->
                 activeUsersCount.value = count
+            }
+        }
+
+        // Sync GATE operator roles across devices in real time when signed in with Google
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            combine(isCloudOnline, cloudAuthUid) { online, uid ->
+                online && !uid.isNullOrBlank()
+            }.flatMapLatest { cloudReady ->
+                if (cloudReady) {
+                    repository.observeGateUserRoles()
+                } else {
+                    flowOf(emptyList())
+                }
+            }.collect { remoteRoles ->
+                if (remoteRoles.isNotEmpty()) {
+                    applyRemoteGateUserRoles(remoteRoles)
+                }
             }
         }
 
@@ -1069,6 +1167,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleVoiceMode() {
         voiceMode.value = if (voiceMode.value == "short") "long" else "short"
+        saveSettings()
         speak(if (voiceMode.value == "long") "Tryb głosu pełny" else "Tryb głosu krótki")
     }
 
@@ -2049,6 +2148,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _localHistory.value = _localHistory.value.filter { it.id != id && it.awb != id }
             }
             addAuditLog("DELETE", "Usunięto przesyłkę $id", "Wykonane przez ${activeUser.value}")
+            if (audioEnabled.value) ttsHelper.playBeepSuccess()
+            speak("Usunięto przesyłkę")
         }
     }
 

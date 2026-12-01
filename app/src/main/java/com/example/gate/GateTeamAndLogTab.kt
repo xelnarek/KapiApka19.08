@@ -269,7 +269,7 @@ internal fun GateTeamAndLogTab(
             item(key = "gate_admin_roles") {
                 GateSectionCard(
                     title = "ADMINISTRACJA RÓL GATE",
-                    subtitle = "Uprawnienia działają natychmiast w zakładce GATE i trybie bramowym. Zapisywane lokalnie na urządzeniu.",
+                    subtitle = "Uprawnienia działają natychmiast w zakładce GATE i trybie bramowym oraz synchronizują się z chmurą (wymagane konto Google administratora).",
                     accent = NeonPaton
                 ) {
                     if (users.isEmpty()) {

@@ -123,6 +123,7 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                 )
             }
             t1ViewModel.attachPhoto(targetId, uri.toString())
+            appViewModel.speak("Dodano zdjęcie dokumentu")
         }
         photoTargetId = null
     }
@@ -176,7 +177,10 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                             Text("REJESTR T1 / MRN", color = T1Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text("Osobny rejestr paczek nietypowych", color = T1Muted, fontSize = 11.sp)
                         }
-                        IconButton(onClick = { t1ViewModel.synchronizeNow() }) {
+                        IconButton(onClick = {
+                            t1ViewModel.synchronizeNow()
+                            appViewModel.speak("Synchronizacja rejestru T1")
+                        }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Synchronizuj T1", tint = T1Accent)
                         }
                     }
@@ -308,6 +312,8 @@ fun AtypicalTab(appViewModel: AppViewModel) {
 
                     Button(
                         onClick = {
+                            val savedType = documentType
+                            val savedCount = packageCount
                             val saved = t1ViewModel.addDocument(
                                 documentNumber,
                                 packageCount,
@@ -317,6 +323,7 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                                 activeUser
                             )
                             if (saved) {
+                                appViewModel.speak("Dodano dokument $savedType, liczba paczek $savedCount")
                                 documentNumber = ""
                                 packageCountText = "1"
                                 notes = ""
@@ -326,6 +333,7 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                                 formError = ""
                             } else {
                                 formError = "Wpisz numer dokumentu i liczbę paczek od 1 do 999."
+                                appViewModel.speak("Wpisz numer dokumentu i liczbę paczek")
                             }
                         },
                         enabled = canAddDocument,
@@ -421,6 +429,8 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                     },
                     onStatusChange = { record, status ->
                         t1ViewModel.updatePackageStatus(record.id, status)
+                        val spokenStatus = if (status == AtypicalViewModel.STATUS_RELEASED) "wydana" else "w magazynie"
+                        appViewModel.speak("Zmieniono status paczki na $spokenStatus")
                     },
                     onPickPhoto = { recordId ->
                         photoTargetId = recordId
@@ -468,13 +478,16 @@ fun AtypicalTab(appViewModel: AppViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        t1ViewModel.updateDocumentGroup(
+                        val updatedOk = t1ViewModel.updateDocumentGroup(
                             editingGroup,
                             editDocumentNumber,
                             editDocumentType,
                             editCarrierSide,
                             editNotes
                         )
+                        if (updatedOk) {
+                            appViewModel.speak("Zaktualizowano dokument $editDocumentType")
+                        }
                         editingGroupId = null
                     }
                 ) { Text("ZAPISZ ZMIANY") }
@@ -495,7 +508,9 @@ fun AtypicalTab(appViewModel: AppViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        t1ViewModel.deletePackage(deleteId, isAdmin)
+                        if (t1ViewModel.deletePackage(deleteId, isAdmin)) {
+                            appViewModel.speak("Usunięto paczkę z rejestru")
+                        }
                         deleteTargetId = null
                     },
                     enabled = isAdmin,

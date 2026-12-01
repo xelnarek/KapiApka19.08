@@ -7,6 +7,8 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -30,8 +32,12 @@ import kotlin.math.sin
 
 class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
+    @Volatile
     private var isReady = false
+    @Volatile
+    private var pendingSpeech: Pair<String, String>? = null
     private var mediaPlayer: MediaPlayer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var toneGenerator: ToneGenerator? = try {
@@ -45,8 +51,8 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     }
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
     // Pre-computed high-fidelity PCM audio buffers for instant zero-latency feedback
@@ -57,16 +63,48 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     private val syncPcmBuffer: ShortArray by lazy { generateSyncPcm() }
 
     init {
-        tts = TextToSpeech(context, this)
+        initTtsEngine()
+    }
+
+    private fun initTtsEngine() {
+        runCatching {
+            tts = TextToSpeech(context.applicationContext, this)
+        }.onFailure {
+            Log.w("AudioEngine", "TextToSpeech engine creation failed: ${it.message}")
+        }
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val locale = Locale.forLanguageTag("pl-PL")
-            val result = tts?.setLanguage(locale)
-            if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
-                isReady = true
+            runCatching {
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
             }
+            val candidateLocales = listOf(
+                Locale.forLanguageTag("pl-PL"),
+                Locale.forLanguageTag("pl"),
+                Locale.getDefault(),
+                Locale.US
+            )
+            for (locale in candidateLocales) {
+                val result = runCatching { tts?.setLanguage(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    break
+                }
+            }
+            isReady = true
+            val queued = pendingSpeech
+            pendingSpeech = null
+            if (queued != null) {
+                speakLocal(queued.first, queued.second)
+            }
+        } else {
+            Log.w("AudioEngine", "TextToSpeech init returned status=$status")
+            isReady = false
         }
     }
 
@@ -412,10 +450,41 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     }
 
     private fun speakLocal(spokenText: String, voiceMode: String) {
-        if (isReady) {
+        if (!isReady) {
+            pendingSpeech = spokenText to voiceMode
+            if (tts == null) {
+                initTtsEngine()
+            }
+            return
+        }
+        val block = Runnable {
+            val engine = tts
+            if (engine == null) {
+                pendingSpeech = spokenText to voiceMode
+                initTtsEngine()
+                return@Runnable
+            }
             val rate = if (voiceMode == "long") 0.95f else 1.05f
-            tts?.setSpeechRate(rate)
-            tts?.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, "tts_id_${System.currentTimeMillis()}")
+            engine.setSpeechRate(rate)
+            val result = engine.speak(
+                spokenText,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "tts_id_${System.currentTimeMillis()}"
+            )
+            if (result == TextToSpeech.ERROR) {
+                Log.w("AudioEngine", "TextToSpeech.speak failed; reinitializing TTS engine")
+                pendingSpeech = spokenText to voiceMode
+                isReady = false
+                runCatching { engine.shutdown() }
+                tts = null
+                initTtsEngine()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block.run()
+        } else {
+            mainHandler.post(block)
         }
     }
 
@@ -477,13 +546,22 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                         .build()
                 )
                 setDataSource(file.absolutePath)
-                prepare()
-                start()
-                setOnCompletionListener {
+                setOnCompletionListener { mp ->
+                    runCatching { mp.release() }
+                    if (mediaPlayer === mp) mediaPlayer = null
                     file.delete()
                 }
+                setOnErrorListener { mp, _, _ ->
+                    runCatching { mp.release() }
+                    if (mediaPlayer === mp) mediaPlayer = null
+                    file.delete()
+                    true
+                }
+                prepare()
+                start()
             }
         } catch (e: Exception) {
+            file.delete()
             Log.w("OpenAITTS", "MediaPlayer error: ${e.message}")
         }
     }
@@ -553,27 +631,39 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                 if (longMode) "Dostęp zablokowany. Wymagane uprawnienia administratora systemowego" else "Brak uprawnień administratora"
 
             // Fallback phonetic replacements for natural speech
-            else -> text
-                .replace("KapiKluska Global", "KapiKluska Global", ignoreCase = true)
-                .replace("E-BRAMY", "e bramy", ignoreCase = true)
-                .replace("E-BRAMA", "e brama", ignoreCase = true)
-                .replace("B25", "be dwadzieścia pięć")
-                .replace("B10", "be dziesięć")
-                .replace("WC", "wu ce")
-                .replace("ZOSTAJE", "zostaje")
-                .replace("PATON", "paton")
-                .replace("AWB", "ał bi")
-                .replace("DHL", "de ha el")
-                .replace("FEDEX", "fed eks")
-                .replace("DTA", "de te a")
-                .replace("TIR", "tir")
-                .replace("CFS", "ce ef es")
-                .replace("ADR", "a de er")
-                .replace(" kg", " kilogramów", ignoreCase = true)
+            else -> normalizeGenericSpeechText(text)
         }
     }
 
+    internal fun normalizeSpeechForTest(text: String, voiceMode: String = "short"): String =
+        normalizeTextForSpeech(text, voiceMode)
+
+    private fun normalizeGenericSpeechText(text: String): String = text
+        .replace("KapiKluska Global", "KapiKluska Global", ignoreCase = true)
+        .replace("E-BRAMY", "e bramy", ignoreCase = true)
+        .replace("E-BRAMA", "e brama", ignoreCase = true)
+        .replace("KK-NST", "ka ka en es te", ignoreCase = true)
+        .replace(Regex("\\bT1\\b", RegexOption.IGNORE_CASE), "te jeden")
+        .replace(Regex("\\bMRN\\b", RegexOption.IGNORE_CASE), "em er en")
+        .replace(Regex("\\bTTS\\b", RegexOption.IGNORE_CASE), "lektor te te es")
+        .replace(Regex("\\bLIVE\\b", RegexOption.IGNORE_CASE), "na żywo")
+        .replace("B25", "be dwadzieścia pięć")
+        .replace("B10", "be dziesięć")
+        .replace("WC", "wu ce")
+        .replace("ZOSTAJE", "zostaje")
+        .replace("PATON", "paton")
+        .replace("AWB", "ał bi")
+        .replace("DHL", "de ha el")
+        .replace("FEDEX", "fed eks")
+        .replace("DTA", "de te a")
+        .replace("TIR", "tir")
+        .replace("CFS", "ce ef es")
+        .replace("ADR", "a de er")
+        .replace(" kg", " kilogramów", ignoreCase = true)
+
     fun shutdown() {
+        pendingSpeech = null
+        mainHandler.removeCallbacksAndMessages(null)
         ioScope.cancel()
         toneGenerator?.release()
         toneGenerator = null

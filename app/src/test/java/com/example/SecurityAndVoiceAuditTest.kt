@@ -267,4 +267,45 @@ class SecurityAndVoiceAuditTest {
         val afterBulk = viewModel.stagingList.value
         assertTrue(afterBulk.all { it.flowStatus == "ZOSTAJE" && it.status == "ok" && it.issues.isEmpty() })
     }
+
+    @Test
+    fun `TextToSpeechHelper normalizes Polish logistics phrases and AppViewModel persists TTS preferences`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val helper = com.example.service.TextToSpeechHelper(application)
+        try {
+            assertEquals("Sektor Be dwadzieścia pięć", helper.normalizeSpeechForTest("B25", "short"))
+            assertTrue(helper.normalizeSpeechForTest("Dodano dokument T1", "short").contains("te jeden"))
+            assertTrue(helper.normalizeSpeechForTest("Błąd formatu AWB", "long").contains("DHL lub FedEx"))
+        } finally {
+            helper.shutdown()
+        }
+
+        val viewModel = AppViewModel(application)
+        val initialVoice = viewModel.voiceMode.value
+        viewModel.toggleVoiceMode()
+        val toggledVoice = viewModel.voiceMode.value
+        assertFalse(initialVoice == toggledVoice)
+
+        viewModel.setTtsMode("OFFLINE")
+        val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
+        assertEquals(toggledVoice, prefs.getString("voice_mode", null))
+        assertEquals("OFFLINE", prefs.getString("tts_mode", null))
+    }
+
+    @Test
+    fun `Firebase config targets default database and AppViewModel persists workspace and Gate roles`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        assertEquals("(default)", application.getString(R.string.firestore_database_id))
+
+        val viewModel = AppViewModel(application)
+        viewModel.setSavedWorkspaceModule("PACZKI")
+        assertEquals("PACZKI", viewModel.getSavedWorkspaceModule())
+
+        viewModel.setSavedWorkspaceModule("GATE")
+        assertEquals("GATE", viewModel.getSavedWorkspaceModule())
+
+        assertEquals(null, viewModel.loginWithCredentials("Piotr", "1234"))
+        assertTrue(viewModel.assignGateRoles("MAG-01", setOf("RECEIVING", "DISPATCH")))
+        assertEquals(setOf("RECEIVING", "DISPATCH"), viewModel.gateRolesFor("MAG-01"))
+    }
 }

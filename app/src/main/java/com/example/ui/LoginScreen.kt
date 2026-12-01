@@ -35,6 +35,8 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -449,7 +451,30 @@ fun LoginScreen(
                 )
             }
 
-            if (!isCloudSessionActive) {
+            if (isCloudSessionActive) {
+                val cloudEmail = remember(isCloudSessionActive) {
+                    runCatching { FirebaseAuth.getInstance().currentUser?.email }.getOrNull()
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                        .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (!cloudEmail.isNullOrBlank()) {
+                            "Chmura Google połączona: $cloudEmail"
+                        } else {
+                            "Chmura Google połączona — wybierz profil operatora"
+                        },
+                        color = NeonZostaje,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(
                     onClick = {
@@ -615,11 +640,17 @@ suspend fun performGoogleSignIn(
             onError("Nieobsługiwany typ poświadczeń Google.")
         }
     } catch (e: GetCredentialCancellationException) {
-        Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-        onError("Logowanie przez Google przerwane — wybierz konto Google na liście lub zaloguj się na konto Google w Ustawieniach systemu Android.")
+        Log.w("Auth", "Google Sign-In cancelled or rejected by Play Services: ${e.message}", e)
+        onError("Logowanie przez Google przerwane — wybierz konto Google na liście lub sprawdź konto Google w Ustawieniach systemu Android.")
     } catch (_: NoCredentialException) {
         Log.w("Auth", "No Google credentials configured on device")
         onError("Brak konta Google na urządzeniu — dodaj konto Google w Ustawieniach Androida i spróbuj ponownie.")
+    } catch (e: GetCredentialProviderConfigurationException) {
+        Log.e("Auth", "Credential Manager provider configuration error", e)
+        onError("Błąd konfiguracji usług Google Play / Credential Manager na urządzeniu.")
+    } catch (e: GetCredentialUnsupportedException) {
+        Log.e("Auth", "Credential Manager unsupported on device", e)
+        onError("To urządzenie nie obsługuje logowania przez Google Credential Manager.")
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Throwable) {

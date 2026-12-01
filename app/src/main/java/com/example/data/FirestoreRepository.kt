@@ -32,6 +32,12 @@ data class FirestorePackageSnapshot(
     val serverConfirmed: Boolean
 )
 
+data class GateUserRoleEntry(
+    val username: String = "",
+    val roles: List<String> = emptyList(),
+    val updatedAt: Long = 0L
+)
+
 class FirestoreRepository {
     private val isFirebaseInitialized: Boolean by lazy {
         try {
@@ -87,6 +93,65 @@ class FirestoreRepository {
     private val packagesRef by lazy { db?.collection("packages") }
     private val usersRef by lazy { db?.collection("active_users") }
     private val logsRef by lazy { db?.collection("audit_logs") }
+    private val gateUserRolesRef by lazy { db?.collection("gate_user_roles") }
+
+    private fun gateRoleDocId(username: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(username.trim().lowercase(java.util.Locale.ROOT).toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return "role_${hex.take(24)}"
+    }
+
+    fun observeGateUserRoles(): Flow<List<GateUserRoleEntry>> {
+        val ref = gateUserRolesRef ?: return flowOf(emptyList())
+        return reconnectingFlow(
+            tag = "gate_user_roles",
+            createUpstream = {
+                ref.snapshots(MetadataChanges.INCLUDE).map { snapshot ->
+                    val allowed = setOf("RECEIVING", "DISPATCH", "MANAGER")
+                    snapshot.documents.mapNotNull { doc ->
+                        val username = doc.getString("username")?.trim().orEmpty()
+                        if (username.isBlank()) return@mapNotNull null
+                        val roles = (doc.get("roles") as? List<*>)
+                            ?.mapNotNull { it as? String }
+                            ?.filter { it in allowed }
+                            .orEmpty()
+                        val updatedAt = doc.getLong("updatedAt") ?: 0L
+                        GateUserRoleEntry(username = username, roles = roles, updatedAt = updatedAt)
+                    }
+                }
+            },
+            isHealthy = { true }
+        )
+    }
+
+    suspend fun upsertGateUserRole(username: String, roles: Set<String>): Result<Unit> {
+        val uid = currentAuthenticatedUid()
+            ?: return Result.failure(IllegalStateException("Wymagane zalogowanie kontem Google."))
+        val ref = gateUserRolesRef
+            ?: return Result.failure(IllegalStateException("Firestore nie jest dostępny."))
+        val cleanName = username.trim()
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Nazwa użytkownika nie może być pusta."))
+        }
+        val validRoles = roles.intersect(setOf("RECEIVING", "DISPATCH", "MANAGER")).sorted()
+        return try {
+            val payload = mapOf(
+                "username" to cleanName,
+                "roles" to validRoles,
+                "updatedAt" to System.currentTimeMillis(),
+                "updatedByUid" to uid,
+                "serverUpdatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+            )
+            ref.document(gateRoleDocId(cleanName)).set(payload).await()
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e("FirestoreRoles", "Nie udało się zapisać ról GATE dla $cleanName", error)
+            Result.failure(error)
+        }
+    }
 
     suspend fun logAuditEntriesBatch(entries: List<WarehouseLogEntry>) {
         if (!isAvailable() || entries.isEmpty()) return
@@ -116,11 +181,15 @@ class FirestoreRepository {
     }
 
     suspend fun updateUserPresence(username: String) {
+        if (!isAvailable()) return
         runCatching {
-            if (username.isBlank()) return
-            val cleanId = username.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val cleanUser = username.trim()
+            if (cleanUser.isBlank()) return
+            val uid = currentAuthenticatedUid()
+            val sanitizedName = cleanUser.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "op" }
+            val cleanId = if (uid != null) "${uid.take(28)}_$sanitizedName".take(140) else sanitizedName.take(140)
             val data = mapOf(
-                "username" to username,
+                "username" to cleanUser.take(140),
                 "lastActive" to System.currentTimeMillis()
             )
             usersRef?.document(cleanId)?.set(data)?.await()

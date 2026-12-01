@@ -908,11 +908,12 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                                 Button(
                                     onClick = {
-                                        viewModel.ttsMode.value = when (ttsMode) {
+                                        val nextMode = when (ttsMode) {
                                             "AUTO" -> "ONLINE"
                                             "ONLINE" -> "OFFLINE"
                                             else -> "AUTO"
                                         }
+                                        viewModel.setTtsMode(nextMode)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
                                     modifier = Modifier
@@ -966,6 +967,21 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = NeonError, modifier = Modifier.size(13.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text("BŁĄD", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonError)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        viewModel.speak("Lektor KapiKluska działa prawidłowo. Skaner i brama gotowe do pracy.")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25.copy(alpha = 0.16f)),
+                                    border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1.1f).height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = NeonB25, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("LEKTOR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonB25)
                                 }
                             }
 
