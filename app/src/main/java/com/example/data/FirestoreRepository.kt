@@ -1,6 +1,9 @@
 package com.example.data
 
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.channels.awaitClose
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.flowOn
@@ -27,7 +30,38 @@ class FirestoreRepository {
         }
     }
 
-    fun isAvailable(): Boolean = isFirebaseInitialized
+    fun currentAuthenticatedUid(): String? {
+        if (!isFirebaseInitialized || db == null) return null
+        return runCatching {
+            FirebaseAuth.getInstance().currentUser
+                ?.takeIf { !it.isAnonymous && it.uid.isNotBlank() }
+                ?.uid
+        }.getOrNull()
+    }
+
+    /** Emits the signed-in non-anonymous UID and every subsequent auth change. */
+    fun authStateFlow(): Flow<String?> {
+        if (!isFirebaseInitialized || db == null) return flowOf(null)
+        return callbackFlow {
+            val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+            if (auth == null) {
+                trySend(null)
+                close()
+                return@callbackFlow
+            }
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                val user = firebaseAuth.currentUser
+                val uid = user?.takeIf { !it.isAnonymous && it.uid.isNotBlank() }?.uid
+                trySend(uid)
+            }
+            auth.addAuthStateListener(listener)
+            awaitClose { auth.removeAuthStateListener(listener) }
+        }
+    }
+
+    // FirebaseApp initialization alone is not authorization. Cloud sync requires
+    // a signed-in non-anonymous Google/Firebase user accepted by Firestore Rules.
+    fun isAvailable(): Boolean = currentAuthenticatedUid() != null
 
     private val db: FirebaseFirestore? by lazy { 
         if (isFirebaseInitialized) {
