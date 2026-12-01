@@ -6,13 +6,6 @@ on:
     branches: [main]
   push:
     branches: [main, t1-sync-v4]
-    paths:
-      - '**.kt'
-      - '**.kts'
-      - '**.xml'
-      - 'gradle/**'
-      - '**.json'
-      - '.github/workflows/android-build.yml'
 
 permissions:
   contents: read
