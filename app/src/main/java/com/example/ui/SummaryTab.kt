@@ -86,6 +86,8 @@ fun SummaryTab(viewModel: AppViewModel) {
     val activeUser by viewModel.activeUser.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
     val cloudConnectionStatus by viewModel.cloudConnectionStatus.collectAsState()
+    val pendingLocalPackageSyncCount by viewModel.pendingLocalPackageSyncCount.collectAsState()
+    val packageSyncStatus by viewModel.packageSyncStatus.collectAsState()
     val activeUsersCount by viewModel.activeUsersCount.collectAsState()
     val cloudAuthScope = rememberCoroutineScope()
     val geminiKey by viewModel.geminiApiKey.collectAsState()
@@ -433,6 +435,29 @@ fun SummaryTab(viewModel: AppViewModel) {
                                             )
                                             Text("Aktywnych: $activeUsersCount", fontSize = 8.5.sp, color = TextSecondary)
                                         }
+                                    }
+                                }
+
+                                if (pendingLocalPackageSyncCount > 0 || packageSyncStatus != "Gotowe") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(SurfaceInput)
+                                            .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "PACZKI • OCZEKUJĄCE LOKALNIE: $pendingLocalPackageSyncCount",
+                                            color = if (pendingLocalPackageSyncCount > 0) NeonWc else NeonZostaje,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = packageSyncStatus,
+                                            color = TextSecondary,
+                                            fontSize = 9.sp
+                                        )
                                     }
                                 }
 
