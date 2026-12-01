@@ -2,6 +2,14 @@ package com.example.data
 
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import com.google.firebase.firestore.MetadataChanges
+import android.util.Log
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -49,13 +57,16 @@ class FirestoreRepository {
     }
 
     fun getAuditLogsStream(): Flow<List<WarehouseLogEntry>> {
-        return try {
-            logsRef?.limit(150)?.snapshots()?.map { snapshot ->
-                snapshot.toObjects(WarehouseLogEntry::class.java)
-            }?.catch { emit(emptyList()) } ?: flowOf(emptyList())
-        } catch (e: Throwable) {
-            flowOf(emptyList())
-        }
+        val ref = logsRef ?: return flowOf(emptyList())
+        return reconnectingFlow(
+            tag = "audit_logs",
+            createUpstream = {
+                ref.limit(150).snapshots(MetadataChanges.INCLUDE).map { snapshot ->
+                    snapshot.toObjects(WarehouseLogEntry::class.java)
+                }
+            },
+            isHealthy = { true }
+        )
     }
 
     suspend fun updateUserPresence(username: String) {
@@ -71,29 +82,38 @@ class FirestoreRepository {
     }
 
     fun getActiveUsersCount(): Flow<Int> {
-        return try {
-            usersRef?.snapshots()?.map { snapshot ->
-                val now = System.currentTimeMillis()
-                val activeThreshold = 90_000L // 90 seconds threshold
-                val activeList = snapshot.documents.filter { doc ->
-                    val lastActive = doc.getLong("lastActive") ?: 0L
-                    (now - lastActive) < activeThreshold
+        val ref = usersRef ?: return flowOf(1)
+        return reconnectingFlow(
+            tag = "active_users",
+            createUpstream = {
+                ref.snapshots(MetadataChanges.INCLUDE).map { snapshot ->
+                    val now = System.currentTimeMillis()
+                    val activeThreshold = 90_000L
+                    val activeList = snapshot.documents.filter { doc ->
+                        val lastActive = doc.getLong("lastActive") ?: 0L
+                        (now - lastActive) < activeThreshold
+                    }
+                    maxOf(1, activeList.size)
                 }
-                maxOf(1, activeList.size)
-            }?.catch { emit(1) } ?: flowOf(1)
-        } catch (e: Throwable) {
-            flowOf(1)
-        }
+            },
+            isHealthy = { true }
+        )
     }
 
     fun getAllPackages(): Flow<List<PackageModel>> {
-        return try {
-            packagesRef?.snapshots()?.map { snapshot ->
-                snapshot.toObjects(PackageModel::class.java)
-            }?.catch { emit(emptyList()) } ?: flowOf(emptyList())
-        } catch (e: Throwable) {
-            flowOf(emptyList())
-        }
+        val ref = packagesRef ?: return flowOf(emptyList())
+        return reconnectingFlow(
+            tag = "packages",
+            createUpstream = {
+                ref.limit(1500).snapshots(MetadataChanges.INCLUDE).map { snapshot ->
+                    ReconnectEmission(
+                        value = snapshot.toObjects(PackageModel::class.java),
+                        serverConfirmed = !snapshot.metadata.isFromCache
+                    )
+                }
+            },
+            isHealthy = { it.serverConfirmed }
+        ).map { it.value }
     }
 
     fun getPackagesInbound(): Flow<List<PackageModel>> {
@@ -246,4 +266,46 @@ class FirestoreRepository {
             runCatching { db?.clearPersistence()?.await() }
         }
     }
+    private data class ReconnectEmission<T>(
+        val value: T,
+        val serverConfirmed: Boolean
+    )
+
+    /**
+     * Re-attaches a Firestore snapshot listener after transient failures.
+     * Cache-only emissions keep the last-known data but do not reset backoff.
+     */
+    private fun <T> reconnectingFlow(
+        tag: String,
+        createUpstream: () -> Flow<T>,
+        isHealthy: (T) -> Boolean
+    ): Flow<T> {
+        val retryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        return flow {
+            var retryAttempt = 0
+            while (currentCoroutineContext().isActive && isAvailable()) {
+                var serverConfirmed = false
+                try {
+                    createUpstream().collect { value ->
+                        emit(value)
+                        if (isHealthy(value)) {
+                            serverConfirmed = true
+                            retryAttempt = 0
+                        }
+                    }
+                    if (!currentCoroutineContext().isActive || !isAvailable()) break
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.e("FirestoreRealtime", "$tag listener failed; reconnecting", error)
+                    if (serverConfirmed) retryAttempt = 0
+                }
+
+                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                retryAttempt++
+                delay(waitMs)
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
 }
