@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.kapikluska.kf5f"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2"
+    versionCode = 4
+    versionName = "1.3"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -50,6 +50,16 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+        it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+      }
+    }
   }
 }
 
