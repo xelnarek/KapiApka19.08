@@ -45,3 +45,18 @@ Use two independently signed-in Android devices on the same Google/Firebase proj
 8. Sign out and sign in again; confirm listeners reattach without restarting the app.
 
 No two-device runtime acceptance test has been performed by this change set. Do not mark the deployment as production-verified until it passes.
+
+
+## Automated realtime listener smoke test
+
+CI includes an emulator test in which one authenticated PACZKI client creates and updates a package while a second authenticated client is already subscribed with `onSnapshot`. The test must receive the remote update within 8 seconds and verifies the final status, sector and AWB. It does not use a polling query.
+
+This is a backend/rules/SDK integration check. It confirms that two authorized clients can receive a Firestore realtime update in the emulator; it does **not** prove that the Android application is currently connected on a physical device. Physical acceptance still requires two Android devices signed in to the same Firebase project and named database.
+
+## Android listener cadence and behavior
+
+- PACZKI: one long-lived Firestore snapshot stream; it reattaches after listener failure with retry delays of 2, 5, 10 and 30 seconds. Incoming data is event-driven, not polled every few seconds.
+- T1/MRN: one long-lived snapshot listener; it waits for restored Google auth in 5-second intervals and retries after listener errors with 2/5/10/30-second backoff. Its local outbox is retried every 10 seconds.
+- GATE: eight independent snapshot streams; a failed stream reconnects with 2/5/10/30-second backoff without cancelling its siblings. The local outbox/photo recovery loop runs every 20 seconds.
+
+The retry intervals are recovery mechanisms, not the normal incoming-data refresh interval. Firestore sends snapshot events when data changes and manages the underlying connection automatically.
