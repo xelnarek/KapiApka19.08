@@ -17,6 +17,7 @@ import com.example.data.AwbValidator
 import com.example.data.AwbValidationResult
 import com.example.data.FirestoreRepository
 import com.example.data.PackageModel
+import com.example.data.PackageOfflineSnapshotMerger
 import com.example.data.StagedItem
 import com.example.data.WarehouseLogEntry
 import com.example.service.SpeechRecognizerHelper
