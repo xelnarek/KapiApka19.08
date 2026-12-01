@@ -242,6 +242,8 @@ class FirestoreRepository {
                     }
                 }.await()
                 acknowledgedIds.addAll(chunk.map { it.id })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Log.e("FirestorePackages", "PACZKI batch upload failed (" + chunk.size + " records)", error)
             }
