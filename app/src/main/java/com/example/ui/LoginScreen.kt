@@ -694,7 +694,7 @@ suspend fun performGoogleSignIn(
     try {
         val activityContext = context.findActivity() ?: context
         val credentialManager = CredentialManager.create(activityContext)
-        val webClientId = context.getString(R.string.google_oauth_web_client_id).trim()
+        val webClientId = context.getString(R.string.default_web_client_id).trim()
         if (webClientId.isBlank()) {
             onError("Brak konfiguracji Google OAuth Web Client ID.")
             return
@@ -763,7 +763,7 @@ suspend fun attemptSilentGoogleSignIn(
             return
         }
 
-        val webClientId = context.getString(R.string.google_oauth_web_client_id).trim()
+        val webClientId = context.getString(R.string.default_web_client_id).trim()
         if (webClientId.isBlank()) {
             onUnauthenticated()
             return

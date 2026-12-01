@@ -11,6 +11,7 @@ on:
       - '**.kts'
       - '**.xml'
       - 'gradle/**'
+      - '**.json'
       - '.github/workflows/android-build.yml'
 
 permissions:
@@ -35,15 +36,106 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+      - name: Validate Android Firebase and OAuth config
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          config = json.loads(pathlib.Path("app/google-services.json").read_text())
+          gradle = pathlib.Path("app/build.gradle.kts").read_text()
+          match = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle)
+          assert match, "applicationId missing from app/build.gradle.kts"
+          package_name = match.group(1)
+          assert config["project_info"]["project_id"] == "round-tracker-6q6d2"
+          clients = [
+              client for client in config["client"]
+              if client["client_info"]["android_client_info"]["package_name"] == package_name
+          ]
+          assert len(clients) == 1, f"Expected exactly one Firebase Android client for {package_name}"
+          oauth = clients[0].get("oauth_client", [])
+          assert any(item.get("client_type") == 1 for item in oauth), "Android OAuth client is missing"
+          assert any(item.get("client_type") == 3 for item in oauth), "Web OAuth client is missing"
+          print(f"Firebase Android config OK: {package_name}, project {config['project_info']['project_id']}")
+          PY
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
-      - name: Upload APK
+      - name: Prepare stable release signing key
+        id: release-signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
+            echo "release_enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No stable Android signing key configured; debug APK will not be published."
+          fi
+      - name: Build signed release APK
+        if: steps.release-signing.outputs.release_enabled == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Verify release APK Google OAuth certificate
+        if: steps.release-signing.outputs.release_enabled == 'true'
+        id: oauth-cert
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER" || { echo "apksigner not found in Android SDK"; exit 1; }
+          ACTUAL_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-1 digest:/ {print tolower($2); exit}' | tr -d ':')"
+          EXPECTED_SHA1="$(python3 - <<'PY'
+          import json
+          config = json.load(open("app/google-services.json"))
+          package_name = "com.aistudio.kapikluska.rt6q"
+          for client in config["client"]:
+              if client["client_info"]["android_client_info"]["package_name"] != package_name:
+                  continue
+              for oauth in client.get("oauth_client", []):
+                  info = oauth.get("android_info") or {}
+                  if oauth.get("client_type") == 1 and info.get("package_name") == package_name:
+                      print(info["certificate_hash"].lower().replace(":", ""))
+                      raise SystemExit(0)
+          raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+          PY
+          )"
+          if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
+            echo "oauth_match=true" >> "$GITHUB_OUTPUT"
+            echo "Release signer matches Firebase Android OAuth certificate."
+          else
+            echo "oauth_match=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release APK not published: signer SHA-1 $ACTUAL_SHA1 does not match Firebase OAuth SHA-1 $EXPECTED_SHA1."
+            {
+              echo "### APK publication blocked"
+              echo "The release APK was built but not published because its signing certificate does not match the Android OAuth certificate registered in `app/google-services.json`."
+              echo "Actual SHA-1: `$ACTUAL_SHA1`"
+              echo "Expected SHA-1: `$EXPECTED_SHA1`"
+              echo "Register the correct SHA-1 in Firebase/Google Cloud or provide the matching signing keystore."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload OAuth-compatible release APK
+        if: steps.oauth-cert.outputs.oauth_match == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: KapiKluska-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: KapiKluska-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Explain missing stable release signing
+        if: steps.release-signing.outputs.release_enabled != 'true'
+        shell: bash
+        run: |
+          {
+            echo "### APK not published"
+            echo "Android unit tests and debug compilation completed, but no installable OAuth-compatible APK was published."
+            echo "Add GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` for the established signing keystore (alias: `upload`)."
+            echo "The signing SHA-1 must match the Android OAuth certificate in `app/google-services.json`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   firestore-rules:
     runs-on: ubuntu-latest

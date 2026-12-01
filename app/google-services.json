@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "891749844649",
+    "project_id": "round-tracker-6q6d2",
+    "storage_bucket": "round-tracker-6q6d2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:891749844649:android:aa62d267140b79dba68bb8",
+        "android_client_info": {
+          "package_name": "com.aistudio.kapikluska.rt6q"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "891749844649-2j65i2n2755fim8mo4pshn4g8ukddiot.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.kapikluska.rt6q",
+            "certificate_hash": "fb687a1e986e3d8e4fc7084c09e14e923998e433"
+          }
+        },
+        {
+          "client_id": "891749844649-fhpdod2vlq4odvkkf8r9r05n6vvm538d.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBEoomqOryxf3Pg5HsSO2TuzvffjM-TVGk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "891749844649-fhpdod2vlq4odvkkf8r9r05n6vvm538d.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
