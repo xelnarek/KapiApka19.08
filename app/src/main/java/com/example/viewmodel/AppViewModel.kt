@@ -20,7 +20,6 @@ import com.example.data.PackageModel
 import com.example.data.PackageOfflineSnapshotMerger
 import com.example.data.StagedItem
 import com.example.data.WarehouseLogEntry
-import com.example.service.SpeechRecognizerHelper
 import com.example.service.TextToSpeechHelper
 import com.example.util.FileImportHelper
 import kotlinx.coroutines.CancellationException
@@ -398,8 +397,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val lastSyncSummary = MutableStateFlow<String?>(null)
     val showImapConfigDialog = MutableStateFlow(false)
 
-    // Embedded Local Web Server (Port 8080) for LAN PC / Laptop access
+    // Embedded Local Web Server (Port 8080, with automatic fallback) for LAN PC / Laptop access
     val localWebServerPort = 8080
+    val activeWebServerPort = MutableStateFlow(localWebServerPort)
     val isLocalWebServerRunning = MutableStateFlow(false)
     private var localWebServer: com.example.service.LocalWebServer? = null
 
@@ -937,14 +937,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // System Diagnostics Tests
     private val _testResults = MutableStateFlow<List<SystemTestResult>>(emptyList())
     val testResults: StateFlow<List<SystemTestResult>> = _testResults.asStateFlow()
-
-    // Speech Recognizer
-    private val speechHelper = SpeechRecognizerHelper(
-        context = application,
-        onCommandReceived = { text ->
-            processScan(text, "dispatch")
-        }
-    )
 
     init {
         addAuditLog("SYSTEM", "Inicjalizacja modułu magazynowego DTA", "Stan chmury: ${if (repository.isAvailable()) "AKTYWNA" else "OFFLINE"}")
@@ -2201,14 +2193,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startListening() {
-        speechHelper.startListening()
-    }
-
-    fun stopListening() {
-        speechHelper.stopListening()
-    }
-
     // System Diagnostics Engine
     fun runSystemTests() {
         if (_testResults.value.any { it.status == "RUNNING" }) return
@@ -2637,6 +2621,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startLocalWebServer() {
         try {
+            if (localWebServer?.isRunning == true) return
             if (localWebServer == null) {
                 localWebServer = com.example.service.LocalWebServer(
                     context = getApplication(),
@@ -2651,12 +2636,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     },
                     onAddPackage = { awb, colli, weight, dest, status ->
                         addManualPackage(awb, colli, weight, dest, status)
+                    },
+                    onStateChanged = { running, boundPort ->
+                        val wasRunning = isLocalWebServerRunning.value
+                        isLocalWebServerRunning.value = running
+                        activeWebServerPort.value = boundPort
+                        if (running && !wasRunning) {
+                            addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $boundPort")
+                        }
                     }
                 )
             }
             localWebServer?.start()
-            isLocalWebServerRunning.value = localWebServer?.isRunning == true
-            addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $localWebServerPort")
         } catch (e: Throwable) {
             android.util.Log.e("AppViewModel", "Błąd startu serwera lokalnego", e)
         }
@@ -3514,7 +3505,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         ttsHelper.shutdown()
-        speechHelper.stopListening()
         stopLocalWebServer()
         if (connectivityCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }

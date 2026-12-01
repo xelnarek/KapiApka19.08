@@ -154,4 +154,44 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertEquals(6, runningResults.size)
     org.junit.Assert.assertTrue(runningResults.all { it.status == "RUNNING" })
   }
+
+  @Test
+  fun `verify LocalWebServer recovers onto fallback port when primary port is occupied`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    java.net.ServerSocket(0).use { blocker ->
+      val occupiedPort = blocker.localPort
+      var reportedRunning = false
+      var reportedPort = -1
+      val server = com.example.service.LocalWebServer(
+        context = context,
+        port = occupiedPort,
+        packagesJsonProvider = { "[]" },
+        logsJsonProvider = { "[]" },
+        onStateChanged = { running, boundPort ->
+          reportedRunning = running
+          reportedPort = boundPort
+        }
+      )
+      server.start()
+      try {
+        var attempts = 0
+        while (!server.isRunning && attempts < 30) {
+          Thread.sleep(50)
+          attempts++
+        }
+        org.junit.Assert.assertTrue("LocalWebServer should bind to a fallback port", server.isRunning)
+        org.junit.Assert.assertTrue(reportedRunning)
+        org.junit.Assert.assertTrue("Fallback port should differ from occupied port", server.activePort != occupiedPort)
+        org.junit.Assert.assertEquals(server.activePort, reportedPort)
+
+        val statusConn = java.net.URL("http://127.0.0.1:${server.activePort}/api/status").openConnection() as java.net.HttpURLConnection
+        statusConn.connectTimeout = 2000
+        statusConn.readTimeout = 2000
+        org.junit.Assert.assertEquals(200, statusConn.responseCode)
+        statusConn.disconnect()
+      } finally {
+        server.stop()
+      }
+    }
+  }
 }

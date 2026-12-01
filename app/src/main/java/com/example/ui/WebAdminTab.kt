@@ -255,6 +255,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
     var isFullscreen by remember { mutableStateOf(false) }
     var showLanDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    val activeWebPort by viewModel.activeWebServerPort.collectAsState()
     val currentUrl = "file:///android_asset/admin_panel.html"
 
     val webView = remember(context) {
@@ -596,7 +597,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    val lanHttpUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:8080/" else "http://localhost:8080/"
+                    val lanHttpUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:$activeWebPort/" else "http://localhost:$activeWebPort/"
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -616,7 +617,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("PORT 8080", color = NeonZostaje, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("PORT $activeWebPort", color = NeonZostaje, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(

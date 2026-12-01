@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.net.BindException
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -21,49 +23,137 @@ class LocalWebServer(
     private val logsJsonProvider: () -> String,
     private val onUpdateStatus: ((id: String, status: String, dest: String) -> Unit)? = null,
     private val onDeletePackage: ((id: String) -> Unit)? = null,
-    private val onAddPackage: ((awb: String, colli: Int, weight: Double, dest: String, status: String) -> Unit)? = null
+    private val onAddPackage: ((awb: String, colli: Int, weight: Double, dest: String, status: String) -> Unit)? = null,
+    private val onStateChanged: ((running: Boolean, boundPort: Int) -> Unit)? = null
 ) {
     private val tag = "LocalWebServer"
+    private val lock = Any()
+    @Volatile
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    @Volatile
     var isRunning = false
         private set
 
-    fun start() {
-        if (isRunning) return
-        serverJob = scope.launch {
+    @Volatile
+    var activePort: Int = port
+        private set
+
+    companion object {
+        private val activeRegistryLock = Any()
+        private val activeServers = mutableMapOf<Int, LocalWebServer>()
+    }
+
+    private fun openReusableSocket(): ServerSocket {
+        if (port > 0) {
+            val previous = synchronized(activeRegistryLock) { activeServers[port] }
+            if (previous != null && previous !== this) {
+                Log.w(tag, "Closing previous LocalWebServer instance holding port $port")
+                previous.stop()
+            }
+        }
+
+        val candidates = if (port > 0) {
+            (port..(port + 10)).toList() + listOf(0)
+        } else {
+            listOf(0)
+        }
+
+        var lastBindException: BindException? = null
+        for (candidate in candidates) {
+            var socket: ServerSocket? = null
             try {
-                serverSocket = ServerSocket(port)
-                isRunning = true
-                Log.i(tag, "Local Web Server started on port $port")
-                while (isActive && isRunning) {
-                    try {
-                        val clientSocket = serverSocket?.accept() ?: break
-                        launch {
-                            handleClient(clientSocket)
-                        }
-                    } catch (e: Exception) {
-                        if (!isRunning) break
-                        Log.e(tag, "Accept error", e)
-                    }
+                socket = ServerSocket()
+                socket.reuseAddress = true
+                socket.bind(InetSocketAddress(candidate))
+                if (candidate != port && port > 0) {
+                    Log.w(tag, "Port $port busy (EADDRINUSE); LocalWebServer bound to fallback port ${socket.localPort}")
+                }
+                return socket
+            } catch (e: BindException) {
+                lastBindException = e
+                runCatching { socket?.close() }
+                if (candidate == port) {
+                    Log.w(tag, "Port $port in use, trying fallback port...")
                 }
             } catch (e: Exception) {
-                Log.e(tag, "Server socket error on port $port", e)
-            } finally {
-                isRunning = false
+                runCatching { socket?.close() }
+                throw e
+            }
+        }
+        throw lastBindException ?: BindException("Unable to bind LocalWebServer on port $port")
+    }
+
+    fun start() {
+        synchronized(lock) {
+            if (isRunning || serverJob?.isActive == true) return
+            serverJob = scope.launch {
+                var boundPort = port
+                try {
+                    val socket = openReusableSocket()
+                    synchronized(lock) {
+                        serverSocket = socket
+                        boundPort = socket.localPort
+                        activePort = boundPort
+                        isRunning = true
+                    }
+                    synchronized(activeRegistryLock) {
+                        activeServers[boundPort] = this@LocalWebServer
+                    }
+                    onStateChanged?.invoke(true, boundPort)
+                    Log.i(tag, "Local Web Server started on port $boundPort")
+                    while (isActive && isRunning) {
+                        try {
+                            val clientSocket = serverSocket?.accept() ?: break
+                            launch {
+                                handleClient(clientSocket)
+                            }
+                        } catch (e: Exception) {
+                            if (!isRunning) break
+                            Log.e(tag, "Accept error", e)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(tag, "Local Web Server unavailable on port $port: ${e.message}")
+                } finally {
+                    synchronized(activeRegistryLock) {
+                        if (activeServers[boundPort] === this@LocalWebServer) {
+                            activeServers.remove(boundPort)
+                        }
+                    }
+                    synchronized(lock) {
+                        runCatching { serverSocket?.close() }
+                        serverSocket = null
+                        isRunning = false
+                    }
+                    onStateChanged?.invoke(false, activePort)
+                }
             }
         }
     }
 
     fun stop() {
-        isRunning = false
-        try {
-            serverSocket?.close()
-        } catch (_: Exception) {}
-        serverJob?.cancel()
-        serverJob = null
-        serverSocket = null
+        val jobToCancel: Job?
+        val socketToClose: ServerSocket?
+        val boundPort: Int
+        synchronized(lock) {
+            isRunning = false
+            socketToClose = serverSocket
+            serverSocket = null
+            jobToCancel = serverJob
+            serverJob = null
+            boundPort = activePort
+        }
+        synchronized(activeRegistryLock) {
+            if (activeServers[boundPort] === this) {
+                activeServers.remove(boundPort)
+            }
+        }
+        runCatching { socketToClose?.close() }
+        jobToCancel?.cancel()
+        onStateChanged?.invoke(false, boundPort)
     }
 
     private fun handleClient(socket: Socket) {
@@ -193,7 +283,7 @@ class LocalWebServer(
                         sendResponse(output, "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
                     }
                     "/api/status" -> {
-                        val status = """{"status":"ok","app":"KapiKluska WMS Control Tower","port":$port}"""
+                        val status = """{"status":"ok","app":"KapiKluska WMS Control Tower","port":$activePort}"""
                         sendResponse(output, "application/json; charset=utf-8", status.toByteArray(StandardCharsets.UTF_8))
                     }
                     "/audyt.pdf", "/api/audyt.pdf", "/audit.pdf" -> {
