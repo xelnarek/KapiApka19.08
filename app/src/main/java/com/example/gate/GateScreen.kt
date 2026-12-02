@@ -23,9 +23,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1007,59 +1005,77 @@ fun GateScreen(
                 )
         )
 
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
                 .uhdGlassSurface(shape = RoundedCornerShape(15.dp), accentColor = GlobalAmberGold)
-                .horizontalScroll(rememberScrollState())
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(5.dp)
         ) {
-            GateTab.entries.forEachIndexed { index, tab ->
-                val isSelected = selectedTab == tab
-                Column(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 90.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            if (isSelected) {
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    listOf(GlobalAmberBright, GlobalAmberGold)
+            // Three readable columns on phones, six compact tabs on wide tablets.
+            // This keeps every primary GATE destination visible without horizontal scrolling.
+            val columns = when {
+                maxWidth >= 840.dp -> 6
+                maxWidth >= 320.dp -> 3
+                else -> 2
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                GateTab.entries.chunked(columns).forEachIndexed { rowIndex, rowTabs ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        rowTabs.forEachIndexed { columnIndex, tab ->
+                            val index = rowIndex * columns + columnIndex
+                            val isSelected = selectedTab == tab
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 50.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(
+                                        if (isSelected) {
+                                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                listOf(GlobalAmberBright, GlobalAmberGold)
+                                            )
+                                        } else {
+                                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Transparent)
+                                            )
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSelected) 1.dp else 0.dp,
+                                        color = if (isSelected) GlobalAmberBright else Color.Transparent,
+                                        shape = RoundedCornerShape(11.dp)
+                                    )
+                                    .clickable { selectedTab = tab }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                    .testTag("gate_tab_${tab.name.lowercase()}"),
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "%02d".format(index + 1),
+                                    color = if (isSelected) DarkBackground.copy(alpha = 0.72f) else TextMuted,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = JetBrainsMonoFontFamily
                                 )
-                            } else {
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Transparent)
+                                Text(
+                                    text = tab.title,
+                                    color = if (isSelected) DarkBackground else TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                                    maxLines = 2,
+                                    lineHeight = 12.sp,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        )
-                        .border(
-                            width = if (isSelected) 1.dp else 0.dp,
-                            color = if (isSelected) GlobalAmberBright else Color.Transparent,
-                            shape = RoundedCornerShape(11.dp)
-                        )
-                        .clickable { selectedTab = tab }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("gate_tab_${tab.name.lowercase()}"),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "%02d".format(index + 1),
-                        color = if (isSelected) DarkBackground.copy(alpha = 0.72f) else TextMuted,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = JetBrainsMonoFontFamily
-                    )
-                    Text(
-                        text = tab.title,
-                        color = if (isSelected) DarkBackground else TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        }
+                        repeat(columns - rowTabs.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
