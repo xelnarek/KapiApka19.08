@@ -6,6 +6,12 @@ Wersja archiwalna `Kapi1Apka19.08.apk` ma certyfikat podpisu SHA-1:
 fb687a1e986e3d8e4fc7084c09e14e923998e433
 ```
 
+SHA-256 tego samego certyfikatu:
+
+```
+ba798caa1e8d8040969b38e6757344496620e133f4f72ab7f78a1bf332ebc97b
+```
+
 Ten sam SHA-1 jest zarejestrowany w konfiguracji Firebase Android OAuth dla `com.aistudio.kapikluska.kf5f`. Nowe buildy GitHub-hosted używają efemerycznego debug keystore i nie są zgodne z tym certyfikatem. Nie wolno podpisywać aplikacji kluczem innego projektu.
 
 ## Przywrócenie oryginalnego klucza
@@ -29,7 +35,7 @@ W repozytorium `xelnarek/KapiApka19.08` otwórz Settings → Secrets and variabl
 
 Wymagany sekret:
 
-- `KAPI_DEBUG_KEYSTORE_BASE64` — zawartość oryginalnego pliku `debug.keystore) zakodowana Base64.
+- `KAPI_DEBUG_KEYSTORE_BASE64` — zawartość oryginalnego pliku `debug.keystore` zakodowana Base64.
 
 Opcjonalne sekrety (domyślne wartości dotyczą standardowego Android debug keystore):
 
@@ -45,7 +51,7 @@ PowerShell — skopiuj Base64 do schowka, a następnie wklej bezpośrednio do po
 
 Nie umieszczaj pliku keystore, haseł ani ciągu Base64 w repozytorium, issue, czacie ani artefakcie publicznym.
 
-Workflow sprawdza poprawność keystore, podpisuje nim debug APK, a następnie porównuje rzeczywisty SHA-1 APK z Firebase OAuth. Artefakt otrzyma nazwę `oauth-compatible` tylko wtedy, gdy oba odciski są identyczne.
+Workflow sprawdza poprawność keystore, podpisuje nim debug APK i odczytuje z gotowego APK oba odciski certyfikatu: SHA-1 oraz SHA-256. SHA-1 jest porównywany z Android OAuth client w `google-services.json`; artefakt otrzyma nazwę `oauth-compatible` tylko przy zgodności. SHA-256 jest wypisywany w podsumowaniu CI, aby można go było zarejestrować w Firebase Console → Project settings → Your apps → Android app → SHA certificate fingerprints. Google Android OAuth identyfikuje klienta przez package name i SHA-1; wpis SHA-256 w Firebase jest dodatkowym odciskiem aplikacji.
 
 ## Klucz release
 
