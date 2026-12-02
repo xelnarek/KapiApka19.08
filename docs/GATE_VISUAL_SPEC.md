@@ -15,6 +15,7 @@
 - `< 380 dp`: compact one-column content; two navigation columns only below 320 dp.
 - `320–839 dp`: three-column primary navigation (two rows for six destinations).
 - `>= 840 dp`: six primary navigation destinations in one row.
+- Header operational KPI strip: 3 columns on phones; 6 columns at 840 dp and above.
 - Dashboard KPI cards: 2 columns below 560 dp; 4 columns at 560 dp and above.
 - Driver filters and ramp forecast: 2 columns on phones; 4 columns on wider displays.
 
@@ -35,8 +36,9 @@
 
 ## Implementation
 
-- `GateScreen.kt`: responsive primary navigation grid.
+- `GateScreen.kt`: responsive primary navigation grid and adaptive operational KPI strip.
 - `GateDashboardTab.kt`: adaptive 2×2 / 1×4 operation KPI cards.
 - `GateDriversTab.kt`: wrapped filters and ramp-occupancy cards.
+- `GateResponsiveLayout.kt`: shared breakpoints for navigation, header metrics, dashboard metrics and driver grids.
 - `GateModels.kt` and `GateStore.kt`: shared on-site and normalized-plate rules.
 - `GateStoreTest.kt`: duplicate-plate formatting, blocked-on-site and post-checkout re-entry tests.
