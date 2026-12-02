@@ -6,7 +6,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
-const { ref, uploadBytes, getBytes } = require("firebase/storage");
+const { ref, uploadBytes, getMetadata } = require("firebase/storage");
 
 let testEnv;
 
@@ -36,8 +36,9 @@ test("Firebase anonymous warehouse sessions can share GATE JPEG photos across de
   const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
   await assertSucceeds(uploadBytes(ref(deviceA, path), jpegBytes, { contentType: "image/jpeg" }));
-  const downloaded = await getBytes(ref(deviceB, path));
-  assert.equal(downloaded.length, jpegBytes.length);
+  const metadata = await getMetadata(ref(deviceB, path));
+  assert.equal(metadata.size, jpegBytes.length);
+  assert.equal(metadata.contentType, "image/jpeg");
 });
 
 test("GATE photo storage denies unauthenticated users and invalid file types", async () => {
