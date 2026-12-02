@@ -251,7 +251,7 @@ internal fun GateDriversTab(
                                                             fontWeight = FontWeight.ExtraBold
                                                         )
                                                         Text(
-                                                            text = if (slot.isFree) "WOLNA" else slot.occupiedByRef,
+                                                            text = if (slot.isFree) "WOLNA" else slot.occupiedByRef?.takeIf { it.isNotBlank() } ?: "ZAJĘTA",
                                                             color = fg,
                                                             fontSize = 9.5.sp,
                                                             fontWeight = FontWeight.SemiBold,
