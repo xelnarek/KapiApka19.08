@@ -93,10 +93,57 @@ jobs:
           PY
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
-      - name: Upload installable debug APK
+      - name: Verify debug APK Google OAuth certificate
+        id: debug-oauth
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER" || { echo "apksigner not found in Android SDK"; exit 1; }
+          test -s "$APK" || { echo "Debug APK not found: $APK"; exit 1; }
+          ACTUAL_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-1 digest:/ {print tolower($2); exit}' | tr -d ':')"
+          EXPECTED_SHA1="$(python3 - <<'PY'
+          import json, pathlib, re
+          config = json.load(open("app/google-services.json"))
+          gradle = pathlib.Path("app/build.gradle.kts").read_text()
+          package_name = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
+          for client in config["client"]:
+              if client["client_info"]["android_client_info"]["package_name"] != package_name:
+                  continue
+              for oauth in client.get("oauth_client", []):
+                  info = oauth.get("android_info") or {}
+                  if oauth.get("client_type") == 1 and info.get("package_name") == package_name:
+                      print(info["certificate_hash"].lower().replace(":", ""))
+                      raise SystemExit(0)
+          raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+          PY
+          )"
+          echo "actual_sha1=$ACTUAL_SHA1" >> "$GITHUB_OUTPUT"
+          echo "expected_sha1=$EXPECTED_SHA1" >> "$GITHUB_OUTPUT"
+          if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
+            echo "oauth_match=true" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=KapiKluska-debug-apk-oauth-compatible" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Debug APK Google OAuth check: PASS"
+              echo "Signer SHA-1 matches Firebase Android OAuth certificate: `$ACTUAL_SHA1`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "oauth_match=false" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=KapiKluska-debug-apk-test-only-google-login-not-configured" >> "$GITHUB_OUTPUT"
+            echo "::warning::Debug APK is not Google OAuth compatible. Signer SHA-1: $ACTUAL_SHA1; Firebase expects: $EXPECTED_SHA1."
+            {
+              echo "### Debug APK Google OAuth check: MISMATCH"
+              echo "The debug APK is available for offline/local feature testing only. Google sign-in may fail because its signing certificate does not match Firebase."
+              echo "Actual signer SHA-1: `$ACTUAL_SHA1`"
+              echo "Firebase Android OAuth SHA-1: `$EXPECTED_SHA1`"
+              echo "Use the established keystore or register the correct certificate in Firebase/Google Cloud before distributing a Google-login build."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload debug APK with verified OAuth status in artifact name
         uses: actions/upload-artifact@v4
         with:
-          name: KapiKluska-debug-apk
+          name: ${{ steps.debug-oauth.outputs.artifact_name }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
@@ -114,7 +161,7 @@ jobs:
             echo "release_enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "release_enabled=false" >> "$GITHUB_OUTPUT"
-            echo "No stable Android signing key configured; debug APK will not be published."
+            echo "No stable Android signing key configured; OAuth-compatible release APK will not be published."
           fi
       - name: Build signed release APK
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled == 'true'
@@ -177,7 +224,7 @@ jobs:
         run: |
           {
             echo "### APK not published"
-            echo "Android unit tests and debug compilation completed, but no installable OAuth-compatible APK was published."
+            echo "Android unit tests and debug compilation completed, but no signed release APK was published. Debug APK OAuth compatibility is reported by the separate certificate-check step."
             echo "Add GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` for the established signing keystore (alias: `upload`)."
             echo "The signing SHA-1 must match the Android OAuth certificate in `app/google-services.json`."
           } >> "$GITHUB_STEP_SUMMARY"
