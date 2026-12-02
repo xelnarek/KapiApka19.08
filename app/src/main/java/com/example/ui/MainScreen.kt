@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Print
@@ -56,7 +55,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.PrinterStatusKind
-import com.example.gate.GateScreen
 import com.example.ui.components.AuditLogDialog
 import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.SectorRingGauge
@@ -76,7 +74,6 @@ sealed class Screen(val route: String, val title: String, val icon: androidx.com
     data object Database : Screen("db", "BAZA", Icons.AutoMirrored.Filled.List)
     data object Summary : Screen("summary", "RAPORT", Icons.Filled.Summarize)
     data object WebAdmin : Screen("web", "WEB", Icons.Filled.Language)
-    data object Gate : Screen("gate", "GLOBAL", Icons.Filled.LocalShipping)
 }
 
 @Composable
@@ -211,6 +208,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     var showSectorWidget by remember { mutableStateOf(false) }
     var showAuditLogDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showOnlineUsersDialog by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
 
     fun toggleFullScreen() {
@@ -227,10 +225,11 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
 
     val audioEnabled by viewModel.audioEnabled.collectAsState()
     val easterEggActive by viewModel.easterEggActive.collectAsState()
-    val isCloudOnline by viewModel.isCloudOnline.collectAsState()
+    val isNetworkOnline by viewModel.isNetworkOnline.collectAsState()
     val cloudConnectionStatus by viewModel.cloudConnectionStatus.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val activeUsersCount by viewModel.activeUsersCount.collectAsState()
+    val onlineUsersList by viewModel.onlineUsersList.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     // Ensure one-time Google Cloud auth is restored automatically for all local operators in PACZKI too
@@ -252,7 +251,6 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
         Screen.Scan,
         Screen.Import,
         Screen.Atypical,
-        Screen.Gate,
         Screen.Database,
         Screen.Summary,
         Screen.WebAdmin
@@ -326,9 +324,10 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 }
                             }
 
-                            // Cloud Sync Pill
+                            // Real Online / Offline Signal Pill
                             val isCloudAuthRequired = cloudConnectionStatus == "AUTH_REQUIRED"
                             val isCloudReconnecting = cloudConnectionStatus == "RECONNECTING"
+                            val isNoNetwork = cloudConnectionStatus == "NO_NETWORK"
                             val isCloudLive = cloudConnectionStatus == "LIVE"
                             Box(
                                 modifier = Modifier
@@ -354,7 +353,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     )
                                     .shimmerLoading(isLoading = isSyncing)
                                     .clickable {
-                                        if (isCloudAuthRequired) {
+                                        if (isCloudAuthRequired && isNetworkOnline) {
                                             coroutineScope.launch {
                                                 performGoogleSignIn(
                                                     context = context,
@@ -362,7 +361,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                                         if (!email.isNullOrBlank()) {
                                                             viewModel.setUserEmail(email)
                                                         }
-                                                        android.widget.Toast.makeText(context, "Chmura Google LIVE aktywna", android.widget.Toast.LENGTH_SHORT).show()
+                                                        android.widget.Toast.makeText(context, "Chmura Google ONLINE LIVE aktywna", android.widget.Toast.LENGTH_SHORT).show()
                                                     },
                                                     onError = { err ->
                                                         android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_LONG).show()
@@ -374,6 +373,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         }
                                     }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
+                                    .testTag("header_cloud_status_pill")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -405,9 +405,10 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         )
                                         Text(
                                             text = when {
-                                                isCloudLive -> "LIVE"
+                                                isCloudLive -> "ONLINE"
+                                                isNoNetwork -> "OFFLINE"
                                                 isCloudAuthRequired -> "POŁĄCZ"
-                                                isCloudReconnecting -> "BUFOR"
+                                                isCloudReconnecting -> "ŁĄCZENIE"
                                                 else -> "OFFLINE"
                                             },
                                             color = pillColor,
@@ -420,13 +421,16 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 }
                             }
 
-                            // Active Online Users Presence Pill
-                            val presenceColor = if (isCloudOnline) NeonB25 else TextMuted
+                            // Real Active Online Users Presence Pill (0 when offline/no network)
+                            val displayOnlineCount = if (isCloudLive && isNetworkOnline) activeUsersCount else 0
+                            val presenceColor = if (isCloudLive && isNetworkOnline && displayOnlineCount > 0) NeonB25 else NeonError.copy(alpha = 0.85f)
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(presenceColor.copy(alpha = 0.12f))
                                     .border(1.dp, presenceColor.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                                    .clickable { showOnlineUsersDialog = true }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                                     .testTag("header_online_users_pill")
                             ) {
@@ -441,7 +445,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Text(
-                                        text = if (isCloudOnline) "$activeUsersCount" else "1",
+                                        text = "$displayOnlineCount",
                                         color = presenceColor,
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 8.5.sp,
@@ -620,7 +624,8 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     // Crisp 2dp Luminous Operational Telemetry Line
                     val telemetryLineColor = when {
                         isSyncing -> NeonWc
-                        isCloudOnline -> NeonZostaje
+                        cloudConnectionStatus == "LIVE" -> NeonZostaje
+                        cloudConnectionStatus == "RECONNECTING" || cloudConnectionStatus == "AUTH_REQUIRED" -> NeonWc
                         else -> NeonError
                     }
                     Box(
@@ -675,7 +680,6 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                 }
                                 val tabAccent = when (screen) {
                                     Screen.Scan -> NeonZostaje
-                                    Screen.Gate -> GlobalAmberGold
                                     Screen.Atypical -> NeonPaton
                                     Screen.Summary -> NeonWc
                                     else -> NeonB25
@@ -803,64 +807,118 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     composable(Screen.Scan.route) { ScanTab(viewModel) }
                     composable(Screen.Import.route) { ImportTab(viewModel) }
                     composable(Screen.Atypical.route) { AtypicalTab(viewModel) }
-                    composable(Screen.Gate.route) {
-                        val gateRolesRev by viewModel.gateRolesRevision.collectAsState()
-                        val currentOperator by viewModel.activeUser.collectAsState()
-                        val currentEmail by viewModel.userEmail.collectAsState()
-                        val currentAdmin by viewModel.isAdminState.collectAsState()
-                        val currentUsers by viewModel.allowedUsers.collectAsState()
-                        val usersList = remember(currentUsers, currentOperator) {
-                            (currentUsers + currentOperator).distinct().sorted()
-                        }
-                        val assignments = remember(usersList, gateRolesRev, currentEmail) {
-                            usersList.associateWith { viewModel.gateRolesFor(it) }
-                        }
-                        val canReceive = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
-                            currentAdmin || viewModel.canReceiveGate(currentOperator)
-                        }
-                        val canDispatch = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
-                            currentAdmin || viewModel.canDispatchGate(currentOperator)
-                        }
-                        val canManage = remember(currentOperator, currentAdmin, gateRolesRev, currentEmail) {
-                            currentAdmin || viewModel.canManageGate(currentOperator)
-                        }
-                        GateScreen(
-                            onLogout = { viewModel.logout() },
-                            activeUser = currentOperator,
-                            isAdmin = currentAdmin,
-                            canReceive = canReceive,
-                            canDispatch = canDispatch,
-                            canManage = canManage,
-                            users = usersList,
-                            roleAssignments = assignments,
-                            onAssignRoles = { user, roles -> viewModel.assignGateRoles(user, roles) },
-                            showStandaloneHeader = false,
-                            activeUsersCount = activeUsersCount,
-                            zebraIp = zebraConfig.ipAddress,
-                            audioEnabled = audioEnabled,
-                            onToggleAudio = { viewModel.toggleAudio() },
-                            onPlayTone = { kind -> viewModel.playGateTone(kind) },
-                            onSpeak = { text -> viewModel.speak(text) },
-                            onOpenPrinterConfig = { viewModel.openPrinterConfigDialog() },
-                            onPrintUnitLabel = { code, unitType, sector, weightKg, note ->
-                                viewModel.openPrintEditorForGate(code, unitType, sector, weightKg, note)
-                            },
-                            onPrintDispatchManifest = { dispatch, dispatchUnits ->
-                                viewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
-                            },
-                            onCloudAccountConnected = { email ->
-                                if (!email.isNullOrBlank()) {
-                                    viewModel.setUserEmail(email)
-                                }
-                            }
-                        )
-                    }
                     composable(Screen.Database.route) { DatabaseTab(viewModel) }
                     composable(Screen.Summary.route) { SummaryTab(viewModel) }
                     composable(Screen.WebAdmin.route) { WebAdminTab(viewModel) }
                 }
             }
         }
+    }
+
+    if (showOnlineUsersDialog) {
+        val isLive = cloudConnectionStatus == "LIVE"
+        val statusText = when (cloudConnectionStatus) {
+            "LIVE" -> "ONLINE LIVE (Połączono z Firestore i siecią)"
+            "NO_NETWORK" -> "OFFLINE — Brak połączenia z internetem (Wi-Fi/LTE)"
+            "AUTH_REQUIRED" -> "OFFLINE — Wymagane jednorazowe połączenie Google"
+            "RECONNECTING" -> "ŁĄCZENIE — Oczekiwanie na odpowiedź serwera Firestore..."
+            else -> "OFFLINE — Tryb pracy lokalnej wybrany przez operatora"
+        }
+        AlertDialog(
+            onDismissRequest = { showOnlineUsersDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        Icons.Filled.Group,
+                        contentDescription = null,
+                        tint = if (isLive) NeonZostaje else NeonError,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        "STATUS SIECI I UŻYTKOWNICY ONLINE",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DarkBackground, RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (isLive) NeonZostaje.copy(alpha = 0.6f) else NeonError.copy(alpha = 0.6f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isNetworkOnline) "SIEĆ: ONLINE (Internet aktywny)" else "SIEĆ: OFFLINE (Brak internetu)",
+                                color = if (isNetworkOnline) NeonZostaje else NeonError,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                            Text(statusText, color = TextSecondary, fontSize = 11.sp)
+                        }
+                    }
+
+                    Text(
+                        text = "AKTYWNI W CHMURZE (${if (isLive && isNetworkOnline) activeUsersCount else 0}):",
+                        color = NeonB25,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (!isLive || !isNetworkOnline || onlineUsersList.isEmpty()) {
+                        Text(
+                            text = if (!isNetworkOnline) "Brak internetu — licznik użytkowników online wynosi 0."
+                            else if (!isLive) "Połącz chmurę Google LIVE, aby widzieć aktywnych użytkowników w czasie rzeczywistym."
+                            else "Oczekiwanie na pierwszy sygnał obecności z chmury...",
+                            color = TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    } else {
+                        val now = System.currentTimeMillis()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            onlineUsersList.forEach { user ->
+                                val agoSec = ((now - user.lastActive) / 1000L).coerceAtLeast(0L)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SurfaceVariantDark, RoundedCornerShape(8.dp))
+                                        .border(1.dp, NeonZostaje.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(modifier = Modifier.size(7.dp).background(NeonZostaje, CircleShape))
+                                        Text(user.username, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = if (agoSec <= 5L) "teraz" else "${agoSec}s temu",
+                                        color = NeonZostaje,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOnlineUsersDialog = false }) {
+                    Text("ZAMKNIJ", color = NeonB25, fontWeight = FontWeight.Bold)
+                }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
+        )
     }
 
     if (showAuditLogDialog) {

@@ -38,6 +38,17 @@ data class GateUserRoleEntry(
     val updatedAt: Long = 0L
 )
 
+data class ActiveUserPresence(
+    val id: String,
+    val username: String,
+    val lastActive: Long
+)
+
+data class ActiveUsersSnapshot(
+    val users: List<ActiveUserPresence>,
+    val serverConfirmed: Boolean
+)
+
 class FirestoreRepository {
     private val isFirebaseInitialized: Boolean by lazy {
         try {
@@ -216,20 +227,25 @@ class FirestoreRepository {
         )
     }
 
+    private fun buildPresenceDocId(uid: String?, username: String, deviceId: String): String {
+        val cleanUser = username.trim().ifBlank { "Operator" }
+        val sanitizedName = cleanUser.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "op" }
+        val cleanDevice = deviceId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+        return when {
+            uid != null && cleanDevice.isNotBlank() -> "${uid.take(20)}_$cleanDevice".take(140)
+            uid != null -> "${uid.take(28)}_$sanitizedName".take(140)
+            cleanDevice.isNotBlank() -> "${cleanDevice}_$sanitizedName".take(140)
+            else -> sanitizedName.take(140)
+        }
+    }
+
     suspend fun updateUserPresence(username: String, deviceId: String = "") {
         if (!isAvailable()) return
         runCatching {
             val cleanUser = username.trim()
             if (cleanUser.isBlank()) return
             val uid = currentAuthenticatedUid()
-            val sanitizedName = cleanUser.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "op" }
-            val cleanDevice = deviceId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(16)
-            val cleanId = when {
-                uid != null && cleanDevice.isNotBlank() -> "${uid.take(16)}_${cleanDevice}_$sanitizedName".take(140)
-                uid != null -> "${uid.take(28)}_$sanitizedName".take(140)
-                cleanDevice.isNotBlank() -> "${cleanDevice}_$sanitizedName".take(140)
-                else -> sanitizedName.take(140)
-            }
+            val cleanId = buildPresenceDocId(uid, cleanUser, deviceId)
             val data = mapOf(
                 "username" to cleanUser.take(140),
                 "lastActive" to System.currentTimeMillis()
@@ -238,24 +254,56 @@ class FirestoreRepository {
         }
     }
 
-    fun getActiveUsersCount(): Flow<Int> {
-        val ref = usersRef ?: return flowOf(1)
+    suspend fun clearUserPresence(username: String, deviceId: String = "") {
+        if (!isAvailable()) return
+        runCatching {
+            val cleanUser = username.trim().ifBlank { "Operator" }
+            val uid = currentAuthenticatedUid()
+            val cleanId = buildPresenceDocId(uid, cleanUser, deviceId)
+            val data = mapOf(
+                "username" to cleanUser.take(140),
+                "lastActive" to 0L
+            )
+            usersRef?.document(cleanId)?.set(data)?.await()
+        }
+    }
+
+    fun observeActiveUsersWithMetadata(activeThresholdMs: Long = 60_000L): Flow<ActiveUsersSnapshot> {
+        val ref = usersRef ?: return flowOf(ActiveUsersSnapshot(emptyList(), serverConfirmed = false))
         return reconnectingFlow(
             tag = "active_users",
             createUpstream = {
                 ref.snapshots(MetadataChanges.INCLUDE).map { snapshot ->
                     val now = System.currentTimeMillis()
-                    val activeThreshold = 90_000L
-                    val activeList = snapshot.documents.filter { doc ->
+                    val serverConfirmed = !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()
+                    val activeList = snapshot.documents.mapNotNull { doc ->
                         val lastActive = doc.getLong("lastActive") ?: 0L
-                        (now - lastActive) < activeThreshold
-                    }
-                    maxOf(1, activeList.size)
+                        val ageMs = now - lastActive
+                        if (lastActive <= 0L || ageMs > activeThresholdMs || ageMs < -300_000L) {
+                            return@mapNotNull null
+                        }
+                        val uname = doc.getString("username")?.trim().orEmpty().ifBlank { "Operator" }
+                        ActiveUserPresence(
+                            id = doc.id,
+                            username = uname,
+                            lastActive = lastActive
+                        )
+                    }.sortedByDescending { it.lastActive }
+                    ReconnectEmission(
+                        value = ActiveUsersSnapshot(
+                            users = activeList,
+                            serverConfirmed = serverConfirmed
+                        ),
+                        serverConfirmed = serverConfirmed
+                    )
                 }
             },
-            isHealthy = { true }
-        )
+            isHealthy = { it.serverConfirmed }
+        ).map { it.value }
     }
+
+    fun getActiveUsersCount(): Flow<Int> =
+        observeActiveUsersWithMetadata().map { it.users.size }
 
     /**
      * Emits complete package snapshots together with Firestore's cache/server metadata.

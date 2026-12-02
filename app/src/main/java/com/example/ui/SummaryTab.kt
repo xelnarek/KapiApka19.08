@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -86,11 +87,13 @@ fun SummaryTab(viewModel: AppViewModel) {
     val isReportProcessing by viewModel.isReportProcessing.collectAsState()
 
     val activeUser by viewModel.activeUser.collectAsState()
-    val isCloudOnline by viewModel.isCloudOnline.collectAsState()
+    val isNetworkOnline by viewModel.isNetworkOnline.collectAsState()
     val cloudConnectionStatus by viewModel.cloudConnectionStatus.collectAsState()
     val pendingLocalPackageSyncCount by viewModel.pendingLocalPackageSyncCount.collectAsState()
     val packageSyncStatus by viewModel.packageSyncStatus.collectAsState()
     val activeUsersCount by viewModel.activeUsersCount.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
+    val updateSourceUrl by viewModel.updateSourceUrl.collectAsState()
     val cloudAuthScope = rememberCoroutineScope()
     val geminiKey by viewModel.geminiApiKey.collectAsState()
     val isTestingGeminiKey by viewModel.isTestingGeminiKey.collectAsState()
@@ -130,6 +133,9 @@ fun SummaryTab(viewModel: AppViewModel) {
     var adminPinInput by remember { mutableStateOf("") }
     var adminPinError by remember { mutableStateOf("") }
     var newAllowedUserName by remember { mutableStateOf("") }
+    var showInstallConfirmDialog by remember { mutableStateOf(false) }
+    var showUpdateSourceEditor by remember { mutableStateOf(false) }
+    var updateSourceDraft by remember(updateSourceUrl) { mutableStateOf(updateSourceUrl) }
 
     LazyColumn(
         modifier = Modifier
@@ -407,14 +413,16 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         else -> NeonError
                                     }
                                     val statusLabel = when (cloudConnectionStatus) {
-                                        "LIVE" -> "CHMURA: LIVE"
-                                        "RECONNECTING" -> "CHMURA: ŁĄCZENIE"
+                                        "LIVE" -> "ONLINE • LIVE"
+                                        "NO_NETWORK" -> "OFFLINE (BRAK SIECI)"
+                                        "RECONNECTING" -> "ŁĄCZENIE..."
                                         "AUTH_REQUIRED" -> "AKTYWUJ CHMURĘ"
-                                        else -> "CHMURA: OFFLINE"
+                                        else -> "OFFLINE (LOKALNIE)"
                                     }
+                                    val displayOnline = if (cloudConnectionStatus == "LIVE" && isNetworkOnline) activeUsersCount else 0
                                     Button(
                                         onClick = {
-                                            if (cloudConnectionStatus == "AUTH_REQUIRED") {
+                                            if (cloudConnectionStatus == "AUTH_REQUIRED" && isNetworkOnline) {
                                                 cloudAuthScope.launch {
                                                     performGoogleSignIn(
                                                         context = context,
@@ -443,11 +451,11 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
                                                 statusLabel,
-                                                fontSize = 9.sp,
+                                                fontSize = 8.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = statusAccent
                                             )
-                                            Text("Aktywnych: $activeUsersCount", fontSize = 8.5.sp, color = TextSecondary)
+                                            Text("Online: $displayOnline", fontSize = 8.5.sp, color = TextSecondary)
                                         }
                                     }
                                 }
@@ -1029,6 +1037,314 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         color = if (multiColliStepByStep) NeonB25 else TextSecondary,
                                         fontWeight = FontWeight.Bold
                                     )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("AKTUALIZACJA APLIKACJI (BEZ UTRATY DANYCH)", color = NeonZostaje, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(SurfaceInput, RoundedCornerShape(12.dp))
+                                    .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Zainstalowana: v${com.example.BuildConfig.VERSION_NAME} (build ${com.example.BuildConfig.VERSION_CODE})",
+                                            color = TextPrimary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Nadpisuje aplikację z zachowaniem baz Room, kluczy i sesji Google.",
+                                            color = TextSecondary,
+                                            fontSize = 9.5.sp
+                                        )
+                                    }
+                                    if (isAdmin) {
+                                        TextButton(
+                                            onClick = { showUpdateSourceEditor = !showUpdateSourceEditor },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text(
+                                                if (showUpdateSourceEditor) "Ukryj URL" else "Źródło",
+                                                color = NeonB25,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (isAdmin && showUpdateSourceEditor) {
+                                    OutlinedTextField(
+                                        value = updateSourceDraft,
+                                        onValueChange = { updateSourceDraft = it },
+                                        label = { Text("URL wydań GitHub / JSON / APK", fontSize = 10.5.sp, color = TextSecondary) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
+                                            focusedBorderColor = NeonB25,
+                                            unfocusedBorderColor = BorderDark,
+                                            focusedContainerColor = SurfaceDark,
+                                            unfocusedContainerColor = SurfaceDark
+                                        )
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                updateSourceDraft = com.example.service.AppUpdateService.DEFAULT_GITHUB_RELEASES_URL
+                                                viewModel.setUpdateSourceUrl(updateSourceDraft)
+                                                Toast.makeText(context, "Przywrócono domyślne wydania GitHub", Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) {
+                                            Text("Domyślne", fontSize = 10.sp, color = TextSecondary)
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Button(
+                                            onClick = {
+                                                viewModel.setUpdateSourceUrl(updateSourceDraft)
+                                                Toast.makeText(context, "Zapisano źródło aktualizacji", Toast.LENGTH_SHORT).show()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("ZAPISZ URL", color = Color(0xFF04101A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                val isCheckingOrDownloading =
+                                    appUpdateState is com.example.service.AppUpdateUiState.Checking ||
+                                        appUpdateState is com.example.service.AppUpdateUiState.Downloading
+
+                                Button(
+                                    onClick = { viewModel.checkForAppUpdates() },
+                                    enabled = !isCheckingOrDownloading,
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("check_updates_button")
+                                ) {
+                                    if (appUpdateState is com.example.service.AppUpdateUiState.Checking) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF04101A), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("SPRAWDZANIE AKTUALIZACJI...", color = Color(0xFF04101A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    } else {
+                                        Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = Color(0xFF04101A), modifier = Modifier.size(17.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("SPRAWDŹ AKTUALIZACJE", color = Color(0xFF04101A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
+
+                                when (val st = appUpdateState) {
+                                    is com.example.service.AppUpdateUiState.UpToDate -> {
+                                        Text(
+                                            text = st.infoMessage,
+                                            color = NeonZostaje,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    is com.example.service.AppUpdateUiState.UpdateAvailable -> {
+                                        val rel = st.release
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(DarkBackground, RoundedCornerShape(10.dp))
+                                                .border(1.dp, NeonZostaje.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "NOWA WERSJA: v${rel.versionName}${rel.versionCode?.let { " (build $it)" } ?: ""}",
+                                                color = NeonZostaje,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            if (rel.apkSizeBytes != null && rel.apkSizeBytes > 0) {
+                                                val mb = String.format(Locale.US, "%.1f MB", rel.apkSizeBytes / (1024.0 * 1024.0))
+                                                Text("Rozmiar paczki APK: $mb", color = NeonB25, fontSize = 10.sp)
+                                            }
+                                            Text(
+                                                text = rel.changelog.take(350),
+                                                color = TextSecondary,
+                                                fontSize = 10.sp,
+                                                lineHeight = 14.sp
+                                            )
+                                            if (!rel.apkDownloadUrl.isNullOrBlank()) {
+                                                Button(
+                                                    onClick = { viewModel.downloadAvailableUpdate() },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("download_update_button")
+                                                ) {
+                                                    Icon(Icons.Filled.Download, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("POBIERZ AKTUALIZACJĘ", color = Color(0xFF041710), fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                                }
+                                            } else {
+                                                Text(
+                                                    text = "To wydanie nie ma załączonego pliku .apk — otwórz stronę wydań w przeglądarce.",
+                                                    color = NeonWc,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { viewModel.openReleasePageInBrowser(context, rel.releasePageUrl) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                            ) {
+                                                Text("OTWÓRZ WYDANIE W PRZEGLĄDARCE", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    is com.example.service.AppUpdateUiState.Downloading -> {
+                                        val downloadedMb = String.format(Locale.US, "%.1f", st.downloadedBytes / (1024.0 * 1024.0))
+                                        val totalLabel = if (st.totalBytes > 0L) {
+                                            " / ${String.format(Locale.US, "%.1f MB", st.totalBytes / (1024.0 * 1024.0))}"
+                                        } else " MB"
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "Pobieranie v${st.release.versionName}: ${st.progressPercent}% ($downloadedMb$totalLabel)",
+                                                color = NeonB25,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            LinearProgressIndicator(
+                                                progress = { (st.progressPercent.coerceIn(0, 100)) / 100f },
+                                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                                                color = NeonZostaje,
+                                                trackColor = BorderDark
+                                            )
+                                        }
+                                    }
+                                    is com.example.service.AppUpdateUiState.ReadyToInstall -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                                                .border(1.dp, NeonZostaje.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
+                                                Text(
+                                                    text = "Pobrano APK v${st.release.versionName} • SHA: ${st.sha256Short}",
+                                                    color = NeonZostaje,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { showInstallConfirmDialog = true },
+                                                colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("install_update_button")
+                                            ) {
+                                                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = Color(0xFF041710), modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("ZAINSTALUJ PO ZATWIERDZENIU", color = Color(0xFF041710), fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                    is com.example.service.AppUpdateUiState.Error -> {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(st.message, color = NeonError, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                            OutlinedButton(
+                                                onClick = { viewModel.openReleasePageInBrowser(context, com.example.service.AppUpdateService.DEFAULT_RELEASES_PAGE_URL) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                            ) {
+                                                Text("SPRAWDŹ WYDANIA W PRZEGLĄDARCE", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    is com.example.service.AppUpdateUiState.Idle,
+                                    is com.example.service.AppUpdateUiState.Checking -> Unit
+                                }
+                            }
+
+                            if (showInstallConfirmDialog) {
+                                val readyState = appUpdateState as? com.example.service.AppUpdateUiState.ReadyToInstall
+                                if (readyState != null) {
+                                    AlertDialog(
+                                        onDismissRequest = { showInstallConfirmDialog = false },
+                                        title = {
+                                            Text(
+                                                "ZATWIERDŹ AKTUALIZACJĘ APLIKACJI",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = TextPrimary
+                                            )
+                                        },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    "Czy chcesz zaktualizować KapiKluska z v${com.example.BuildConfig.VERSION_NAME} do v${readyState.release.versionName}?",
+                                                    color = TextPrimary,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    "Instalacja zaktualizuje aplikację bez usuwania danych: baza lokalna Room, klucze AI w SecureVault i sesja Google zostaną zachowane.",
+                                                    color = TextSecondary,
+                                                    fontSize = 11.sp
+                                                )
+                                                Text(
+                                                    "Suma kontrolna SHA-256: ${readyState.sha256Short}",
+                                                    color = NeonB25,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                onClick = {
+                                                    showInstallConfirmDialog = false
+                                                    val err = viewModel.launchConfirmedApkInstall(context)
+                                                    if (err != null) {
+                                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje)
+                                            ) {
+                                                Text("ZATWIERDŹ I ZAINSTALUJ", color = Color(0xFF041710), fontWeight = FontWeight.ExtraBold)
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showInstallConfirmDialog = false }) {
+                                                Text("ANULUJ", color = TextSecondary)
+                                            }
+                                        },
+                                        containerColor = SurfaceDark,
+                                        shape = RoundedCornerShape(18.dp)
+                                    )
+                                } else {
+                                    showInstallConfirmDialog = false
                                 }
                             }
 

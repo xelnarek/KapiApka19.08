@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
                             val printerStatus by appViewModel.printerStatus.collectAsState()
                             val audioEnabled by appViewModel.audioEnabled.collectAsState()
                             val activeUsersCount by appViewModel.activeUsersCount.collectAsState()
+                            val isNetworkOnline by appViewModel.isNetworkOnline.collectAsState()
+                            val cloudConnectionStatus by appViewModel.cloudConnectionStatus.collectAsState()
+                            val onlineUsersList by appViewModel.onlineUsersList.collectAsState()
 
                             val usersList = remember(allowedUsers, activeUser) {
                                 (allowedUsers + activeUser).distinct().sorted()
@@ -104,6 +107,9 @@ class MainActivity : ComponentActivity() {
                                 onAssignRoles = { user, roles -> appViewModel.assignGateRoles(user, roles) },
                                 showStandaloneHeader = true,
                                 activeUsersCount = activeUsersCount,
+                                isNetworkOnline = isNetworkOnline,
+                                cloudConnectionStatus = cloudConnectionStatus,
+                                onlineUsers = onlineUsersList,
                                 zebraIp = zebraConfig.ipAddress,
                                 audioEnabled = audioEnabled,
                                 onToggleAudio = { appViewModel.toggleAudio() },

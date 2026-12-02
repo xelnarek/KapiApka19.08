@@ -94,7 +94,10 @@ fun GateScreen(
     roleAssignments: Map<String, Set<String>> = emptyMap(),
     onAssignRoles: (String, Set<String>) -> Boolean = { _, _ -> false },
     showStandaloneHeader: Boolean = true,
-    activeUsersCount: Int = 1,
+    activeUsersCount: Int = 0,
+    isNetworkOnline: Boolean = true,
+    cloudConnectionStatus: String = "OFFLINE",
+    onlineUsers: List<com.example.data.ActiveUserPresence> = emptyList(),
     zebraIp: String = "",
     audioEnabled: Boolean = true,
     onToggleAudio: (() -> Unit)? = null,
@@ -138,6 +141,7 @@ fun GateScreen(
     var lastRealtimeEventAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncError by remember { mutableStateOf<String?>(null) }
+    var showGateOnlineUsersDialog by remember { mutableStateOf(false) }
 
     var registryQuery by remember { mutableStateOf("") }
     var registryFilter by remember { mutableStateOf(GateUnitFilter.ALL) }
@@ -358,6 +362,7 @@ fun GateScreen(
             }
             override fun onLost(network: android.net.Network) {
                 lastAvailable = false
+                isRealtimeConnected = false
             }
         }
         try {
@@ -648,11 +653,13 @@ fun GateScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val effectivelyLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank()
                     val cloudAccent = when {
+                        !isNetworkOnline -> NeonError
                         isSyncingCloud -> NeonWc
-                        isRealtimeConnected -> NeonZostaje
-                        signedInCloudAccount != null -> NeonB25
-                        else -> NeonWc
+                        effectivelyLive -> NeonZostaje
+                        signedInCloudAccount != null -> NeonWc
+                        else -> NeonError
                     }
                     OutlinedButton(
                         onClick = {
@@ -667,7 +674,7 @@ fun GateScreen(
                             .shimmerLoading(isLoading = isSyncingCloud)
                             .testTag("gate_cloud_status_button")
                     ) {
-                        if (isRealtimeConnected && !isSyncingCloud) {
+                        if (effectivelyLive && !isSyncingCloud) {
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
@@ -679,7 +686,7 @@ fun GateScreen(
                             Icon(
                                 imageVector = when {
                                     isSyncingCloud -> Icons.Filled.Sync
-                                    signedInCloudAccount != null -> Icons.Filled.CloudDone
+                                    isNetworkOnline && signedInCloudAccount != null -> Icons.Filled.CloudDone
                                     else -> Icons.Filled.CloudOff
                                 },
                                 contentDescription = "Status synchronizacji KapiKluska Global",
@@ -691,8 +698,9 @@ fun GateScreen(
                         Text(
                             text = when {
                                 isSyncingCloud -> "SYNC"
-                                isRealtimeConnected -> "LIVE"
-                                signedInCloudAccount != null -> "ONLINE"
+                                !isNetworkOnline -> "OFFLINE"
+                                effectivelyLive -> "ONLINE"
+                                signedInCloudAccount != null -> "ŁĄCZENIE"
                                 else -> "OFFLINE"
                             },
                             color = cloudAccent,
@@ -742,18 +750,21 @@ fun GateScreen(
                     }
                 }
             }
-            // Compact Cloud Telemetry & Active Online Users Strip in Standalone Mode
+            // Real-Time Network, Cloud & Active Online Users Strip in Standalone Mode
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val presenceAccent = if (!signedInCloudAccount.isNullOrBlank()) NeonZostaje else TextMuted
+                val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE")
+                val visibleOnlineCount = if (isTrulyOnline) activeUsersCount else 0
+                val presenceAccent = if (isTrulyOnline && visibleOnlineCount > 0) NeonZostaje else NeonError
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(presenceAccent.copy(alpha = 0.12f))
                         .border(1.dp, presenceAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clickable { showGateOnlineUsersDialog = true }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .testTag("gate_header_online_users_pill"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -761,7 +772,7 @@ fun GateScreen(
                 ) {
                     Icon(Icons.Filled.Group, contentDescription = "Użytkownicy online", tint = presenceAccent, modifier = Modifier.size(12.dp))
                     Text(
-                        text = if (!signedInCloudAccount.isNullOrBlank()) "ONLINE: $activeUsersCount" else "LOKALNIE: 1",
+                        text = if (isTrulyOnline) "ONLINE: $visibleOnlineCount" else "OFFLINE • 0",
                         color = presenceAccent,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 9.5.sp,
@@ -769,9 +780,18 @@ fun GateScreen(
                     )
                 }
                 GateStatusBadge(
-                    text = if (isRealtimeConnected) "FIRESTORE LIVE" else if (signedInCloudAccount != null) "CHMURA" else "TRYB OFFLINE",
-                    color = if (isRealtimeConnected) NeonZostaje else if (signedInCloudAccount != null) NeonB25 else NeonWc,
-                    isPulsing = isRealtimeConnected
+                    text = when {
+                        !isNetworkOnline -> "BRAK SIECI (OFFLINE)"
+                        isTrulyOnline -> "FIRESTORE LIVE"
+                        signedInCloudAccount != null -> "ŁĄCZENIE CHMURY..."
+                        else -> "TRYB LOKALNY"
+                    },
+                    color = when {
+                        !isNetworkOnline -> NeonError
+                        isTrulyOnline -> NeonZostaje
+                        else -> NeonWc
+                    },
+                    isPulsing = isTrulyOnline
                 )
             }
         }
@@ -926,10 +946,17 @@ fun GateScreen(
                 }
                 if (!showStandaloneHeader) {
                     Spacer(Modifier.width(6.dp))
+                    val inlineLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank()
+                    val inlineCount = if (inlineLive) activeUsersCount else 0
                     GateStatusBadge(
-                        text = if (isRealtimeConnected) "LIVE • $activeUsersCount" else if (!signedInCloudAccount.isNullOrBlank()) "ONLINE • $activeUsersCount" else "OFFLINE",
-                        color = if (isRealtimeConnected) NeonZostaje else if (!signedInCloudAccount.isNullOrBlank()) NeonB25 else NeonWc,
-                        isPulsing = isRealtimeConnected
+                        text = when {
+                            !isNetworkOnline -> "OFFLINE • 0"
+                            inlineLive -> "ONLINE • $inlineCount"
+                            !signedInCloudAccount.isNullOrBlank() -> "ŁĄCZENIE • $inlineCount"
+                            else -> "OFFLINE • 0"
+                        },
+                        color = if (inlineLive) NeonZostaje else if (isNetworkOnline && !signedInCloudAccount.isNullOrBlank()) NeonWc else NeonError,
+                        isPulsing = inlineLive
                     )
                 }
                 if (stats.pendingSyncCount > 0 || isSyncingCloud) {
@@ -2092,6 +2119,66 @@ fun GateScreen(
                 }
             },
             onDismiss = { blockDialogUnit = null }
+        )
+    }
+
+    if (showGateOnlineUsersDialog) {
+        val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE")
+        AlertDialog(
+            onDismissRequest = { showGateOnlineUsersDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Group, contentDescription = null, tint = if (isTrulyOnline) NeonZostaje else NeonError)
+                    Text("STATUS SIECI I AKTYWNI ONLINE", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isNetworkOnline) "Sieć urządzenia: ONLINE" else "Sieć urządzenia: OFFLINE (Brak połączenia)",
+                        color = if (isNetworkOnline) NeonZostaje else NeonError,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "Użytkowników online: ${if (isTrulyOnline) activeUsersCount else 0}",
+                        color = NeonB25,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                    if (!isTrulyOnline || onlineUsers.isEmpty()) {
+                        Text(
+                            text = if (!isNetworkOnline) "Brak internetu — praca w trybie offline SQLite."
+                            else "Brak aktywnych sesji w chmurze lub oczekiwanie na synchronizację.",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        val now = System.currentTimeMillis()
+                        onlineUsers.forEach { u ->
+                            val agoSec = ((now - u.lastActive) / 1000L).coerceAtLeast(0L)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(SurfaceVariantDark, RoundedCornerShape(8.dp))
+                                    .border(1.dp, NeonZostaje.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(u.username, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (agoSec <= 5L) "teraz" else "${agoSec}s temu", color = NeonZostaje, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGateOnlineUsersDialog = false }) {
+                    Text("ZAMKNIJ", color = NeonB25, fontWeight = FontWeight.Bold)
+                }
+            },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(18.dp)
         )
     }
 }

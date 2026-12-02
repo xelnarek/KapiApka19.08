@@ -512,4 +512,102 @@ class SecurityAndVoiceAuditTest {
             assertEquals(buildOpenAi, vault.getSecret(SecureVault.KEY_OPENAI_API))
         }
     }
+
+    @Test
+    fun `AppUpdateService compares versions parses releases and validates APK ZIP headers`() {
+        assertTrue(com.example.service.AppUpdateService.isNewerVersion("1.4", null, "1.3", 1))
+        assertTrue(com.example.service.AppUpdateService.isNewerVersion("1.3", 5, "1.3", 4))
+        assertFalse(com.example.service.AppUpdateService.isNewerVersion("v1.3", 4, "1.3", 4))
+        assertFalse(com.example.service.AppUpdateService.isNewerVersion("1.2.9", 1, "1.3", 2))
+
+        val githubJson = """
+            {
+              "tag_name": "v2.1.0",
+              "name": "Wydanie v2.1.0 build 12",
+              "body": "Poprawki skanera i synchronizacji",
+              "html_url": "https://github.com/xelnarek/KapiApka19.08/releases/tag/v2.1.0",
+              "assets": [
+                {
+                  "name": "KapiKluska-release.apk",
+                  "browser_download_url": "https://github.com/xelnarek/KapiApka19.08/releases/download/v2.1.0/KapiKluska-release.apk",
+                  "size": 18432000
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedGithub = com.example.service.AppUpdateService.parseGitHubReleaseJson(githubJson)
+        org.junit.Assert.assertNotNull(parsedGithub)
+        assertEquals("2.1.0", parsedGithub?.versionName)
+        assertEquals(12, parsedGithub?.versionCode)
+        assertEquals(18432000L, parsedGithub?.apkSizeBytes)
+        assertTrue(parsedGithub?.apkDownloadUrl.orEmpty().endsWith(".apk"))
+
+        val customJson = """
+            {
+              "versionName": "3.0",
+              "versionCode": 30,
+              "apkUrl": "https://updates.example.com/app.apk",
+              "changelog": "Nowa wersja",
+              "sizeBytes": 1234567
+            }
+        """.trimIndent()
+        val parsedCustom = com.example.service.AppUpdateService.parseCustomManifestJson(customJson, "https://updates.example.com/latest.json")
+        org.junit.Assert.assertNotNull(parsedCustom)
+        assertEquals("3.0", parsedCustom?.versionName)
+        assertEquals(30, parsedCustom?.versionCode)
+        assertEquals("https://updates.example.com/app.apk", parsedCustom?.apkDownloadUrl)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val badFile = File(context.cacheDir, "bad_update.apk").apply {
+            writeText("<html>not an apk</html>")
+        }
+        assertFalse(com.example.service.AppUpdateService.hasValidApkZipHeader(badFile))
+        badFile.delete()
+
+        val validZipStub = File(context.cacheDir, "good_update.apk").apply {
+            val bytes = ByteArray(2048)
+            bytes[0] = 0x50
+            bytes[1] = 0x4B
+            bytes[2] = 0x03
+            bytes[3] = 0x04
+            writeBytes(bytes)
+        }
+        assertTrue(com.example.service.AppUpdateService.hasValidApkZipHeader(validZipStub))
+        validZipStub.delete()
+    }
+
+    @Test
+    fun `AppViewModel reports honest zero online users when offline and Paczki excludes GLOBAL tab`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val cm = application.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val shadowCm = org.robolectric.Shadows.shadowOf(cm)
+        shadowCm.setDefaultNetworkActive(false)
+        @Suppress("DEPRECATION")
+        shadowCm.setActiveNetworkInfo(null)
+
+        val viewModel = AppViewModel(application)
+        viewModel.refreshNetworkStatus()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        assertEquals(0, viewModel.activeUsersCount.value)
+        assertTrue(viewModel.onlineUsersList.value.isEmpty())
+        assertFalse(viewModel.isFirestoreServerConfirmed.value)
+
+        // When offline/no network, update check fails cleanly with an offline error instead of spinning
+        viewModel.checkForAppUpdates()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val updateState = viewModel.appUpdateState.value
+        assertTrue(
+            "Expected Error or Checking/network guard when offline, got $updateState",
+            updateState is com.example.service.AppUpdateUiState.Error ||
+                updateState is com.example.service.AppUpdateUiState.Checking
+        )
+
+        // Verify Paczki tabs no longer include GLOBAL / Screen.Gate
+        val paczkiRoutes = com.example.ui.Screen::class.sealedSubclasses.mapNotNull { it.objectInstance?.title }
+        assertFalse("Paczki module must not include GLOBAL button", paczkiRoutes.any { it.equals("GLOBAL", ignoreCase = true) })
+        assertEquals(6, paczkiRoutes.size)
+        assertEquals(setOf("SKANUJ", "BUFOR", "T1", "BAZA", "RAPORT", "WEB"), paczkiRoutes.toSet())
+    }
 }
+

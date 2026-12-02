@@ -96,21 +96,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (!wasAvailable && nowAvailable) {
                 viewModelScope.launch {
                     syncQueueRepository.resetBackoffForReconnect()
+                    if (isCloudActive()) {
+                        repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    }
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
                 }
             }
         }
         override fun onLost(network: Network) {
-            _networkAvailable.value = checkNetworkAvailable()
+            val nowAvailable = checkNetworkAvailable()
+            _networkAvailable.value = nowAvailable
+            if (!nowAvailable) {
+                _firestoreServerConfirmed.value = false
+                onlineUsersList.value = emptyList()
+                activeUsersCount.value = 0
+            }
         }
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val wasAvailable = _networkAvailable.value
             val nowAvailable = checkNetworkAvailable()
             _networkAvailable.value = nowAvailable
-            if (!wasAvailable && nowAvailable) {
+            if (!nowAvailable) {
+                _firestoreServerConfirmed.value = false
+                onlineUsersList.value = emptyList()
+                activeUsersCount.value = 0
+            } else if (!wasAvailable) {
                 viewModelScope.launch {
                     syncQueueRepository.resetBackoffForReconnect()
+                    if (isCloudActive()) {
+                        repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    }
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
                 }
@@ -126,14 +142,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    fun refreshNetworkStatus(): Boolean {
+        val online = checkNetworkAvailable()
+        _networkAvailable.value = online
+        if (!online) {
+            _firestoreServerConfirmed.value = false
+            onlineUsersList.value = emptyList()
+            activeUsersCount.value = 0
+        }
+        return online
+    }
+
     // User & Cloud Status
+    val isNetworkOnline: StateFlow<Boolean> = _networkAvailable.asStateFlow()
+    private val _firestoreServerConfirmed = MutableStateFlow(false)
+    val isFirestoreServerConfirmed: StateFlow<Boolean> = _firestoreServerConfirmed.asStateFlow()
+
     val activeUser = MutableStateFlow("Użytkownik")
     val userEmail = MutableStateFlow<String?>(null)
     val isLoggedIn = MutableStateFlow(false)
     val isAdminState = MutableStateFlow(false)
     val allowedUsers = MutableStateFlow<Set<String>>(setOf("Użytkownik", "Użytkownik2", "Uzytkownik", "Uzytkownik2", "MAG-01"))
     val isCloudOnline = MutableStateFlow(application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).getBoolean("is_cloud_online", true))
-    val activeUsersCount = MutableStateFlow(1)
+    val onlineUsersList = MutableStateFlow<List<com.example.data.ActiveUserPresence>>(emptyList())
+    val activeUsersCount = MutableStateFlow(0)
     val isSyncing = MutableStateFlow(false)
     val packageSyncStatus = MutableStateFlow("Gotowe")
     private var packageSyncScheduled = false
@@ -379,11 +411,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         else if (repository.isAvailable()) "FIRESTORE OK" else "WYMAGA LOGOWANIA GOOGLE"
     )
 
-    val cloudConnectionStatus: StateFlow<String> = combine(isCloudOnline, cloudAuthUid, _networkAvailable) { enabled, uid, network ->
+    val cloudConnectionStatus: StateFlow<String> = combine(
+        isCloudOnline,
+        cloudAuthUid,
+        _networkAvailable,
+        _firestoreServerConfirmed
+    ) { enabled, uid, network, serverConfirmed ->
         when {
             !enabled -> "OFFLINE"
+            !network -> "NO_NETWORK"
             uid.isNullOrBlank() -> "AUTH_REQUIRED"
-            !network -> "RECONNECTING"
+            !serverConfirmed -> "RECONNECTING"
             else -> "LIVE"
         }
     }.stateIn(
@@ -391,9 +429,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         SharingStarted.Eagerly,
         when {
             !isCloudOnline.value -> "OFFLINE"
+            !_networkAvailable.value -> "NO_NETWORK"
             cloudAuthUid.value.isNullOrBlank() -> "AUTH_REQUIRED"
-            !_networkAvailable.value -> "RECONNECTING"
-            else -> "LIVE"
+            else -> "RECONNECTING"
         }
     )
 
@@ -435,6 +473,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val imapTestResult = MutableStateFlow<String?>(null)
     val lastSyncSummary = MutableStateFlow<String?>(null)
     val showImapConfigDialog = MutableStateFlow(false)
+
+    // In-App Update Manager (GitHub Releases / Custom Manifest APK Download + Confirmed Upgrade)
+    val updateSourceUrl = MutableStateFlow(
+        prefs.getString("app_update_source_url", com.example.service.AppUpdateService.DEFAULT_GITHUB_RELEASES_URL)
+            ?.trim()
+            ?.ifBlank { com.example.service.AppUpdateService.DEFAULT_GITHUB_RELEASES_URL }
+            ?: com.example.service.AppUpdateService.DEFAULT_GITHUB_RELEASES_URL
+    )
+    val appUpdateState = MutableStateFlow<com.example.service.AppUpdateUiState>(com.example.service.AppUpdateUiState.Idle)
 
     // Embedded Local Web Server (Port 8080, with automatic fallback) for LAN PC / Laptop access
     val localWebServerPort = 8080
@@ -680,11 +727,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnectGoogleCloud() {
+        val currentOp = activeUser.value
         userEmail.value = DEFAULT_WORKSPACE_EMAIL
+        _firestoreServerConfirmed.value = false
+        onlineUsersList.value = emptyList()
+        activeUsersCount.value = 0
         prefs.edit().putString("active_user_email", DEFAULT_WORKSPACE_EMAIL).apply()
         addAuditLog("CLOUD_DISCONNECT", "Odłączono sesję Google (pozostawiono adres $DEFAULT_WORKSPACE_EMAIL)")
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { repository.clearUserPresence(currentOp, devicePresenceId) }
                 runCatching {
                     androidx.credentials.CredentialManager.create(getApplication())
                         .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
@@ -990,17 +1042,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleCloudOnlineMode() {
-        isCloudOnline.value = !isCloudOnline.value
-        prefs.edit().putBoolean("is_cloud_online", isCloudOnline.value).apply()
-        if (!isCloudOnline.value) {
-            activeUsersCount.value = 1
+        val turningOn = !isCloudOnline.value
+        isCloudOnline.value = turningOn
+        prefs.edit().putBoolean("is_cloud_online", turningOn).apply()
+        if (!turningOn) {
+            _firestoreServerConfirmed.value = false
+            onlineUsersList.value = emptyList()
+            activeUsersCount.value = 0
+            val opName = activeUser.value
+            viewModelScope.launch {
+                runCatching { repository.clearUserPresence(opName, devicePresenceId) }
+            }
         }
         if (audioEnabled.value) {
-            if (isCloudOnline.value) ttsHelper.playBeepSync() else ttsHelper.playBeepDuplicate()
+            if (turningOn) ttsHelper.playBeepSync() else ttsHelper.playBeepDuplicate()
         }
-        speak(if (isCloudOnline.value) "Połączono z chmurą LIVE" else "Tryb lokalny offline")
-        
-        if (isCloudOnline.value) syncPendingLocalPackages()
+        speak(if (turningOn) "Połączono z chmurą LIVE" else "Tryb lokalny offline")
+
+        if (turningOn) {
+            refreshNetworkStatus()
+            viewModelScope.launch {
+                if (isCloudActive() && _networkAvailable.value) {
+                    repository.updateUserPresence(activeUser.value, devicePresenceId)
+                }
+            }
+            syncPendingLocalPackages()
+        }
     }
 
     private suspend fun enqueueAndSyncPackages(
@@ -1265,6 +1332,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (cloudActive) repository.getAllPackagesWithMetadata() else emptyFlow()
             }.collect { snapshot ->
                 if (snapshot.serverConfirmed && isCloudActive()) {
+                    _firestoreServerConfirmed.value = true
                     val pendingOverlay = syncQueueRepository.getPendingPackageOverlay()
                     val merged = PackageOfflineSnapshotMerger.mergeWithPendingQueue(
                         localInbound = _localInbound.value,
@@ -1294,12 +1362,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (cloudReady) {
                     syncQueueRepository.resetBackoffForReconnect()
+                    repository.updateUserPresence(activeUser.value, devicePresenceId)
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
                 } else if (isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank() && !_networkAvailable.value) {
+                    _firestoreServerConfirmed.value = false
                     packageSyncStatus.value = "Brak sieci — lokalna kolejka Room PACZKI zachowana"
                 } else if (isCloudOnline.value && cloudAuthUid.value.isNullOrBlank()) {
+                    _firestoreServerConfirmed.value = false
                     packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                } else {
+                    _firestoreServerConfirmed.value = false
                 }
             }
         }
@@ -1314,27 +1387,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Collect real-time active users count if online and signed in with Google
+        // Collect real-time active online users ONLY when network + Google Auth + Cloud mode are active
         @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            combine(isCloudOnline, cloudAuthUid) { online, uid ->
-                online && !uid.isNullOrBlank()
+            combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
+                online && !uid.isNullOrBlank() && network
             }.flatMapLatest { cloudReady ->
                 if (cloudReady) {
-                    repository.getActiveUsersCount()
+                    repository.observeActiveUsersWithMetadata()
                 } else {
-                    flowOf(1)
+                    flowOf(com.example.data.ActiveUsersSnapshot(emptyList(), serverConfirmed = false))
                 }
-            }.collect { count ->
-                activeUsersCount.value = count
+            }.collect { snapshot ->
+                if (!_networkAvailable.value || !isCloudActive()) {
+                    onlineUsersList.value = emptyList()
+                    activeUsersCount.value = 0
+                } else {
+                    if (snapshot.serverConfirmed) {
+                        _firestoreServerConfirmed.value = true
+                    }
+                    if (snapshot.serverConfirmed || snapshot.users.isNotEmpty()) {
+                        onlineUsersList.value = snapshot.users
+                        activeUsersCount.value = snapshot.users.size
+                    }
+                }
             }
         }
 
         // Sync GATE operator roles across devices in real time when signed in with Google
         @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            combine(isCloudOnline, cloudAuthUid) { online, uid ->
-                online && !uid.isNullOrBlank()
+            combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
+                online && !uid.isNullOrBlank() && network
             }.flatMapLatest { cloudReady ->
                 if (cloudReady) {
                     repository.observeGateUserRoles()
@@ -1356,11 +1440,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Heartbeat presence loop & visual sync pulse on package updates
+        // Heartbeat presence loop + stale user pruning (10s interval)
         viewModelScope.launch {
-            while (true) {
-                if (isCloudOnline.value && repository.isAvailable()) {
+            while (isActive) {
+                val onlineNow = refreshNetworkStatus()
+                if (onlineNow && isCloudActive() && repository.isAvailable()) {
                     repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    val now = System.currentTimeMillis()
+                    val freshUsers = onlineUsersList.value.filter { (now - it.lastActive) <= 60_000L }
+                    if (freshUsers.size != onlineUsersList.value.size) {
+                        onlineUsersList.value = freshUsers
+                        activeUsersCount.value = freshUsers.size
+                    }
+                } else {
+                    onlineUsersList.value = emptyList()
+                    activeUsersCount.value = 0
                 }
                 kotlinx.coroutines.delay(10_000) // 10 second heartbeat
             }
@@ -2541,22 +2635,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 com.google.firebase.FirebaseApp.getApps(getApplication()).isNotEmpty()
             }.getOrDefault(false)
             val cloudAuthReady = repository.isAvailable()
-            val networkOnline = _networkAvailable.value
+            val networkOnline = refreshNetworkStatus()
             tests[1] = when {
-                firebaseReady && cloudAuthReady && isCloudOnline.value -> SystemTestResult(
+                firebaseReady && cloudAuthReady && isCloudOnline.value && networkOnline -> SystemTestResult(
                     "Chmura Firestore / Auth",
                     "PASS",
-                    "LIVE połączono (${userEmail.value ?: "Google"})"
+                    "ONLINE LIVE połączono (${userEmail.value ?: "Google"}) • Aktywnych: ${activeUsersCount.value}"
                 )
                 firebaseReady && cloudAuthReady && !networkOnline -> SystemTestResult(
                     "Chmura Firestore / Auth",
                     "PASS",
-                    "Tryb Offline + kolejka Room gotowa"
+                    "OFFLINE (Brak sieci) • Kolejka Room gotowa"
                 )
                 firebaseReady && !cloudAuthReady -> SystemTestResult(
                     "Chmura Firestore / Auth",
                     "PASS",
-                    "Tryb lokalny aktywny • Zaloguj Google dla chmury LIVE"
+                    if (networkOnline) "Tryb lokalny aktywny • Zaloguj Google dla chmury LIVE"
+                    else "OFFLINE (Brak sieci) • Tryb lokalny aktywny"
                 )
                 else -> SystemTestResult(
                     "Chmura Firestore / Auth",
@@ -3933,6 +4028,137 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 addAuditLog("ZEBRA_ERROR", "Błąd druku seryjnego (${packages.size}): ${err.message}")
                 Toast.makeText(getApplication(), "❌ ${err.message}", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    // --- In-App Update Engine (Check -> Download -> Confirmed In-Place Upgrade) ---
+
+    fun setUpdateSourceUrl(url: String) {
+        val clean = url.trim().ifBlank { com.example.service.AppUpdateService.DEFAULT_GITHUB_RELEASES_URL }
+        updateSourceUrl.value = clean
+        prefs.edit().putString("app_update_source_url", clean).apply()
+    }
+
+    fun resetUpdateState() {
+        appUpdateState.value = com.example.service.AppUpdateUiState.Idle
+    }
+
+    fun checkForAppUpdates() {
+        if (appUpdateState.value is com.example.service.AppUpdateUiState.Checking ||
+            appUpdateState.value is com.example.service.AppUpdateUiState.Downloading
+        ) {
+            return
+        }
+        val isOnline = refreshNetworkStatus()
+        if (!isOnline) {
+            appUpdateState.value = com.example.service.AppUpdateUiState.Error(
+                "Brak połączenia z internetem (tryb OFFLINE). Połącz sieć Wi-Fi lub LTE, aby sprawdzić aktualizacje."
+            )
+            return
+        }
+        appUpdateState.value = com.example.service.AppUpdateUiState.Checking
+        viewModelScope.launch {
+            val result = com.example.service.AppUpdateService.checkForUpdates(updateSourceUrl.value)
+            appUpdateState.value = result
+            when (result) {
+                is com.example.service.AppUpdateUiState.UpdateAvailable -> {
+                    addAuditLog("UPDATE_CHECK", "Znaleziono nową wersję aplikacji: v${result.release.versionName}")
+                    speak("Dostępna aktualizacja wersji ${result.release.versionName}")
+                }
+                is com.example.service.AppUpdateUiState.UpToDate -> {
+                    addAuditLog("UPDATE_CHECK", "Aplikacja aktualna: v${result.currentVersion}")
+                }
+                is com.example.service.AppUpdateUiState.Error -> {
+                    addAuditLog("UPDATE_CHECK_ERR", result.message)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun downloadAvailableUpdate() {
+        val current = appUpdateState.value
+        val release = when (current) {
+            is com.example.service.AppUpdateUiState.UpdateAvailable -> current.release
+            is com.example.service.AppUpdateUiState.ReadyToInstall -> current.release
+            else -> return
+        }
+        if (!refreshNetworkStatus()) {
+            appUpdateState.value = com.example.service.AppUpdateUiState.Error(
+                "Brak połączenia z internetem — przerwano pobieranie aktualizacji."
+            )
+            return
+        }
+
+        appUpdateState.value = com.example.service.AppUpdateUiState.Downloading(
+            release = release,
+            progressPercent = 0,
+            downloadedBytes = 0L,
+            totalBytes = release.apkSizeBytes ?: -1L
+        )
+        viewModelScope.launch {
+            val res = com.example.service.AppUpdateService.downloadApk(
+                context = getApplication(),
+                release = release,
+                onProgress = { pct, downloaded, total ->
+                    appUpdateState.value = com.example.service.AppUpdateUiState.Downloading(
+                        release = release,
+                        progressPercent = pct,
+                        downloadedBytes = downloaded,
+                        totalBytes = total
+                    )
+                }
+            )
+            res.onSuccess { (file, shaShort) ->
+                appUpdateState.value = com.example.service.AppUpdateUiState.ReadyToInstall(
+                    release = release,
+                    apkFilePath = file.absolutePath,
+                    sha256Short = shaShort
+                )
+                addAuditLog("UPDATE_DOWNLOADED", "Pobrano aktualizację v${release.versionName} (${shaShort})")
+                speak("Pobrano aktualizację. Zatwierdź instalację.")
+            }.onFailure { err ->
+                appUpdateState.value = com.example.service.AppUpdateUiState.Error(
+                    err.localizedMessage ?: "Błąd pobierania pliku APK."
+                )
+                addAuditLog("UPDATE_DOWNLOAD_ERR", err.localizedMessage ?: "Nieznany błąd pobierania")
+            }
+        }
+    }
+
+    fun launchConfirmedApkInstall(activityContext: Context): String? {
+        val ready = appUpdateState.value as? com.example.service.AppUpdateUiState.ReadyToInstall
+            ?: return "Najpierw pobierz paczkę aktualizacji APK."
+        val apkFile = File(ready.apkFilePath)
+        if (!apkFile.exists() || apkFile.length() < 1024L) {
+            appUpdateState.value = com.example.service.AppUpdateUiState.UpdateAvailable(ready.release)
+            return "Plik instalacyjny nie istnieje w pamięci podręcznej — pobierz go ponownie."
+        }
+        if (!com.example.service.AppUpdateService.canInstallPackages(activityContext)) {
+            runCatching {
+                activityContext.startActivity(
+                    com.example.service.AppUpdateService.buildUnknownSourcesSettingsIntent(activityContext)
+                )
+            }
+            return "Zezwól Androidowi na instalację aktualizacji z tej aplikacji w Ustawieniach, a następnie kliknij ponownie ZATWIERDŹ I ZAINSTALUJ."
+        }
+        return try {
+            val installIntent = com.example.service.AppUpdateService.buildInstallApkIntent(activityContext, apkFile)
+            activityContext.startActivity(installIntent)
+            addAuditLog("UPDATE_INSTALL_STARTED", "Uruchomiono instalator aktualizacji v${ready.release.versionName}")
+            null
+        } catch (e: Exception) {
+            "Nie udało się uruchomić instalatora systemu: ${e.localizedMessage ?: "brak obsługi"}"
+        }
+    }
+
+    fun openReleasePageInBrowser(context: Context, url: String) {
+        val clean = url.trim().ifBlank { com.example.service.AppUpdateService.DEFAULT_RELEASES_PAGE_URL }
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(context, "Nie można otworzyć przeglądarki: ${it.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 
