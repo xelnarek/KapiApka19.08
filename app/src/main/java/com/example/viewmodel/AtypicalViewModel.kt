@@ -61,7 +61,7 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private val _syncState = MutableStateFlow(
-        if (repository.isAvailable()) "OCZEKUJE NA SERWER" else "TYLKO LOKALNIE"
+        if (repository.isAvailable()) "OCZEKUJE NA SERWER" else "WYMAGA LOGOWANIA GOOGLE"
     )
     val syncState: StateFlow<String> = _syncState.asStateFlow()
 
@@ -327,7 +327,7 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
             return
         }
         if (!repository.isAvailable()) {
-            _syncState.value = "TYLKO LOKALNIE"
+            _syncState.value = "WYMAGA LOGOWANIA GOOGLE — kolejka lokalna zachowana"
             return
         }
         if (!hasInternet()) {
