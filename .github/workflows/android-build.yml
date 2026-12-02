@@ -22,12 +22,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s app/google-services.json ]; then
-            if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-              echo "::error::Missing app/google-services.json. Add the GOOGLE_SERVICES_JSON_BASE64 Actions secret; see docs/GOOGLE_SERVICES_CONFIG.md."
+            if [ -s config/firebase-android-google-services.json ]; then
+              cp config/firebase-android-google-services.json app/google-services.json
+              echo "Materialized Android Firebase config from tracked CI source."
+            elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            else
+              echo "::error::Missing Firebase Android config. Expected config/firebase-android-google-services.json or GOOGLE_SERVICES_JSON_BASE64."
               exit 1
             fi
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           fi
+          test -s app/google-services.json
           python3 -m json.tool app/google-services.json >/dev/null
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
