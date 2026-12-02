@@ -22,6 +22,16 @@ enum class GateStagingAgeSeverity { NORMAL, WARNING, OVERDUE }
 
 enum class GateDriverStatus { CHECKED_IN, AT_RAMP, CHECKED_OUT, BLOCKED }
 
+/** A blocked driver remains physically on site until an explicit checkout is recorded. */
+internal fun isGateDriverOnSite(status: GateDriverStatus): Boolean =
+    status == GateDriverStatus.CHECKED_IN ||
+        status == GateDriverStatus.AT_RAMP ||
+        status == GateDriverStatus.BLOCKED
+
+/** Compare plates without separators so "DW 12345", "DW-12345" and "DW12345" are equivalent. */
+internal fun normalizeGateLicensePlate(value: String): String =
+    value.uppercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+
 enum class GatePhotoCategory(val label: String) {
     ON_TRUCK("Zdjęcie na aucie"),
     IN_WAREHOUSE("Zdjęcie na magazynie"),
