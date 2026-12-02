@@ -66,8 +66,8 @@ for (const file of ["app/src/main/assets/admin_panel.html", "app/build_glass_wms
     file + " must explain why it does not fall back to another Firestore database");
   assert.ok(content.includes("Never invent warehouse records"),
     file + " must not display fabricated sample warehouse records in offline mode");
-  assert.ok(!content.includes("JJD0000302910192801"),
-    file + " still contains the old fabricated DHL sample record");
+  assert.ok(!content.includes('id: "JJD0000302910192801"'),
+    file + " still seeds the old fabricated DHL sample record (a textbox placeholder is allowed)");
 }
 
 const standalonePanel = read("app/KapiKluska_Web_Admin_Standalone.html");
