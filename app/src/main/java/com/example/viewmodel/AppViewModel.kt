@@ -1,16 +1,5 @@
 package com.example.viewmodel
 
-/**
- * Presence heartbeat is scoped to an active warehouse operator session, not merely
- * to a persisted Firebase device session.
- */
-internal fun shouldSendPresenceHeartbeat(
-    operatorLoggedIn: Boolean,
-    networkOnline: Boolean,
-    cloudSessionActive: Boolean,
-    firestoreAvailable: Boolean
-): Boolean = operatorLoggedIn && networkOnline && cloudSessionActive && firestoreAvailable
-
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -63,6 +52,17 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * Presence heartbeat is scoped to an active warehouse operator session, not merely
+ * to a persisted Firebase device session.
+ */
+internal fun shouldSendPresenceHeartbeat(
+    operatorLoggedIn: Boolean,
+    networkOnline: Boolean,
+    cloudSessionActive: Boolean,
+    firestoreAvailable: Boolean
+): Boolean = operatorLoggedIn && networkOnline && cloudSessionActive && firestoreAvailable
 
 data class ScanStatus(
     val title: String = "CZEKAM NA SKAN",
