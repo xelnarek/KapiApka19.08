@@ -494,9 +494,21 @@ function waitForCollectionDocument(collectionRef, documentId, predicate, label, 
   });
 }
 
-test("Authenticated T1/MRN and GATE snapshot listeners receive remote changes without polling", { timeout: 15000 }, async () => {
-  const writerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const observerDb = testEnv.authenticatedContext(BOB_UID).firestore();
+test("Google-authenticated T1/MRN and GATE snapshot listeners receive remote changes without polling", { timeout: 15000 }, async () => {
+  const writerDb = testEnv.authenticatedContext(ALICE_UID, {
+    firebase: { sign_in_provider: "google.com" },
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const observerDb = testEnv.authenticatedContext(BOB_UID, {
+    firebase: { sign_in_provider: "google.com" },
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  const anonymousDb = testEnv.authenticatedContext("t1_anonymous_device", {
+    firebase: { sign_in_provider: "anonymous" },
+  }).firestore();
+  await assertFails(anonymousDb.collection("atypical_records").get());
   const nowMs = Date.now();
   const pastTimestamp = new Date(nowMs - 1000);
 

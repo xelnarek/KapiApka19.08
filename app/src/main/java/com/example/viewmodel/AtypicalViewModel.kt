@@ -61,7 +61,7 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private val _syncState = MutableStateFlow(
-        if (repository.isAvailable()) "OCZEKUJE NA SERWER" else "TYLKO LOKALNIE"
+        if (repository.isAvailable()) "OCZEKUJE NA SERWER" else "WYMAGA LOGOWANIA GOOGLE"
     )
     val syncState: StateFlow<String> = _syncState.asStateFlow()
 
@@ -119,8 +119,26 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
             networkCallbackRegistered = false
         }
 
+        // Keep T1's auth state explicit: anonymous terminal sessions are not a Google operator.
+        // On Google sign-in/out, update the status immediately and resume the persistent outbox.
+        viewModelScope.launch {
+            isCloudAuthenticated.collect { googleAuthenticated ->
+                if (!googleAuthenticated) {
+                    serverSnapshotConfirmed = false
+                    _syncError.value = ""
+                    if (cloudEnabled) {
+                        _syncState.value = "WYMAGA LOGOWANIA GOOGLE — kolejka lokalna zachowana"
+                    }
+                } else if (cloudEnabled) {
+                    _syncError.value = ""
+                    _syncState.value = "ŁĄCZENIE Z FIRESTORE"
+                    synchronizePending()
+                }
+            }
+        }
+
         // Start observing before Google auth is restored. The repository waits for a
-        // valid session and reattaches automatically after sign-in.
+        // valid Google session and reattaches automatically after sign-in.
         viewModelScope.launch {
             repository.observeRecords()
                 .catch { error ->
@@ -327,7 +345,7 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
             return
         }
         if (!repository.isAvailable()) {
-            _syncState.value = "TYLKO LOKALNIE"
+            _syncState.value = "WYMAGA LOGOWANIA GOOGLE — kolejka lokalna zachowana"
             return
         }
         if (!hasInternet()) {

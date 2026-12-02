@@ -22,6 +22,14 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 /**
+ * T1/MRN cloud access is bound to a real Google Firebase session.
+ * Anonymous device sessions remain available to other warehouse modules,
+ * but they must not suppress the explicit Google sign-in action in T1.
+ */
+internal fun hasGoogleFirebaseSession(uid: String?, isAnonymous: Boolean): Boolean =
+    !uid.isNullOrBlank() && !isAnonymous
+
+/**
  * Isolated repository for the T1 / MRN register.
  * It never reads or writes the standard "packages" collection.
  */
@@ -44,23 +52,25 @@ class AtypicalRepository {
             return@callbackFlow
         }
         val initialUser = auth.currentUser
-        trySend(initialUser != null && initialUser.uid.isNotBlank())
+        trySend(hasGoogleFirebaseSession(initialUser?.uid, initialUser?.isAnonymous ?: true))
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
-            trySend(user != null && user.uid.isNotBlank())
+            trySend(hasGoogleFirebaseSession(user?.uid, user?.isAnonymous ?: true))
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
     /**
-     * Cloud mode requires an active Firebase Authentication session.
-     * Local-only operator sessions remain usable and keep their outbox locally.
+     * T1/MRN synchronizes only while a non-anonymous Google Firebase user is active.
+     * Local-only operator sessions and anonymous terminal sessions keep their outbox locally.
      */
     fun isAvailable(): Boolean {
         if (firestore == null) return false
         return runCatching {
-            FirebaseAuth.getInstance().currentUser?.let { it.uid.isNotBlank() } == true
+            FirebaseAuth.getInstance().currentUser?.let {
+                hasGoogleFirebaseSession(it.uid, it.isAnonymous)
+            } == true
         }.getOrDefault(false)
     }
 

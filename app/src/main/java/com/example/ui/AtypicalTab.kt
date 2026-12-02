@@ -252,7 +252,7 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Aktywuj", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("ZALOGUJ GOOGLE", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Text(
