@@ -401,14 +401,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val apiKeyStatus: StateFlow<String> = combine(isCloudOnline, cloudAuthUid) { cloudEnabled, uid ->
         when {
             !cloudEnabled -> "TYLKO LOKALNIE"
-            uid.isNullOrBlank() -> "WYMAGA LOGOWANIA GOOGLE"
-            else -> "FIRESTORE OK"
+            uid.isNullOrBlank() -> "WYMAGA SESJI FIREBASE"
+            else -> "SESJA FIREBASE AKTYWNA"
         }
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
         if (!isCloudOnline.value) "TYLKO LOKALNIE"
-        else if (repository.isAvailable()) "FIRESTORE OK" else "WYMAGA LOGOWANIA GOOGLE"
+        else if (repository.isAvailable()) "SESJA FIREBASE AKTYWNA" else "WYMAGA SESJI FIREBASE"
     )
 
     val cloudConnectionStatus: StateFlow<String> = combine(
@@ -1071,17 +1071,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun switchFirestoreDatabase(): String {
-        val next = repository.switchDatabase()
+    /**
+     * Retries the queues against the one configured Firestore database.
+     * It never changes database: named/default failover would split the warehouse data.
+     */
+    fun retryCloudSync() {
+        refreshNetworkStatus()
         _firestoreServerConfirmed.value = false
         viewModelScope.launch {
-            repository.ensureWarehouseSession()
-            if (isCloudActive() && _networkAvailable.value) {
-                repository.updateUserPresence(activeUser.value, devicePresenceId)
-                syncPendingLocalPackages()
+            syncQueueRepository.resetBackoffForReconnect()
+            if (!isCloudOnline.value) {
+                packageSyncStatus.value = "Tryb lokalny — synchronizacja Firebase jest wyłączona"
+                return@launch
             }
+            if (!_networkAvailable.value) {
+                packageSyncStatus.value = "Brak sieci — kolejka Room PACZKI pozostaje zachowana"
+                return@launch
+            }
+            if (cloudAuthUid.value.isNullOrBlank()) {
+                packageSyncStatus.value = "Oczekiwanie na sesję Firebase — dane pozostają lokalnie"
+                repository.ensureWarehouseSession()
+                return@launch
+            }
+            repository.updateUserPresence(activeUser.value, devicePresenceId)
+            syncPendingLocalPackages()
+            flushAuxiliaryQueues()
         }
-        return next
     }
 
     fun getActiveFirestoreDatabaseName(): String {

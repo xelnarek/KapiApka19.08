@@ -437,8 +437,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                                                     )
                                                 }
                                             } else if (cloudConnectionStatus == "RECONNECTING" && isNetworkOnline) {
-                                                val next = viewModel.switchFirestoreDatabase()
-                                                Toast.makeText(context, "Przełączono bazę Firestore: $next", Toast.LENGTH_SHORT).show()
+                                                viewModel.retryCloudSync()
+                                                Toast.makeText(context, "Ponowiono synchronizację z Firebase", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 viewModel.toggleCloudOnlineMode()
                                             }
@@ -495,12 +495,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                                             )
                                             TextButton(
                                                 onClick = {
-                                                    val next = viewModel.switchFirestoreDatabase()
-                                                    Toast.makeText(context, "Przełączono bazę: $next", Toast.LENGTH_SHORT).show()
+                                                    viewModel.retryCloudSync()
+                                                    Toast.makeText(context, "Ponowiono synchronizację z Firebase", Toast.LENGTH_SHORT).show()
                                                 },
                                                 modifier = Modifier.height(32.dp)
                                             ) {
-                                                Text("PRZEŁĄCZ BAZĘ", color = NeonB25, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                Text("PONÓW SYNCHRONIZACJĘ", color = NeonB25, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }

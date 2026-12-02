@@ -84,6 +84,13 @@ jobs:
           PY
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KapiKluska-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Prepare stable release signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: release-signing
@@ -182,5 +189,5 @@ jobs:
           java-version: '21'
       - name: Install pinned Firebase test tools
         run: npm install --no-save --no-package-lock firebase@13.4.0 firebase-tools@15.37.0 @firebase/rules-unit-testing@6.0.0
-      - name: Run Firestore security rules tests in emulator
-        run: npx --no-install firebase emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+      - name: Run Firestore and Storage security rules tests in emulators
+        run: npx --no-install firebase emulators:exec --only firestore,storage --project demo-no-project "node --test firestore.test.js storage.test.js"

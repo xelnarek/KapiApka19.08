@@ -42,20 +42,21 @@ class GateCloudSyncRepository(context: Context) {
         get() = com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
     private val storage: FirebaseStorage = FirebaseStorage.getInstance()
 
-    fun isSignedInNonAnonymous(): Boolean {
-        val user = auth.currentUser
-        return user != null && user.uid.isNotBlank()
+    /** True for Google accounts and Firebase anonymous warehouse-device sessions. */
+    fun hasAuthenticatedSession(): Boolean =
+        auth.currentUser?.uid?.isNotBlank() == true
+
+    private fun cloudIdentityLabel(user: com.google.firebase.auth.FirebaseUser?): String? {
+        if (user == null || user.uid.isBlank()) return null
+        return if (user.isAnonymous) "SESJA MAGAZYNOWA" else (user.email ?: user.displayName ?: user.uid)
     }
 
-    fun currentSignedInEmail(): String? {
-        val user = auth.currentUser ?: return null
-        return user.email ?: user.displayName ?: user.uid
-    }
+    fun currentSignedInEmail(): String? = cloudIdentityLabel(auth.currentUser)
 
     fun authStateFlow(): Flow<String?> = callbackFlow {
+        trySend(cloudIdentityLabel(auth.currentUser))
         val listener = FirebaseAuth.AuthStateListener { fa ->
-            val u = fa.currentUser
-            trySend(if (u != null && u.uid.isNotBlank()) (u.email ?: u.displayName ?: u.uid) else null)
+            trySend(cloudIdentityLabel(fa.currentUser))
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
@@ -67,8 +68,8 @@ class GateCloudSyncRepository(context: Context) {
      */
     suspend fun flushOutboxAndPhotos(store: GateStore): GateResult<String> = withContext(Dispatchers.IO) {
         val user = auth.currentUser
-        if (user == null || user.isAnonymous) {
-            return@withContext GateResult.Error("Połącz konto Google, aby wysłać zmiany GATE do chmury.")
+        if (user == null || user.uid.isBlank()) {
+            return@withContext GateResult.Error("Brak aktywnej sesji Firebase — włącz połączenie z chmurą, aby wysłać zmiany GATE.")
         }
         val uid = user.uid
         try {
@@ -90,12 +91,12 @@ class GateCloudSyncRepository(context: Context) {
 
     /**
      * Subscribes to all 8 GATE Firestore collections in real time via first-party Query.snapshots().
-     * Never attaches listeners when unauthenticated or anonymous.
+     * Never attaches listeners without Firebase Auth; anonymous warehouse sessions are valid.
      * Re-merges cached child collections whenever parent deliveries/dispatches update so FK
      * constraints never drop rows on out-of-order initial snapshots.
      */
     fun observeRealtimeUpdates(store: GateStore): Flow<GateRealtimeUpdate> {
-        if (!isSignedInNonAnonymous()) {
+        if (!hasAuthenticatedSession()) {
             return flowOf(
                 GateRealtimeUpdate(
                     isConnected = false,
@@ -257,7 +258,7 @@ class GateCloudSyncRepository(context: Context) {
             // Recover queued GATE writes even when one snapshot listener is still reconnecting.
             while (currentCoroutineContext().isActive) {
                 val user = auth.currentUser
-                if (user != null && !user.isAnonymous) {
+                if (user != null && user.uid.isNotBlank()) {
                     try {
                         val (pushedOps, uploadedPhotos, _) = pushOutboxAndPhotosInternal(store, user.uid)
                         if (pushedOps > 0 || uploadedPhotos > 0) {
@@ -400,8 +401,8 @@ class GateCloudSyncRepository(context: Context) {
 
     suspend fun syncNow(store: GateStore): GateResult<String> = withContext(Dispatchers.IO) {
         val user = auth.currentUser
-        if (user == null || user.isAnonymous) {
-            return@withContext GateResult.Error("Połącz konto Google, aby zsynchronizować dane GATE z chmurą.")
+        if (user == null || user.uid.isBlank()) {
+            return@withContext GateResult.Error("Brak aktywnej sesji Firebase — nie można zsynchronizować danych GATE.")
         }
         val uid = user.uid
 
@@ -463,7 +464,7 @@ class GateCloudSyncRepository(context: Context) {
 
     suspend fun ensurePhotoLocalFile(store: GateStore, photo: GatePhoto): File? = withContext(Dispatchers.IO) {
         resolveGatePhotoFile(appContext, photo.relativePath)?.let { return@withContext it }
-        if (!isSignedInNonAnonymous()) return@withContext null
+        if (!hasAuthenticatedSession()) return@withContext null
         val storagePath = photo.storagePath?.takeIf { it.isNotBlank() }
             ?: buildGateStoragePath(photo.deliveryId, photo.id)
         return@withContext try {

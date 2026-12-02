@@ -39,43 +39,52 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated users cannot read or write, while warehouse worker sessions can", async () => {
+test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sync GATE data but cannot administer roles", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const workerDb = testEnv.authenticatedContext("worker_dual_app_1", {
+  const workerUid = "worker_dual_app_1";
+  const workerDb = testEnv.authenticatedContext(workerUid, {
     firebase: { sign_in_provider: "anonymous" },
   }).firestore();
-  const nowTs = new Date(Date.now() - 1000);
+  const nowMs = Date.now();
+  const nowTs = new Date(nowMs - 1000);
 
   await assertFails(unauthDb.collection("gate_deliveries").get());
   await assertSucceeds(workerDb.collection("gate_deliveries").get());
+
   await assertFails(
-    unauthDb.collection("gate_deliveries").doc("del-1").set({
-      reference: "AWZ-1",
-      kind: "IMPORT",
-      supplier: "Trans",
-      plannedUnits: 5,
-      alley: "ML-10",
-      notes: "",
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      createdByUid: "anon_1",
-      updatedByUid: "anon_1",
-      serverCreatedAt: nowTs,
-      serverUpdatedAt: nowTs,
+    unauthDb.collection("gate_deliveries").doc("del-unauth").set({
+      reference: "AWZ-1", kind: "IMPORT", supplier: "Trans",
+      plannedUnits: 5, alley: "ML-10", notes: "",
+      createdAt: nowMs, updatedAt: nowMs,
+      createdByUid: "unauth", updatedByUid: "unauth",
+      serverCreatedAt: nowTs, serverUpdatedAt: nowTs,
     })
   );
+
+  await assertSucceeds(
+    workerDb.collection("gate_deliveries").doc("del-anon-worker").set({
+      reference: "AWZ-1", kind: "IMPORT", supplier: "Trans",
+      plannedUnits: 5, alley: "ML-10", notes: "",
+      createdAt: nowMs, updatedAt: nowMs,
+      createdByUid: workerUid, updatedByUid: workerUid,
+      serverCreatedAt: nowTs, serverUpdatedAt: nowTs,
+    })
+  );
+
   await assertFails(
-    unauthDb.collection("gate_units").doc("unit-1").set({
-      deliveryId: "del-1",
-      externalCode: "0001596257",
-      unitType: "PALETA",
-      state: "IN_STAGING",
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      createdByUid: "unauth",
-      updatedByUid: "unauth",
-      serverCreatedAt: nowTs,
-      serverUpdatedAt: nowTs,
+    workerDb.collection("gate_user_roles").doc("role-anon-worker").set({
+      username: "Operator", roles: ["RECEIVING"],
+      updatedAt: nowMs, updatedByUid: workerUid, serverUpdatedAt: nowTs,
+    })
+  );
+
+  await assertFails(
+    unauthDb.collection("gate_units").doc("unit-unauth").set({
+      deliveryId: "del-anon-worker", externalCode: "0001596257",
+      unitType: "PALETA", state: "IN_STAGING",
+      createdAt: nowMs, updatedAt: nowMs,
+      createdByUid: "unauth", updatedByUid: "unauth",
+      serverCreatedAt: nowTs, serverUpdatedAt: nowTs,
     })
   );
 });
