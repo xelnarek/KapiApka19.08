@@ -187,7 +187,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
-      - name: Prepare stable release signing key
+      - name: Prepare compatible APK signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: release-signing
         shell: bash
@@ -196,19 +196,38 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
+            KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload >/dev/null
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_PATH"
+              echo "STORE_PASSWORD=$STORE_PASSWORD"
+              echo "KEY_ALIAS=upload"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
             echo "release_enabled=true" >> "$GITHUB_OUTPUT"
+            echo "release_key_source=dedicated" >> "$GITHUB_OUTPUT"
+            echo "Validated dedicated release signing key."
+          elif [ "${{ steps.kapi-debug-signing.outputs.debug_signing_configured }}" = "true" ]; then
+            test -s "$KAPI_DEBUG_KEYSTORE_PATH"
+            {
+              echo "KEYSTORE_PATH=$KAPI_DEBUG_KEYSTORE_PATH"
+              echo "STORE_PASSWORD=$KAPI_DEBUG_STORE_PASSWORD"
+              echo "KEY_ALIAS=$KAPI_DEBUG_KEY_ALIAS"
+              echo "KEY_PASSWORD=$KAPI_DEBUG_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "release_enabled=true" >> "$GITHUB_OUTPUT"
+            echo "release_key_source=original-kapi" >> "$GITHUB_OUTPUT"
+            echo "Using original KapiKluska signer for compatible sideload APK."
           else
             echo "release_enabled=false" >> "$GITHUB_OUTPUT"
-            echo "No stable Android signing key configured; OAuth-compatible release APK will not be published."
+            echo "No compatible signing key configured; signed APK will not be published."
           fi
       - name: Build signed release APK
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled == 'true'
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease
       - name: Verify release APK Google OAuth certificate
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.release-signing.outputs.release_enabled == 'true'
@@ -243,9 +262,23 @@ jobs:
           raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
           PY
           )"
+          echo "actual_sha1=$ACTUAL_SHA1" >> "$GITHUB_OUTPUT"
+          echo "actual_sha256=$ACTUAL_SHA256" >> "$GITHUB_OUTPUT"
+          echo "expected_sha1=$EXPECTED_SHA1" >> "$GITHUB_OUTPUT"
           if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
             echo "oauth_match=true" >> "$GITHUB_OUTPUT"
             echo "Release signer matches Firebase Android OAuth certificate."
+            {
+              echo "### Compatible APK signing check: PASS"
+              echo "Signer SHA-1: `$ACTUAL_SHA1`"
+              echo "Signer SHA-256: `$ACTUAL_SHA256`"
+              echo "Both fingerprints have been extracted from the built APK; SHA-1 matches the Android OAuth client."
+              if [ "${{ steps.release-signing.outputs.release_key_source }}" = "original-kapi" ]; then
+                echo "Signing identity: original KapiKluska debug certificate; artifact is for private sideloading and in-place updates only."
+              else
+                echo "Signing identity: dedicated release key; it matches the Android OAuth SHA-1 registered for this package."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "oauth_match=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Release APK not published: signer SHA-1 $ACTUAL_SHA1 does not match Firebase OAuth SHA-1 $EXPECTED_SHA1."
@@ -258,11 +291,11 @@ jobs:
               echo "Register the correct SHA-1 in Firebase/Google Cloud or provide the matching signing keystore."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Upload OAuth-compatible release APK
+      - name: Upload verified compatible APK
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.oauth-cert.outputs.oauth_match == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: KapiKluska-release-apk
+          name: KapiKluska-compatible-sideload-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -272,9 +305,10 @@ jobs:
         run: |
           {
             echo "### APK not published"
-            echo "Android unit tests and debug compilation completed, but no signed release APK was published. Debug APK OAuth compatibility is reported by the separate certificate-check step."
-            echo "Add GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` for the established signing keystore (alias: `upload`)."
-            echo "The signing SHA-1 must match the Android OAuth certificate in `app/google-services.json`."
+            echo "Android unit tests and debug compilation completed, but no signed compatible APK was published."
+            echo "Preferred: configure the established original KapiKluska key as `KAPI_DEBUG_KEYSTORE_BASE64` (plus optional KAPI_DEBUG password/alias secrets)."
+            echo "Alternative: configure `ANDROID_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` for a dedicated key whose SHA-1 is identical to the already registered Android OAuth certificate."
+            echo "Never use a different key if the APK must update the existing installation; the artifact is uploaded only after the actual APK signer SHA-1 matches Firebase Android OAuth."
           } >> "$GITHUB_STEP_SUMMARY"
 
   firestore-rules:
