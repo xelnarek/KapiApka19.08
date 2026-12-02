@@ -15,6 +15,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify tracked Firebase config source
+        run: |
+          git ls-files --error-unmatch config/firebase-android-google-services.json
+          test -s config/firebase-android-google-services.json
       - name: Materialize Firebase Android config
         shell: bash
         env:
