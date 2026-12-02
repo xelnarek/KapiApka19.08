@@ -458,4 +458,58 @@ class SecurityAndVoiceAuditTest {
         store.clear()
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
     }
+
+    @Test
+    fun `AppViewModel defaults workspace and IMAP email to Xelnarek at gmail and preserves across cloud disconnect`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
+        prefs.edit().remove("active_user_email").remove("imap_user").commit()
+
+        val viewModel = AppViewModel(application)
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, viewModel.userEmail.value)
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, viewModel.imapUser.value)
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, prefs.getString("active_user_email", null))
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, prefs.getString("imap_user", null))
+
+        viewModel.setUserEmail("other@example.com")
+        assertEquals("other@example.com", viewModel.userEmail.value)
+
+        viewModel.disconnectGoogleCloud()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, viewModel.userEmail.value)
+        assertEquals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, prefs.getString("active_user_email", null))
+    }
+
+    @Test
+    fun `GeminiService accepts AQ prefix keys and resolves effective key cleanly`() {
+        val sampleAqKey = "AQ.Ab8SampleIntegrationKey123456"
+        assertFalse(com.example.service.isPlaceholderKey(sampleAqKey))
+        assertEquals(sampleAqKey, com.example.service.cleanGeminiKey("  '$sampleAqKey' "))
+        assertEquals(sampleAqKey, com.example.service.getEffectiveApiKey(sampleAqKey))
+        assertTrue(com.example.service.isPlaceholderKey("YOUR_GEMINI_API_KEY"))
+    }
+
+    @Test
+    fun `AppViewModel seeds SecureVault from non-placeholder BuildConfig keys when empty`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        application.getSharedPreferences("dta_secure_vault", Context.MODE_PRIVATE).edit().clear().commit()
+        application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE).edit()
+            .remove("gemini_api_key")
+            .remove("openai_api_key")
+            .commit()
+
+        val viewModel = AppViewModel(application)
+        val vault = SecureVault(application)
+        val buildGemini = BuildConfig.GEMINI_API_KEY.trim()
+        val buildOpenAi = BuildConfig.OPENAI_API_KEY.trim()
+
+        if (buildGemini.isNotBlank() && !com.example.service.isPlaceholderKey(buildGemini)) {
+            assertEquals(buildGemini, viewModel.geminiApiKey.value)
+            assertEquals(buildGemini, vault.getSecret(SecureVault.KEY_GEMINI_API))
+        }
+        if (buildOpenAi.isNotBlank() && !OpenAiService.isPlaceholderKey(buildOpenAi)) {
+            assertEquals(buildOpenAi, viewModel.openAiKey.value)
+            assertEquals(buildOpenAi, vault.getSecret(SecureVault.KEY_OPENAI_API))
+        }
+    }
 }

@@ -239,7 +239,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
             attemptSilentGoogleSignIn(
                 context = context,
                 onSuccess = { _, email ->
-                    if (!email.isNullOrBlank() && viewModel.userEmail.value.isNullOrBlank()) {
+                    if (!email.isNullOrBlank()) {
                         viewModel.setUserEmail(email)
                     }
                 },
@@ -359,7 +359,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                                 performGoogleSignIn(
                                                     context = context,
                                                     onSuccess = { _, email ->
-                                                        if (!email.isNullOrBlank() && viewModel.userEmail.value.isNullOrBlank()) {
+                                                        if (!email.isNullOrBlank()) {
                                                             viewModel.setUserEmail(email)
                                                         }
                                                         android.widget.Toast.makeText(context, "Chmura Google LIVE aktywna", android.widget.Toast.LENGTH_SHORT).show()

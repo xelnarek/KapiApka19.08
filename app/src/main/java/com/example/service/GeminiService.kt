@@ -104,8 +104,18 @@ interface GeminiApiService {
     ): GenerateContentResponse
 }
 
+interface VertexExpressApiService {
+    @POST("v1/publishers/google/models/{model}:generateContent")
+    suspend fun generateContent(
+        @Path("model") model: String,
+        @retrofit2.http.Header("x-goog-api-key") apiKey: String,
+        @Body request: GenerateContentRequest
+    ): GenerateContentResponse
+}
+
 object GeminiClient {
     private const val BASE_URL = "https://generativelanguage.googleapis.com/"
+    private const val VERTEX_EXPRESS_BASE_URL = "https://aiplatform.googleapis.com/"
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -113,14 +123,54 @@ object GeminiClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private val jsonFormat = Json { ignoreUnknownKeys = true }
+
     val service: GeminiApiService by lazy {
-        val json = Json { ignoreUnknownKeys = true }
         Retrofit.Builder()
             .baseUrl(BASE_URL)
             .client(okHttpClient)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(jsonFormat.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(GeminiApiService::class.java)
+    }
+
+    val vertexExpressService: VertexExpressApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(VERTEX_EXPRESS_BASE_URL)
+            .client(okHttpClient)
+            .addConverterFactory(jsonFormat.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(VertexExpressApiService::class.java)
+    }
+}
+
+private suspend fun generateWithConfiguredKey(
+    apiKey: String,
+    model: String,
+    request: GenerateContentRequest
+): Pair<GenerateContentResponse, String> {
+    return try {
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            GeminiClient.service.generateContent(
+                model = model,
+                apiKey = apiKey,
+                request = request
+            )
+        }
+        response to "GEMINI API"
+    } catch (e: retrofit2.HttpException) {
+        if (apiKey.startsWith("AQ.", ignoreCase = true) && e.code() in setOf(400, 401, 403, 404)) {
+            val vertexResponse = withTimeout(AI_TIMEOUT_MS) {
+                GeminiClient.vertexExpressService.generateContent(
+                    model = model,
+                    apiKey = apiKey,
+                    request = request
+                )
+            }
+            vertexResponse to "GEMINI VERTEX EXPRESS"
+        } else {
+            throw e
+        }
     }
 }
 
@@ -328,79 +378,67 @@ private fun parseVisionJsonItems(
 
 suspend fun testGeminiApiKey(customApiKey: String = ""): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
-    if (apiKey.isEmpty()) {
-        // Use provisioned Firebase AI Logic (no client API key required)
-        return@withContext try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                FirebaseGeminiModels.flashModel.generateContent("Odpowiedz jedno słowo: OK")
-            }
-            val reply = response.text?.trim().orEmpty()
-            if (reply.isNotBlank()) {
-                Pair(true, "FIREBASE AI LOGIC OK (gemini-3.8-flash — bez klucza API, odpowiedź: $reply)")
-            } else {
-                Pair(false, "Firebase AI Logic zwróciło pustą odpowiedź.")
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Firebase AI Logic test timed out", e)
-            Pair(false, "Przekroczono limit czasu połączenia z Firebase AI Logic (60s).")
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI Logic test failed", e)
-            Pair(false, "Błąd Firebase AI Logic: ${e.localizedMessage ?: e.message ?: "sprawdź połączenie"}")
-        }
-    }
-
-    if (apiKey.startsWith("AQ.", ignoreCase = true) || apiKey.startsWith("AQ-", ignoreCase = true)) {
-        return@withContext Pair(
-            false,
-            "Podany klucz (zaczyna się od 'AQ.') to token OAuth lub konto usługi z błędem w GCP. Wyczyść pole klucza, aby użyć wbudowanego Firebase AI Logic (gemini-3.8-flash), lub podaj klucz 'AIzaSy...'."
-        )
-    }
-
-    val request = GenerateContentRequest(
-        contents = listOf(
-            Content(parts = listOf(Part(text = "Odpowiedz jedno słowo: OK")))
-        )
-    )
-
-    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
     var lastErrorDetail = ""
 
-    for (model in modelsToTry) {
-        try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                GeminiClient.service.generateContent(
-                    model = model,
+    if (apiKey.isNotEmpty()) {
+        val request = GenerateContentRequest(
+            contents = listOf(
+                Content(parts = listOf(Part(text = "Odpowiedz jedno słowo: OK")))
+            )
+        )
+        val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+
+        for (model in modelsToTry) {
+            try {
+                val (response, endpointLabel) = generateWithConfiguredKey(
                     apiKey = apiKey,
+                    model = model,
                     request = request
                 )
+                val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim() ?: ""
+                if (reply.isNotBlank()) {
+                    return@withContext Pair(true, "$endpointLabel OK (Model: $model, Odpowiedź: $reply)")
+                }
+            } catch (ce: CancellationException) {
+                if (ce !is TimeoutCancellationException) throw ce
+                lastErrorDetail = "Przekroczono limit czasu (60s)"
+            } catch (e: retrofit2.HttpException) {
+                lastErrorDetail = extractGoogleErrorMessage(e)
+            } catch (e: Exception) {
+                Log.e(TAG, "Configured Gemini key test failed for model=$model", e)
+                lastErrorDetail = e.localizedMessage ?: e.message ?: "Błąd sieci"
             }
-            val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim() ?: ""
-            if (reply.isNotBlank()) {
-                return@withContext Pair(true, "GEMINI API OK (Model: $model, Odpowiedź: $reply)")
-            }
-        } catch (ce: CancellationException) {
-            if (ce !is TimeoutCancellationException) throw ce
-            lastErrorDetail = "Przekroczono limit czasu (60s)"
-        } catch (e: retrofit2.HttpException) {
-            val errorMsg = extractGoogleErrorMessage(e)
-            lastErrorDetail = errorMsg
-            val code = e.code()
-            if (code == 404) {
-                continue
-            } else if (code == 401) {
-                return@withContext Pair(false, "Błąd z Google API: $errorMsg")
-            } else {
-                return@withContext Pair(false, "Błąd z Google API: $errorMsg")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Custom API key test failed", e)
-            lastErrorDetail = e.localizedMessage ?: e.message ?: "Błąd sieci"
         }
     }
 
-    Pair(false, "Nie udało się nawiązać połączenia. Ostatni komunikat: $lastErrorDetail")
+    // Primary / fallback path via provisioned Firebase AI Logic (gemini-3.8-flash)
+    return@withContext try {
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            FirebaseGeminiModels.flashModel.generateContent("Odpowiedz jedno słowo: OK")
+        }
+        val reply = response.text?.trim().orEmpty()
+        if (reply.isNotBlank()) {
+            val detail = if (lastErrorDetail.isBlank()) {
+                "FIREBASE AI LOGIC OK (gemini-3.8-flash, odpowiedź: $reply)"
+            } else {
+                "FIREBASE AI LOGIC OK (gemini-3.8-flash — aktywne połączenie rezerwowe, odpowiedź: $reply; klucz: $lastErrorDetail)"
+            }
+            Pair(true, detail)
+        } else {
+            val suffix = if (lastErrorDetail.isNotBlank()) " Ostatni komunikat klucza: $lastErrorDetail" else ""
+            Pair(false, "Firebase AI Logic zwróciło pustą odpowiedź.$suffix")
+        }
+    } catch (e: TimeoutCancellationException) {
+        Log.e(TAG, "Firebase AI Logic test timed out", e)
+        Pair(false, "Przekroczono limit czasu połączenia z Gemini 3.8 (60s).")
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.e(TAG, "Firebase AI Logic test failed", e)
+        val fbErr = e.localizedMessage ?: e.message ?: "sprawdź połączenie"
+        val keyHint = if (lastErrorDetail.isNotBlank()) " | REST: $lastErrorDetail" else ""
+        Pair(false, "Błąd Gemini 3.8 / Firebase AI Logic: $fbErr$keyHint")
+    }
 }
 
 data class ImageAnalysisResult(
@@ -478,37 +516,8 @@ suspend fun analyzePackageImageWithDebug(
         Log.e(TAG, "Local MLKit OCR failed", e)
     }
 
-    if (apiKey.isEmpty()) {
-        // Primary Cloud AI path: Firebase AI Logic (gemini-3.8-flash structured JSON)
-        try {
-            val scaled = scaleBitmapForOcr(bitmap, 1600)
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                FirebaseGeminiModels.visionStructuredModel.generateContent(
-                    content {
-                        image(scaled)
-                        text(VISION_LOGISTICS_PROMPT)
-                    }
-                )
-            }
-            if (scaled !== bitmap && !scaled.isRecycled) {
-                scaled.recycle()
-            }
-            val jsonText = response.text
-            if (!jsonText.isNullOrBlank()) {
-                val parsed = parseVisionJsonItems(jsonText, localOcrEntries)
-                if (parsed.isNotEmpty()) {
-                    return@withContext ImageAnalysisResult(items = parsed, debugReport = debugReport)
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Firebase AI Logic vision timed out", e)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI Logic vision failed", e)
-        }
-    } else {
-        // Backwards-compatible custom API key path
+    if (apiKey.isNotEmpty()) {
+        // Configured API key path (supports AQ. and AIza keys with gemini-3.8-flash)
         val schema = buildJsonObject {
             put("type", "ARRAY")
             putJsonObject("items") {
@@ -546,13 +555,11 @@ suspend fun analyzePackageImageWithDebug(
         val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
         for (model in modelsToTry) {
             try {
-                val response = withTimeout(AI_TIMEOUT_MS) {
-                    GeminiClient.service.generateContent(
-                        model = model,
-                        apiKey = apiKey,
-                        request = request
-                    )
-                }
+                val (response, _) = generateWithConfiguredKey(
+                    apiKey = apiKey,
+                    model = model,
+                    request = request
+                )
                 val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: "[]"
                 val parsed = parseVisionJsonItems(text, localOcrEntries)
                 if (parsed.isNotEmpty()) {
@@ -560,11 +567,40 @@ suspend fun analyzePackageImageWithDebug(
                 }
             } catch (ce: CancellationException) {
                 if (ce !is TimeoutCancellationException) throw ce
-                Log.e(TAG, "Custom API key vision timed out", ce)
+                Log.e(TAG, "Configured API key vision timed out", ce)
             } catch (e: Exception) {
-                Log.e(TAG, "Custom API key vision failed for model=$model", e)
+                Log.e(TAG, "Configured API key vision failed for model=$model", e)
             }
         }
+    }
+
+    // Cloud AI via Firebase AI Logic (gemini-3.8-flash structured JSON)
+    try {
+        val scaled = scaleBitmapForOcr(bitmap, 1600)
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            FirebaseGeminiModels.visionStructuredModel.generateContent(
+                content {
+                    image(scaled)
+                    text(VISION_LOGISTICS_PROMPT)
+                }
+            )
+        }
+        if (scaled !== bitmap && !scaled.isRecycled) {
+            scaled.recycle()
+        }
+        val jsonText = response.text
+        if (!jsonText.isNullOrBlank()) {
+            val parsed = parseVisionJsonItems(jsonText, localOcrEntries)
+            if (parsed.isNotEmpty()) {
+                return@withContext ImageAnalysisResult(items = parsed, debugReport = debugReport)
+            }
+        }
+    } catch (e: TimeoutCancellationException) {
+        Log.e(TAG, "Firebase AI Logic vision timed out", e)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.e(TAG, "Firebase AI Logic vision failed", e)
     }
 
     val effectiveOpenAiKey = OpenAiService.getEffectiveOpenAiKey(customOpenAiKey)
@@ -617,131 +653,122 @@ suspend fun analyzePackageImage(
 
 suspend fun queryWithSearchGrounding(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
-    if (apiKey.isEmpty()) {
-        return@withContext try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                FirebaseGeminiModels.flashModel.generateContent(prompt)
+    if (apiKey.isNotEmpty()) {
+        val request = GenerateContentRequest(
+            contents = listOf(Content(parts = listOf(Part(text = prompt)))),
+            tools = listOf(Tool(googleSearch = buildJsonObject {}))
+        )
+        val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+        for (model in modelsToTry) {
+            try {
+                val (response, _) = generateWithConfiguredKey(
+                    apiKey = apiKey,
+                    model = model,
+                    request = request
+                )
+                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                if (!text.isNullOrBlank()) return@withContext text
+            } catch (ce: CancellationException) {
+                if (ce !is TimeoutCancellationException) throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "queryWithSearchGrounding custom key failed", e)
             }
-            response.text?.takeIf { it.isNotBlank() } ?: "Brak wyników zapytania AI."
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "queryWithSearchGrounding timed out", e)
-            "Przekroczono limit czasu zapytania (60s)."
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "queryWithSearchGrounding failed", e)
-            "Błąd AI: ${e.localizedMessage ?: "nie udało się wykonać zapytania."}"
         }
     }
 
-    val request = GenerateContentRequest(
-        contents = listOf(Content(parts = listOf(Part(text = prompt)))),
-        tools = listOf(Tool(googleSearch = buildJsonObject {}))
-    )
-    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
-    for (model in modelsToTry) {
-        try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                GeminiClient.service.generateContent(
-                    model = model,
-                    apiKey = apiKey,
-                    request = request
-                )
-            }
-            val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            if (!text.isNullOrBlank()) return@withContext text
-        } catch (ce: CancellationException) {
-            if (ce !is TimeoutCancellationException) throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "queryWithSearchGrounding custom key failed", e)
+    return@withContext try {
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            FirebaseGeminiModels.flashModel.generateContent(prompt)
         }
+        response.text?.takeIf { it.isNotBlank() } ?: "Brak wyników zapytania AI."
+    } catch (e: TimeoutCancellationException) {
+        Log.e(TAG, "queryWithSearchGrounding timed out", e)
+        "Przekroczono limit czasu zapytania (60s)."
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.e(TAG, "queryWithSearchGrounding failed", e)
+        "Błąd AI: ${e.localizedMessage ?: "nie udało się wykonać zapytania."}"
     }
-    "Brak wyników wyszukiwania."
 }
 
 suspend fun deepAnalyzeWithHighThinking(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
-    if (apiKey.isEmpty()) {
-        return@withContext try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                FirebaseGeminiModels.flashModel.generateContent(prompt)
+    if (apiKey.isNotEmpty()) {
+        val request = GenerateContentRequest(
+            contents = listOf(Content(parts = listOf(Part(text = prompt)))),
+            thinkingConfig = ThinkingConfig(thinkingLevel = "HIGH")
+        )
+        val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+        for (model in modelsToTry) {
+            try {
+                val (response, _) = generateWithConfiguredKey(
+                    apiKey = apiKey,
+                    model = model,
+                    request = request
+                )
+                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                if (!text.isNullOrBlank()) return@withContext text
+            } catch (ce: CancellationException) {
+                if (ce !is TimeoutCancellationException) throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "deepAnalyzeWithHighThinking custom key failed", e)
             }
-            response.text?.takeIf { it.isNotBlank() } ?: "Model zwrócił pustą odpowiedź."
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "deepAnalyzeWithHighThinking timed out", e)
-            "Przekroczono limit czasu głębokiej analizy (60s)."
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "deepAnalyzeWithHighThinking failed", e)
-            "Błąd analizy AI: ${e.localizedMessage ?: "spróbuj ponownie."}"
         }
     }
 
-    val request = GenerateContentRequest(
-        contents = listOf(Content(parts = listOf(Part(text = prompt)))),
-        thinkingConfig = ThinkingConfig(thinkingLevel = "HIGH")
-    )
-    val modelsToTry = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
-    for (model in modelsToTry) {
-        try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                GeminiClient.service.generateContent(
-                    model = model,
-                    apiKey = apiKey,
-                    request = request
-                )
-            }
-            val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            if (!text.isNullOrBlank()) return@withContext text
-        } catch (ce: CancellationException) {
-            if (ce !is TimeoutCancellationException) throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "deepAnalyzeWithHighThinking custom key failed", e)
+    return@withContext try {
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            FirebaseGeminiModels.flashModel.generateContent(prompt)
         }
+        response.text?.takeIf { it.isNotBlank() } ?: "Model zwrócił pustą odpowiedź."
+    } catch (e: TimeoutCancellationException) {
+        Log.e(TAG, "deepAnalyzeWithHighThinking timed out", e)
+        "Przekroczono limit czasu głębokiej analizy (60s)."
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.e(TAG, "deepAnalyzeWithHighThinking failed", e)
+        "Błąd analizy AI: ${e.localizedMessage ?: "spróbuj ponownie."}"
     }
-    "Nie udało się wykonać głębokiej analizy."
 }
 
 suspend fun fastClassifyText(prompt: String, customApiKey: String = ""): String = withContext(Dispatchers.IO) {
     val apiKey = getEffectiveApiKey(customApiKey)
-    if (apiKey.isEmpty()) {
-        return@withContext try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                FirebaseGeminiModels.flashLiteModel.generateContent(prompt)
+    if (apiKey.isNotEmpty()) {
+        val request = GenerateContentRequest(
+            contents = listOf(Content(parts = listOf(Part(text = prompt))))
+        )
+        val modelsToTry = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+        for (model in modelsToTry) {
+            try {
+                val (response, _) = generateWithConfiguredKey(
+                    apiKey = apiKey,
+                    model = model,
+                    request = request
+                )
+                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                if (!text.isNullOrBlank()) return@withContext text
+            } catch (ce: CancellationException) {
+                if (ce !is TimeoutCancellationException) throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "fastClassifyText custom key failed", e)
             }
-            response.text?.takeIf { it.isNotBlank() } ?: "Brak klasyfikacji."
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "fastClassifyText timed out", e)
-            "Przekroczono limit czasu klasyfikacji (60s)."
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "fastClassifyText failed", e)
-            "Błąd klasyfikacji: ${e.localizedMessage ?: "spróbuj ponownie."}"
         }
     }
 
-    val request = GenerateContentRequest(
-        contents = listOf(Content(parts = listOf(Part(text = prompt))))
-    )
-    val modelsToTry = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
-    for (model in modelsToTry) {
-        try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                GeminiClient.service.generateContent(
-                    model = model,
-                    apiKey = apiKey,
-                    request = request
-                )
-            }
-            val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            if (!text.isNullOrBlank()) return@withContext text
-        } catch (ce: CancellationException) {
-            if (ce !is TimeoutCancellationException) throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "fastClassifyText custom key failed", e)
+    return@withContext try {
+        val response = withTimeout(AI_TIMEOUT_MS) {
+            FirebaseGeminiModels.flashLiteModel.generateContent(prompt)
         }
+        response.text?.takeIf { it.isNotBlank() } ?: "Brak klasyfikacji."
+    } catch (e: TimeoutCancellationException) {
+        Log.e(TAG, "fastClassifyText timed out", e)
+        "Przekroczono limit czasu klasyfikacji (60s)."
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.e(TAG, "fastClassifyText failed", e)
+        "Błąd klasyfikacji: ${e.localizedMessage ?: "spróbuj ponownie."}"
     }
-    "Nie udało się przetworzyć zadania."
 }

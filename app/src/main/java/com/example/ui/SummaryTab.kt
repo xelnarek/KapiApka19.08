@@ -419,7 +419,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                                     performGoogleSignIn(
                                                         context = context,
                                                         onSuccess = { _, email ->
-                                                            if (viewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                                            if (!email.isNullOrBlank()) {
                                                                 viewModel.setUserEmail(email)
                                                             }
                                                         },
@@ -682,7 +682,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                             OutlinedTextField(
                                 value = if (isAdmin) geminiKey else "••••••••••••••••••••",
                                 onValueChange = { if (isAdmin) viewModel.setGeminiApiKey(it) else showAdminPinDialog = true },
-                                label = { Text("Klucz Gemini AI (OCR skanów z kamery)", color = TextSecondary, fontSize = 11.sp) },
+                                label = { Text("Klucz Gemini 3.8 AI (AQ. / AIza / Firebase AI Logic)", color = TextSecondary, fontSize = 11.sp) },
                                 singleLine = true,
                                 enabled = isAdmin,
                                 modifier = Modifier.fillMaxWidth(),
@@ -701,7 +701,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     onClick = { viewModel.testGeminiKey() },
                                     enabled = !isTestingGeminiKey,
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     if (isTestingGeminiKey) {
@@ -759,7 +759,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         enabled = !isTestingOpenAiKey,
                                         colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                         border = BorderStroke(1.dp, BorderSpecular),
-                                        modifier = Modifier.weight(1.3f).height(46.dp),
+                                        modifier = Modifier.weight(1.3f).height(48.dp),
                                         shape = RoundedCornerShape(10.dp)
                                     ) {
                                         if (isTestingOpenAiKey) {
@@ -777,7 +777,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                         onClick = { viewModel.speak("Połączenie z silnikiem mowy OpenAI działa prawidłowo") },
                                         colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                         border = BorderStroke(1.dp, BorderDark),
-                                        modifier = Modifier.weight(1f).height(46.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp),
                                         shape = RoundedCornerShape(10.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(16.dp))

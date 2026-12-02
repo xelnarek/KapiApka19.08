@@ -615,16 +615,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (k.isNotBlank() && !com.example.service.isPlaceholderKey(k)) k else ""
         } catch (_: Throwable) { "" }
 
+        val effectiveGeminiKey = if (savedGemini.isNotBlank()) {
+            savedGemini
+        } else if (defaultKey.isNotBlank()) {
+            storeSecret("gemini_api_key", defaultKey)
+            defaultKey
+        } else {
+            ""
+        }
+
+        val effectiveOpenAiKey = if (savedOpenAi.isNotBlank()) {
+            savedOpenAi
+        } else if (defaultOpenAiKey.isNotBlank()) {
+            storeSecret("openai_api_key", defaultOpenAiKey)
+            defaultOpenAiKey
+        } else {
+            ""
+        }
+
+        val effectiveEmail = savedEmail?.trim()?.ifBlank { null } ?: DEFAULT_WORKSPACE_EMAIL
+        if (savedEmail.isNullOrBlank() || !prefs.contains("imap_user")) {
+            prefs.edit()
+                .putString("active_user_email", effectiveEmail)
+                .putString("imap_user", savedImapUser.ifBlank { DEFAULT_WORKSPACE_EMAIL })
+                .apply()
+        }
+
         val savedLoggedIn = false // Always require operator selection on startup
         val savedIsAdmin = false
 
-        geminiApiKey.value = savedGemini.ifBlank { defaultKey }
-        openAiKey.value = savedOpenAi.ifBlank { defaultOpenAiKey }
+        geminiApiKey.value = effectiveGeminiKey
+        openAiKey.value = effectiveOpenAiKey
         audioEnabled.value = savedAudio
         voiceMode.value = savedVoiceMode
         ttsMode.value = savedTtsMode
         activeUser.value = savedUser
-        userEmail.value = if (!savedEmail.isNullOrBlank()) savedEmail else null
+        userEmail.value = effectiveEmail
         isLoggedIn.value = savedLoggedIn
         isAdminState.value = savedIsAdmin || savedUser.contains("ADMIN", ignoreCase = true)
 
@@ -654,9 +680,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnectGoogleCloud() {
-        userEmail.value = null
-        prefs.edit().remove("active_user_email").apply()
-        addAuditLog("CLOUD_DISCONNECT", "Odłączono konto Google chmury")
+        userEmail.value = DEFAULT_WORKSPACE_EMAIL
+        prefs.edit().putString("active_user_email", DEFAULT_WORKSPACE_EMAIL).apply()
+        addAuditLog("CLOUD_DISCONNECT", "Odłączono sesję Google (pozostawiono adres $DEFAULT_WORKSPACE_EMAIL)")
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 runCatching {
@@ -858,16 +884,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        val signedInFirebaseUser = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.takeIf { !it.isAnonymous }
+        }.getOrNull()
+        val isSignedInAdminEmail = signedInFirebaseUser?.email.equals(DEFAULT_WORKSPACE_EMAIL, ignoreCase = true) &&
+            (username.equals(activeUser.value, ignoreCase = true) ||
+                username.equals(signedInFirebaseUser?.displayName, ignoreCase = true) ||
+                username.equals(signedInFirebaseUser?.email, ignoreCase = true))
+        if (isSignedInAdminEmail) {
+            return setOf("RECEIVING", "DISPATCH", "MANAGER")
+        }
         val isCloudAuthenticatedUser = !userEmail.value.isNullOrBlank() ||
             username.contains("@") ||
-            runCatching {
-                val u = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-                u != null && !u.isAnonymous && (
-                    username.equals(activeUser.value, ignoreCase = true) ||
-                        username.equals(u.displayName, ignoreCase = true) ||
-                        username.equals(u.email, ignoreCase = true)
-                    )
-            }.getOrDefault(false)
+            (signedInFirebaseUser != null && (
+                username.equals(activeUser.value, ignoreCase = true) ||
+                    username.equals(signedInFirebaseUser.displayName, ignoreCase = true) ||
+                    username.equals(signedInFirebaseUser.email, ignoreCase = true)
+                ))
         return if (isCloudAuthenticatedUser) setOf("RECEIVING", "DISPATCH") else emptySet()
     }
 
@@ -3911,5 +3944,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
             connectivityCallbackRegistered = false
         }
+    }
+
+    companion object {
+        const val DEFAULT_WORKSPACE_EMAIL = "Xelnarek@gmail.com"
     }
 }

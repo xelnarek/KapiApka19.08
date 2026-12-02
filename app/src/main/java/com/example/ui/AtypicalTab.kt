@@ -238,7 +238,7 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                                         performGoogleSignIn(
                                             context = context,
                                             onSuccess = { _, email ->
-                                                if (appViewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                                if (!email.isNullOrBlank()) {
                                                     appViewModel.setUserEmail(email)
                                                 }
                                                 t1ViewModel.synchronizeNow()

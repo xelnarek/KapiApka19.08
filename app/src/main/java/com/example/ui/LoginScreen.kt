@@ -95,6 +95,7 @@ fun LoginScreen(
     }
 
     val allowedUsers by viewModel.allowedUsers.collectAsState()
+    val savedWorkspaceEmail by viewModel.userEmail.collectAsState()
     val nonAdminUsers = remember(allowedUsers) {
         val list = allowedUsers.filter { !it.equals("Piotr", ignoreCase = true) }
         if (list.isEmpty()) listOf("Użytkownik", "Użytkownik2") else list
@@ -505,7 +506,7 @@ fun LoginScreen(
                         text = if (!cloudEmail.isNullOrBlank()) {
                             "Chmura Google LIVE: $cloudEmail"
                         } else {
-                            "Chmura Google połączona — wybierz profil"
+                            "Chmura Google połączona (${savedWorkspaceEmail ?: AppViewModel.DEFAULT_WORKSPACE_EMAIL})"
                         },
                         color = NeonZostaje,
                         fontSize = 10.5.sp,
@@ -530,7 +531,7 @@ fun LoginScreen(
                             performGoogleSignIn(
                                 context = context,
                                 onSuccess = { _, email ->
-                                    if (viewModel.userEmail.value.isNullOrBlank() && !email.isNullOrBlank()) {
+                                    if (!email.isNullOrBlank()) {
                                         viewModel.setUserEmail(email)
                                     }
                                     isLoading = false
@@ -557,7 +558,7 @@ fun LoginScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Aktywuj synchronizację chmury (jednorazowo)",
+                        text = "Połącz z Google: ${savedWorkspaceEmail ?: AppViewModel.DEFAULT_WORKSPACE_EMAIL}",
                         color = NeonZostaje,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
