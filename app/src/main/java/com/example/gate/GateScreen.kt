@@ -1013,11 +1013,7 @@ fun GateScreen(
         ) {
             // Three readable columns on phones, six compact tabs on wide tablets.
             // This keeps every primary GATE destination visible without horizontal scrolling.
-            val columns = when {
-                maxWidth >= 840.dp -> 6
-                maxWidth >= 320.dp -> 3
-                else -> 2
-            }
+            val columns = GateLayoutBreakpoints.navigationColumnCount(maxWidth.value)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 GateTab.entries.chunked(columns).forEachIndexed { rowIndex, rowTabs ->
                     Row(
