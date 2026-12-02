@@ -84,6 +84,13 @@ jobs:
           PY
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KapiKluska-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Prepare stable release signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: release-signing
