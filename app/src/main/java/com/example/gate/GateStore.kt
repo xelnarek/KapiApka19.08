@@ -1907,8 +1907,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val openDispatches = db.rawQuery("SELECT COUNT(*) FROM gate_dispatches WHERE completed_at IS NULL", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val totalPhotos = db.rawQuery("SELECT COUNT(*) FROM gate_photos", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val activeDrivers = db.rawQuery(
-            "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?)",
-            arrayOf(GateDriverStatus.CHECKED_IN.name, GateDriverStatus.AT_RAMP.name)
+            "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?,?)",
+            arrayOf(
+                GateDriverStatus.CHECKED_IN.name,
+                GateDriverStatus.AT_RAMP.name,
+                GateDriverStatus.BLOCKED.name
+            )
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val pendingSync = db.rawQuery("SELECT COUNT(*) FROM gate_sync_outbox", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
@@ -1947,7 +1951,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val totalLoaded = allUnits.count { it.state == GateUnitState.LOADED }
         val blockedCount = allUnits.count { it.state == GateUnitState.BLOCKED }
 
-        val activeDriversCount = drivers.count { it.status == GateDriverStatus.CHECKED_IN || it.status == GateDriverStatus.AT_RAMP }
+        val activeDriversCount = drivers.count { isGateDriverOnSite(it.status) }
         val dwellSamples = drivers.map { d ->
             val end = d.checkOutTime ?: nowMillis
             ((end - d.checkInTime).coerceAtLeast(0L)) / 60_000L
