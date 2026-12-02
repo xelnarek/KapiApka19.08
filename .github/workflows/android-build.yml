@@ -102,7 +102,13 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER" || { echo "apksigner not found in Android SDK"; exit 1; }
           test -s "$APK" || { echo "Debug APK not found: $APK"; exit 1; }
-          ACTUAL_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-1 digest:/ {print tolower($2); exit}' | tr -d ':')"
+          SIGNER_INFO="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          ACTUAL_SHA1="$(printf '%s\\n' "$SIGNER_INFO" | grep -i 'SHA-1' | grep -oE '[A-Fa-f0-9]{40}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Could not extract a valid 40-character SHA-1 from apksigner output."
+            printf '%s\\n' "$SIGNER_INFO"
+            exit 1
+          fi
           EXPECTED_SHA1="$(python3 - <<'PY'
           import json, pathlib, re
           config = json.load(open("app/google-services.json"))
@@ -178,7 +184,13 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER" || { echo "apksigner not found in Android SDK"; exit 1; }
-          ACTUAL_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-1 digest:/ {print tolower($2); exit}' | tr -d ':')"
+          SIGNER_INFO="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          ACTUAL_SHA1="$(printf '%s\\n' "$SIGNER_INFO" | grep -i 'SHA-1' | grep -oE '[A-Fa-f0-9]{40}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Could not extract a valid 40-character SHA-1 from apksigner output."
+            printf '%s\\n' "$SIGNER_INFO"
+            exit 1
+          fi
           EXPECTED_SHA1="$(python3 - <<'PY'
           import json
           config = json.load(open("app/google-services.json"))
