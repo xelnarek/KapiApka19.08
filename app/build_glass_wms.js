@@ -955,58 +955,15 @@ const htmlContent = `<!DOCTYPE html>
       syncFromNativeBridge();
     };
 
-    // Initialize Firebase (Compat mode for standalone browser)
+    // This asset is embedded in Android and must use the native AndroidBridge.
+    // The old JS fallback selected a different Firebase project/default database.
+    // If the bridge is unavailable, stay explicitly offline instead of showing stale data.
     function initFirebaseCompat() {
-      try {
-        if (typeof firebase === 'undefined') {
-          throw new Error('Firebase library not loaded');
-        }
-
-        const firebaseConfig = {
-          apiKey: "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ",
-          projectId: "kapi-kluska"
-        };
-
-        if (!firebase.apps.length) {
-          firebase.initializeApp(firebaseConfig);
-        }
-
-        const db = firebase.firestore();
-
-        // Listen to packages
-        db.collection('packages').onSnapshot((snap) => {
-          const list = [];
-          snap.forEach(doc => {
-            list.push({ id: doc.id, ...doc.data() });
-          });
-          rawPackages = list;
-          setConnectionStatus('FIREBASE');
-          renderDashboard();
-          renderLeaderboard();
-          updateActivityChart();
-        }, (err) => {
-          console.warn('Firestore snapshot warning:', err);
-          fallbackToLocalStorage();
-        });
-
-        // Listen to audit logs
-        db.collection('audit_logs').orderBy('timestamp', 'desc').limit(50).onSnapshot((snap) => {
-          const list = [];
-          snap.forEach(doc => {
-            list.push({ id: doc.id, ...doc.data() });
-          });
-          auditLogs = list;
-          renderAuditLogs();
-        }, (err) => {
-          console.warn('Audit logs snapshot warning:', err);
-        });
-
-        return true;
-      } catch (e) {
-        console.warn('Firebase init fallback:', e);
-        fallbackToLocalStorage();
-        return false;
-      }
+      if (window.AndroidBridge && syncFromNativeBridge(true)) return true;
+      console.warn('Native Android data bridge is unavailable; Firebase JS fallback is intentionally disabled.');
+      fallbackToLocalStorage();
+      setConnectionStatus('LOCAL', 'Bufor lokalny — brak połączenia z aplikacją Android');
+      return false;
     }
 
     // Fallback to Local Storage buffer
@@ -1020,14 +977,7 @@ const htmlContent = `<!DOCTYPE html>
           rawPackages = [];
         }
       }
-      if (rawPackages.length === 0) {
-        // Sample starter data if completely empty
-        rawPackages = [
-          { id: "JJD0000302910192801", awb: "JJD0000302910192801", carrier: "DHL", dest: "PATON", colli: 1, weight: 4.5, status: "ZOSTAJE", operator: "Admin", createdAt: "2026-08-22 10:15" },
-          { id: "003590077382910291", awb: "003590077382910291", carrier: "FEDEX", dest: "B25", colli: 2, weight: 12.0, status: "ZOSTAJE", operator: "Admin", createdAt: "2026-08-22 10:30" },
-          { id: "794910291029", awb: "794910291029", carrier: "DPD", dest: "B10", colli: 1, weight: 2.1, status: "OCZEKIWANIE", operator: "Admin", createdAt: "2026-08-22 11:00" }
-        ];
-      }
+      // Empty local storage stays empty. Never invent warehouse records.
       renderDashboard();
       renderAuditLogs();
       renderLeaderboard();
@@ -1593,7 +1543,7 @@ const htmlContent = `<!DOCTYPE html>
         }
       });
 
-      if (!window.AndroidBridge && (!firebase || !firebase.apps.length)) {
+      if (!window.AndroidBridge && (typeof firebase === 'undefined' || !firebase.apps.length)) {
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
         renderDashboard();
       }
