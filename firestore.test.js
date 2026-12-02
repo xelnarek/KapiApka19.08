@@ -39,6 +39,52 @@ beforeEach(async () => {
   }
 });
 
+test("Two devices using the same Google account share the same Firebase UID and KapiKluska package data", async () => {
+  const accountUid = "same_google_account_uid";
+  const googleClaims = {
+    firebase: { sign_in_provider: "google.com" },
+    email: "warehouse.operator@example.com",
+    email_verified: true,
+  };
+  // Each test context represents a separate Android installation/device.
+  const deviceA = testEnv.authenticatedContext(accountUid, googleClaims).firestore();
+  const deviceB = testEnv.authenticatedContext(accountUid, googleClaims).firestore();
+
+  await assertSucceeds(
+    deviceA.collection("packages").doc("awb-multi-device-1").set({
+      id: "awb-multi-device-1",
+      awb: "123456789012",
+      colli: 2,
+      weight: 5.5,
+      scanned: 0,
+      status: "ZOSTAJE",
+      dest: "PATON",
+      dateIn: "2026-12-02",
+      source: "MANUAL",
+      colliSource: "NONE",
+      weightSource: "NONE",
+    })
+  );
+
+  const visibleOnDeviceB = await assertSucceeds(
+    deviceB.collection("packages").doc("awb-multi-device-1").get()
+  );
+  assert.equal(visibleOnDeviceB.data().awb, "123456789012");
+
+  await assertSucceeds(
+    deviceB.collection("packages").doc("awb-multi-device-1").update({
+      status: "WYDANE",
+      dest: "B25",
+    })
+  );
+
+  const updatedOnDeviceA = await assertSucceeds(
+    deviceA.collection("packages").doc("awb-multi-device-1").get()
+  );
+  assert.equal(updatedOnDeviceA.data().status, "WYDANE");
+  assert.equal(updatedOnDeviceA.data().dest, "B25");
+});
+
 test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sync GATE data but cannot administer roles", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const workerUid = "worker_dual_app_1";
