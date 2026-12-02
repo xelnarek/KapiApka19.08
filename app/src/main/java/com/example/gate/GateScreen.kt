@@ -149,8 +149,8 @@ fun GateScreen(
 
     var message by remember {
         mutableStateOf(
-            if (syncRepo.isSignedInNonAnonymous()) "KapiKluska Global ONLINE — łączenie synchronizacji w czasie rzeczywistym..."
-            else "KapiKluska Global gotowy — połącz konto Google, aby włączyć chmurę LIVE."
+            if (syncRepo.hasAuthenticatedSession()) "KapiKluska Global ONLINE — łączenie synchronizacji w czasie rzeczywistym..."
+            else "KapiKluska Global gotowy — oczekiwanie na sesję Firebase."
         )
     }
     var isErrorMessage by remember { mutableStateOf(false) }
@@ -278,9 +278,9 @@ fun GateScreen(
 
     fun syncCloudNow(silentIfNotSignedIn: Boolean = false) {
         if (isSyncingCloud) return
-        if (!syncRepo.isSignedInNonAnonymous()) {
+        if (!syncRepo.hasAuthenticatedSession()) {
             if (!silentIfNotSignedIn) {
-                postStatus("Połącz konto Google, aby włączyć synchronizację chmurową KapiKluska Global.", isError = true)
+                postStatus("Brak sesji Firebase — włącz połączenie z chmurą, aby synchronizować KapiKluska Global.", isError = true)
             }
             return
         }
@@ -338,7 +338,7 @@ fun GateScreen(
 
     LaunchedEffect(Unit) {
         refresh()
-        if (!syncRepo.isSignedInNonAnonymous()) {
+        if (!syncRepo.hasAuthenticatedSession()) {
             attemptSilentGoogleSignIn(
                 context = context,
                 onSuccess = { _, email ->

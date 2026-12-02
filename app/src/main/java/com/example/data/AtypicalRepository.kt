@@ -143,7 +143,7 @@ class AtypicalRepository {
             "Batch T1 przekracza bezpieczny limit $MAX_BATCH_OPERATIONS operacji."
         }
 
-        if (!isAvailable()) error("Zaloguj się przez konto Google, aby synchronizować T1.")
+        if (!isAvailable()) error("Brak aktywnej sesji Firebase — włącz połączenie z chmurą, aby synchronizować T1.")
         val db = firestore ?: error("Firebase Firestore nie jest dostępny.")
         val collection = db.collection(COLLECTION)
         val batch = db.batch()
