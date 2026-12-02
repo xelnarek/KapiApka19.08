@@ -21,6 +21,15 @@ import java.io.File
 class SecurityAndVoiceAuditTest {
 
     @Test
+    fun `presence heartbeat is sent only for logged-in online warehouse operators`() {
+        assertTrue(com.example.viewmodel.shouldSendPresenceHeartbeat(true, true, true, true))
+        assertFalse(com.example.viewmodel.shouldSendPresenceHeartbeat(false, true, true, true))
+        assertFalse(com.example.viewmodel.shouldSendPresenceHeartbeat(true, false, true, true))
+        assertFalse(com.example.viewmodel.shouldSendPresenceHeartbeat(true, true, false, true))
+        assertFalse(com.example.viewmodel.shouldSendPresenceHeartbeat(true, true, true, false))
+    }
+
+    @Test
     fun `SecureVault encrypts secrets migrates legacy vault and scrubs plaintext`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val legacyPrefs = context.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
