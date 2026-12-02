@@ -215,7 +215,7 @@ internal fun GateDriversTab(
                                     }
                                 }
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                    val columns = if (maxWidth >= 600.dp) 4 else 2
+                                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
                                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         slots.chunked(columns).forEach { rowSlots ->
                                             Row(
@@ -284,7 +284,7 @@ internal fun GateDriversTab(
                     testTagName = "gate_driver_search_input"
                 )
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val columns = if (maxWidth >= 560.dp) 4 else 2
+                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         GateDriverFilter.entries.chunked(columns).forEach { rowFilters ->
                             Row(
