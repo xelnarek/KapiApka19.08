@@ -15,6 +15,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Materialize Firebase Android config
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ ! -s app/google-services.json ]; then
+            if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "::error::Missing app/google-services.json. Add the GOOGLE_SERVICES_JSON_BASE64 Actions secret; see docs/GOOGLE_SERVICES_CONFIG.md."
+              exit 1
+            fi
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+          python3 -m json.tool app/google-services.json >/dev/null
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
