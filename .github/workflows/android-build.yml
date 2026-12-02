@@ -91,6 +91,36 @@ jobs:
               f"app {expected_app_id}, project {config['project_info']['project_id']}"
           )
           PY
+      - name: Configure original KapiKluska debug signing key
+        id: kapi-debug-signing
+        shell: bash
+        env:
+          KAPI_DEBUG_KEYSTORE_BASE64: ${{ secrets.KAPI_DEBUG_KEYSTORE_BASE64 }}
+          KAPI_DEBUG_STORE_PASSWORD: ${{ secrets.KAPI_DEBUG_STORE_PASSWORD }}
+          KAPI_DEBUG_KEY_ALIAS: ${{ secrets.KAPI_DEBUG_KEY_ALIAS }}
+          KAPI_DEBUG_KEY_PASSWORD: ${{ secrets.KAPI_DEBUG_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KAPI_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Original KapiKluska debug keystore not configured; using runner debug key."
+            echo "debug_signing_configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/kapi-debug.keystore"
+          printf '%s' "$KAPI_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH" || { echo "::error::Decoded KapiKluska debug keystore is empty."; exit 1; }
+          STORE_PASSWORD="${KAPI_DEBUG_STORE_PASSWORD:-android}"
+          KEY_ALIAS="${KAPI_DEBUG_KEY_ALIAS:-androiddebugkey}"
+          KEY_PASSWORD="${KAPI_DEBUG_KEY_PASSWORD:-android}"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "KAPI_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "KAPI_DEBUG_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "KAPI_DEBUG_KEY_ALIAS=$KEY_ALIAS"
+            echo "KAPI_DEBUG_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "debug_signing_configured=true" >> "$GITHUB_OUTPUT"
+          echo "Original KapiKluska debug signer loaded and verified."
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
       - name: Verify debug APK Google OAuth certificate
