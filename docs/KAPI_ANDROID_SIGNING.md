@@ -67,7 +67,7 @@ Dla oryginalnego klucza wystarczy wymagany sekret `KAPI_DEBUG_KEYSTORE_BASE64`; 
 
 ## SHA w Google/Firebase
 
-Dla Android OAuth wymagany jest prawidłowy wpis Android Client: dokładny package name `com.aistudio.kapikluska.kf5f` i SHA-1 certyfikatu, którym faktycznie podpisano instalowany APK. SHA-256 należy również dodać w Firebase Console → Project settings → Your apps → aplikacja Android → SHA certificate fingerprints, aby konfiguracja Firebase obejmowała oba odciski. Po zmianie odcisków pobierz świeży `google-services.json` i zaktualizuj `config/firebase-android-google-services.json` w repozytorium.
+Dla Firebase Google Sign-In wymagany jest wpis Android OAuth Client z dokładnym package name `com.aistudio.kapikluska.kf5f` i SHA-1 certyfikatu, którym faktycznie podpisano instalowany APK. SHA-256 warto również zarejestrować w Firebase Console → Project settings → Your apps → aplikacja Android → SHA certificate fingerprints dla usług korzystających z tego odcisku (np. weryfikacji integralności). Gdy włączasz dostawcę Google lub dodajesz/zmieniasz SHA-1, pobierz aktualny `google-services.json` zawierający klienta OAuth i zaktualizuj `config/firebase-android-google-services.json` w repozytorium. Sam odcisk SHA-256 nie zastępuje wymaganego SHA-1 dla Google Sign-In.
 
 Nie udostępniaj plików keystore, haseł ani wartości Base64 w repozytorium, issue, czacie lub artefakcie publicznym.
 
