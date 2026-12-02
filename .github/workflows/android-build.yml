@@ -134,8 +134,9 @@ jobs:
           test -s "$APK" || { echo "Debug APK not found: $APK"; exit 1; }
           SIGNER_INFO="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
           ACTUAL_SHA1="$(printf '%s\n' "$SIGNER_INFO" | grep -i 'SHA-1' | grep -oE '[A-Fa-f0-9]{40}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
-          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]]; then
-            echo "::error::Could not extract a valid 40-character SHA-1 from apksigner output."
+          ACTUAL_SHA256="$(printf '%s\n' "$SIGNER_INFO" | grep -i 'SHA-256' | grep -oE '[A-Fa-f0-9]{64}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]] || ! [[ "$ACTUAL_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Could not extract valid SHA-1 and SHA-256 certificate fingerprints from apksigner output."
             printf '%s\n' "$SIGNER_INFO"
             exit 1
           fi
@@ -156,6 +157,7 @@ jobs:
           PY
           )"
           echo "actual_sha1=$ACTUAL_SHA1" >> "$GITHUB_OUTPUT"
+          echo "actual_sha256=$ACTUAL_SHA256" >> "$GITHUB_OUTPUT"
           echo "expected_sha1=$EXPECTED_SHA1" >> "$GITHUB_OUTPUT"
           if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
             echo "oauth_match=true" >> "$GITHUB_OUTPUT"
@@ -163,6 +165,7 @@ jobs:
             {
               echo "### Debug APK Google OAuth check: PASS"
               echo "Signer SHA-1 matches Firebase Android OAuth certificate: `$ACTUAL_SHA1`."
+              echo "Signer certificate SHA-256: `$ACTUAL_SHA256` (register this fingerprint in Firebase project settings for the Android app)."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "oauth_match=false" >> "$GITHUB_OUTPUT"
@@ -172,6 +175,7 @@ jobs:
               echo "### Debug APK Google OAuth check: MISMATCH"
               echo "The debug APK is available for offline/local feature testing only. Google sign-in may fail because its signing certificate does not match Firebase."
               echo "Actual signer SHA-1: `$ACTUAL_SHA1`"
+              echo "Actual signer SHA-256: `$ACTUAL_SHA256`"
               echo "Firebase Android OAuth SHA-1: `$EXPECTED_SHA1`"
               echo "Use the established keystore or register the correct certificate in Firebase/Google Cloud before distributing a Google-login build."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -216,8 +220,9 @@ jobs:
           test -x "$APKSIGNER" || { echo "apksigner not found in Android SDK"; exit 1; }
           SIGNER_INFO="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
           ACTUAL_SHA1="$(printf '%s\n' "$SIGNER_INFO" | grep -i 'SHA-1' | grep -oE '[A-Fa-f0-9]{40}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
-          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]]; then
-            echo "::error::Could not extract a valid 40-character SHA-1 from apksigner output."
+          ACTUAL_SHA256="$(printf '%s\n' "$SIGNER_INFO" | grep -i 'SHA-256' | grep -oE '[A-Fa-f0-9]{64}' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$ACTUAL_SHA1" =~ ^[a-f0-9]{40}$ ]] || ! [[ "$ACTUAL_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Could not extract valid SHA-1 and SHA-256 certificate fingerprints from apksigner output."
             printf '%s\n' "$SIGNER_INFO"
             exit 1
           fi
@@ -248,6 +253,7 @@ jobs:
               echo "### APK publication blocked"
               echo "The release APK was built but not published because its signing certificate does not match the Android OAuth certificate registered in `app/google-services.json`."
               echo "Actual SHA-1: `$ACTUAL_SHA1`"
+              echo "Actual SHA-256: `$ACTUAL_SHA256`"
               echo "Expected SHA-1: `$EXPECTED_SHA1`"
               echo "Register the correct SHA-1 in Firebase/Google Cloud or provide the matching signing keystore."
             } >> "$GITHUB_STEP_SUMMARY"
