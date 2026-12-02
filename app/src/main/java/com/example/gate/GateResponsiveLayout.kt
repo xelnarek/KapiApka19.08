@@ -46,6 +46,9 @@ object GateLayoutBreakpoints {
         else -> 2
     }
 
+    /** Six compact operational KPIs use three columns on phones and one row on wide screens. */
+    fun headerMetricColumnCount(widthDp: Float): Int = if (widthDp >= 840f) 6 else 3
+
     /** Dashboard cards stay large enough to scan quickly on a phone. */
     fun dashboardMetricColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
 
