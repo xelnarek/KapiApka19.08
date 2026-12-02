@@ -132,16 +132,6 @@ class FirestoreRepository {
     val logsRef get() = db?.collection("audit_logs")
     val gateUserRolesRef get() = db?.collection("gate_user_roles")
 
-    fun switchDatabase(): String {
-        return try {
-            val app = FirebaseApp.getInstance()
-            FirestoreDatabaseProvider.switchDatabase(app.applicationContext)
-            FirestoreDatabaseProvider.getActiveDatabaseName(app.applicationContext)
-        } catch (e: Throwable) {
-            "error"
-        }
-    }
-
     private fun gateRoleDocId(username: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(username.trim().lowercase(java.util.Locale.ROOT).toByteArray(Charsets.UTF_8))
@@ -627,9 +617,8 @@ class FirestoreRepository {
 
                 val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
                 retryAttempt++
-                if (!serverConfirmed && retryAttempt >= 2) {
-                    val nextDb = switchDatabase()
-                    Log.w("FirestoreRealtime", "$tag: brak odpowiedzi serwera; automatyczna próba instancji bazy: $nextDb")
+                if (!serverConfirmed && retryAttempt == 2) {
+                    Log.w("FirestoreRealtime", "$tag: brak potwierdzenia serwera dla skonfigurowanej bazy; ponawiam połączenie z tą samą bazą.")
                 }
                 delay(waitMs)
             }
