@@ -89,6 +89,26 @@ internal fun shouldSendPresenceHeartbeat(
     firestoreAvailable: Boolean
 ): Boolean = operatorLoggedIn && networkOnline && cloudSessionActive && firestoreAvailable
 
+/**
+ * A Google account is accepted as an operator identity only when the current Firebase user
+ * is non-anonymous, has the Google provider, has a verified email, and matches the supplied
+ * email. A display name containing "Google" is never an authentication credential.
+ */
+internal fun hasMatchingGoogleFirebaseSession(
+    isAnonymous: Boolean,
+    emailVerified: Boolean,
+    providerIds: List<String>,
+    firebaseEmail: String?,
+    requestedEmail: String?
+): Boolean {
+    val currentEmail = firebaseEmail?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    val requested = requestedEmail?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    return !isAnonymous &&
+        emailVerified &&
+        providerIds.any { it == "google.com" } &&
+        currentEmail.equals(requested, ignoreCase = true)
+}
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FirestoreRepository()
@@ -201,17 +221,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val u = usernameInput.trim()
         val p = passwordInput.trim()
 
-        if (email != null) {
-            setUserEmail(email)
-        }
-
         if (u.isBlank()) {
             return "Wpisz login lub wybierz użytkownika."
         }
 
-        // Admin authentication: Piotr requires password 1234
+        // Admin authentication: Piotr requires password 1234.
+        // Preserve the configured workspace email for this established local admin flow.
         if (u.contains("Piotr", ignoreCase = true) || u.equals("Admin", ignoreCase = true)) {
             if (p == "1234") {
+                if (!email.isNullOrBlank()) setUserEmail(email)
                 activeUser.value = "Admin Piotr"
                 isAdminState.value = true
                 isLoggedIn.value = true
@@ -228,9 +246,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Standard operator authentication: Must be in allowed list or Google User
+        // A supplied e-mail is accepted only when it matches the active verified Google
+        // Firebase account. Local operator login continues to use the explicit allow-list.
+        val firebaseUser = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        }.getOrNull()
+        val googleAccountAuthenticated = hasMatchingGoogleFirebaseSession(
+            isAnonymous = firebaseUser?.isAnonymous ?: true,
+            emailVerified = firebaseUser?.isEmailVerified ?: false,
+            providerIds = firebaseUser?.providerData?.mapNotNull { it.providerId }.orEmpty(),
+            firebaseEmail = firebaseUser?.email,
+            requestedEmail = email
+        )
+        if (!email.isNullOrBlank() && !googleAccountAuthenticated) {
+            return "Logowanie Google nie zostało potwierdzone przez aktywną sesję Firebase."
+        }
+        if (googleAccountAuthenticated) {
+            setUserEmail(firebaseUser?.email)
+        }
+
         val currentAllowed = allowedUsers.value
-        val isAllowed = currentAllowed.any { it.equals(u, ignoreCase = true) } || u.contains("Google", ignoreCase = true) || email != null
+        val isAllowed = currentAllowed.any { it.equals(u, ignoreCase = true) } || googleAccountAuthenticated
 
         if (isAllowed) {
             val matchedName = currentAllowed.firstOrNull { it.equals(u, ignoreCase = true) } ?: u

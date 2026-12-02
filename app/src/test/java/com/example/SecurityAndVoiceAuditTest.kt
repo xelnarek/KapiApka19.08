@@ -30,6 +30,64 @@ class SecurityAndVoiceAuditTest {
     }
 
     @Test
+    fun `Google operator login requires matching verified non-anonymous Firebase Google identity`() {
+        assertTrue(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = false,
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = "WAREHOUSE@example.com"
+            )
+        )
+        assertFalse(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = true,
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = "warehouse@example.com"
+            )
+        )
+        assertFalse(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = false,
+                emailVerified = true,
+                providerIds = listOf("password"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = "warehouse@example.com"
+            )
+        )
+        assertFalse(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = false,
+                emailVerified = false,
+                providerIds = listOf("google.com"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = "warehouse@example.com"
+            )
+        )
+        assertFalse(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = false,
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = "someone-else@example.com"
+            )
+        )
+        assertFalse(
+            com.example.viewmodel.hasMatchingGoogleFirebaseSession(
+                isAnonymous = false,
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                firebaseEmail = "warehouse@example.com",
+                requestedEmail = null
+            )
+        )
+    }
+
+    @Test
     fun `SecureVault encrypts secrets migrates legacy vault and scrubs plaintext`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val legacyPrefs = context.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
