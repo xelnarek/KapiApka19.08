@@ -8,20 +8,15 @@ service cloud.firestore {
 
     // Existing KapiKluska and T1/MRN rules remain isolated from KapiKluska Global collections.
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
     }
 
-    function isNonAnonymousUser() {
-      return request.auth != null
-        && request.auth.uid is string
-        && request.auth.uid.size() > 0
-        && (!('firebase' in request.auth.token)
-            || !('sign_in_provider' in request.auth.token.firebase)
-            || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    function isWarehouseUser() {
+      return isAuthenticated();
     }
 
     function isAdminUser() {
-      return isNonAnonymousUser() && (
+      return isWarehouseUser() && (
         ('admin' in request.auth.token && request.auth.token.admin == true)
         || ('email' in request.auth.token
             && 'email_verified' in request.auth.token
@@ -112,12 +107,12 @@ service cloud.firestore {
     }
 
     match /admins/{uid} {
-      allow read: if isNonAnonymousUser() && request.auth.uid == uid;
+      allow read: if isWarehouseUser() && request.auth.uid == uid;
       allow write: if false;
     }
 
     match /gate_user_roles/{roleId} {
-      allow read: if isNonAnonymousUser();
+      allow read: if isWarehouseUser();
       allow create, update: if isAdminUser()
         && isSafeDocId(roleId)
         && isValidGateUserRole(request.resource.data);
@@ -125,24 +120,24 @@ service cloud.firestore {
     }
 
     match /packages/{packageId} {
-      allow read: if isNonAnonymousUser();
-      allow create, update: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create, update: if isWarehouseUser()
         && isSafeDocId(packageId)
         && isValidPackage(request.resource.data);
-      allow delete: if isNonAnonymousUser() && isSafeDocId(packageId);
+      allow delete: if isWarehouseUser() && isSafeDocId(packageId);
     }
 
     match /atypical_records/{recordId} {
-      allow read: if isNonAnonymousUser();
-      allow create, update: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create, update: if isWarehouseUser()
         && isSafeDocId(recordId)
         && isValidAtypicalRecord(request.resource.data, recordId);
       allow delete: if isAdminUser();
     }
 
     match /audit_logs/{logId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(logId)
         && isValidAuditLog(request.resource.data);
       allow update, delete: if false;
@@ -158,8 +153,8 @@ service cloud.firestore {
     }
 
     match /active_users/{userId} {
-      allow read: if isNonAnonymousUser();
-      allow write: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow write: if isWarehouseUser()
         && isSafeDocId(userId)
         && request.resource.data.keys().hasAll(['username', 'lastActive'])
         && request.resource.data.keys().hasOnly(['username', 'lastActive'])
@@ -380,13 +375,13 @@ service cloud.firestore {
     }
 
     match /gate_deliveries/{deliveryId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(deliveryId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGateDelivery(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(deliveryId)
         && isValidGateDelivery(request.resource.data)
         && immutableCreatorPreserved();
@@ -394,29 +389,29 @@ service cloud.firestore {
     }
 
     match /gate_units/{unitId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(unitId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGateUnit(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(unitId)
         && isValidGateUnit(request.resource.data)
         && immutableCreatorPreserved();
-      allow delete: if isNonAnonymousUser()
+      allow delete: if isWarehouseUser()
         && isSafeDocId(unitId)
         && resource.data.state == 'IN_STAGING';
     }
 
     match /gate_dispatches/{dispatchId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(dispatchId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGateDispatch(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(dispatchId)
         && isValidGateDispatch(request.resource.data)
         && immutableCreatorPreserved();
@@ -424,40 +419,40 @@ service cloud.firestore {
     }
 
     match /gate_dispatch_units/{assignmentId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(assignmentId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGateDispatchUnit(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(assignmentId)
         && isValidGateDispatchUnit(request.resource.data)
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.serverCreatedAt == resource.data.serverCreatedAt
         && request.resource.data.updatedByUid == request.auth.uid;
-      allow delete: if isNonAnonymousUser() && isSafeDocId(assignmentId);
+      allow delete: if isWarehouseUser() && isSafeDocId(assignmentId);
     }
 
     match /gate_photos/{photoId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(photoId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGatePhoto(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(photoId)
         && isValidGatePhoto(request.resource.data)
         && immutableCreatorPreserved();
-      allow delete: if isNonAnonymousUser()
+      allow delete: if isWarehouseUser()
         && isSafeDocId(photoId)
         && resource.data.createdByUid == request.auth.uid;
     }
 
     match /gate_audit/{eventId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(eventId)
         && request.resource.data.createdByUid == request.auth.uid
         && isValidGateAuditEvent(request.resource.data);
@@ -465,8 +460,8 @@ service cloud.firestore {
     }
 
     match /gate_dispatch_reopen_history/{reopenId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(reopenId)
         && request.resource.data.createdByUid == request.auth.uid
         && isValidGateReopenEvent(request.resource.data);
@@ -474,13 +469,13 @@ service cloud.firestore {
     }
 
     match /gate_drivers/{driverId} {
-      allow read: if isNonAnonymousUser();
-      allow create: if isNonAnonymousUser()
+      allow read: if isWarehouseUser();
+      allow create: if isWarehouseUser()
         && isSafeDocId(driverId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && isValidGateDriver(request.resource.data);
-      allow update: if isNonAnonymousUser()
+      allow update: if isWarehouseUser()
         && isSafeDocId(driverId)
         && isValidGateDriver(request.resource.data)
         && immutableCreatorPreserved();
