@@ -74,6 +74,25 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var serverSnapshotConfirmed = false
 
+    @Volatile
+    private var networkCallbackRegistered = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        private var lastAvailable = false
+        override fun onAvailable(network: android.net.Network) {
+            if (!lastAvailable && cloudEnabled) {
+                viewModelScope.launch {
+                    syncQueueRepository.resetCollectionBackoffForReconnect(FirestoreWriteOpEntity.COLLECTION_ATYPICAL)
+                    synchronizePending()
+                }
+            }
+            lastAvailable = true
+        }
+        override fun onLost(network: android.net.Network) {
+            lastAvailable = false
+        }
+    }
+
     init {
         // Migrate legacy SharedPreferences pending operations into Room queue if empty
         viewModelScope.launch {
@@ -94,22 +113,11 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
 
         // Register connectivity callback for instant retry on network reconnection
         try {
-            connectivity?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                private var lastAvailable = false
-                override fun onAvailable(network: android.net.Network) {
-                    if (!lastAvailable && cloudEnabled) {
-                        viewModelScope.launch {
-                            syncQueueRepository.resetCollectionBackoffForReconnect(FirestoreWriteOpEntity.COLLECTION_ATYPICAL)
-                            synchronizePending()
-                        }
-                    }
-                    lastAvailable = true
-                }
-                override fun onLost(network: android.net.Network) {
-                    lastAvailable = false
-                }
-            })
-        } catch (_: Exception) {}
+            connectivity?.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = connectivity != null
+        } catch (_: Exception) {
+            networkCallbackRegistered = false
+        }
 
         // Start observing before Google auth is restored. The repository waits for a
         // valid session and reattaches automatically after sign-in.
@@ -382,6 +390,14 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
         val value = prefs.getString(KEY_PENDING, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<AtypicalPendingOperation>>(value) }
             .getOrDefault(emptyList())
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        if (networkCallbackRegistered) {
+            runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
     }
 
     companion object {

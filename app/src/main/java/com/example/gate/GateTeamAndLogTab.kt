@@ -355,7 +355,7 @@ internal fun GateTeamAndLogTab(
                             selected = auditFilter == item,
                             onClick = { auditFilter = item },
                             label = { Text(item.label, fontSize = 10.5.sp) },
-                            modifier = Modifier.height(38.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }

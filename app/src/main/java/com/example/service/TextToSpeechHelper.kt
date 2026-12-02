@@ -34,8 +34,8 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     private var tts: TextToSpeech? = null
     @Volatile
     private var isReady = false
-    @Volatile
-    private var pendingSpeech: Pair<String, String>? = null
+    private val pendingLock = Any()
+    private val pendingSpeeches = ArrayDeque<Pair<String, String>>()
     private var mediaPlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -74,6 +74,10 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         }
     }
 
+    fun isEngineReady(): Boolean = isReady && tts != null
+
+    fun isPcmAudioAvailable(): Boolean = toneGenerator != null || isReady
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             runCatching {
@@ -97,10 +101,17 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                 }
             }
             isReady = true
-            val queued = pendingSpeech
-            pendingSpeech = null
-            if (queued != null) {
-                speakLocal(queued.first, queued.second)
+            val queued = synchronized(pendingLock) {
+                val copy = pendingSpeeches.toList()
+                pendingSpeeches.clear()
+                copy
+            }
+            queued.forEachIndexed { index, (queuedText, queuedVoiceMode) ->
+                speakLocal(
+                    spokenText = queuedText,
+                    voiceMode = queuedVoiceMode,
+                    queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                )
             }
         } else {
             Log.w("AudioEngine", "TextToSpeech init returned status=$status")
@@ -409,6 +420,21 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         return buffer
     }
 
+    internal fun shouldPreferOnlineTts(ttsMode: String, openAiKey: String): Boolean {
+        return ttsMode.trim().equals("ONLINE", ignoreCase = true) && cleanApiKey(openAiKey).isNotBlank()
+    }
+
+    internal fun pendingQueueCountForTest(): Int = synchronized(pendingLock) { pendingSpeeches.size }
+
+    private fun enqueuePendingSpeech(spokenText: String, voiceMode: String) {
+        synchronized(pendingLock) {
+            while (pendingSpeeches.size >= 4) {
+                pendingSpeeches.removeFirst()
+            }
+            pendingSpeeches.addLast(spokenText to voiceMode)
+        }
+    }
+
     fun speak(
         text: String,
         voiceMode: String = "short", // "short" or "long"
@@ -423,8 +449,9 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         val spokenText = normalizeTextForSpeech(cleanText, voiceMode)
         val sanitizedOpenAiKey = cleanApiKey(openAiKey)
 
-        // Try OpenAI TTS if configured & requested
-        if ((ttsMode == "ONLINE" || (ttsMode == "AUTO" && sanitizedOpenAiKey.isNotBlank())) && sanitizedOpenAiKey.isNotBlank()) {
+        // Native offline TTS + PCM tones are primary in AUTO and OFFLINE modes for zero network latency.
+        // OpenAI TTS runs only when ONLINE mode is explicitly selected with a valid key, falling back locally on error.
+        if (shouldPreferOnlineTts(ttsMode, sanitizedOpenAiKey)) {
             ioScope.launch {
                 val success = speakWithOpenAi(spokenText, sanitizedOpenAiKey, openAiModel, openAiVoice)
                 if (!success) {
@@ -449,9 +476,13 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         return k
     }
 
-    private fun speakLocal(spokenText: String, voiceMode: String) {
+    private fun speakLocal(
+        spokenText: String,
+        voiceMode: String,
+        queueMode: Int = TextToSpeech.QUEUE_FLUSH
+    ) {
         if (!isReady) {
-            pendingSpeech = spokenText to voiceMode
+            enqueuePendingSpeech(spokenText, voiceMode)
             if (tts == null) {
                 initTtsEngine()
             }
@@ -460,7 +491,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         val block = Runnable {
             val engine = tts
             if (engine == null) {
-                pendingSpeech = spokenText to voiceMode
+                enqueuePendingSpeech(spokenText, voiceMode)
                 initTtsEngine()
                 return@Runnable
             }
@@ -468,13 +499,13 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             engine.setSpeechRate(rate)
             val result = engine.speak(
                 spokenText,
-                TextToSpeech.QUEUE_FLUSH,
+                queueMode,
                 null,
                 "tts_id_${System.currentTimeMillis()}"
             )
             if (result == TextToSpeech.ERROR) {
                 Log.w("AudioEngine", "TextToSpeech.speak failed; reinitializing TTS engine")
-                pendingSpeech = spokenText to voiceMode
+                enqueuePendingSpeech(spokenText, voiceMode)
                 isReady = false
                 runCatching { engine.shutdown() }
                 tts = null
@@ -662,14 +693,19 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         .replace(" kg", " kilogramów", ignoreCase = true)
 
     fun shutdown() {
-        pendingSpeech = null
+        synchronized(pendingLock) {
+            pendingSpeeches.clear()
+        }
+        isReady = false
         mainHandler.removeCallbacksAndMessages(null)
         ioScope.cancel()
-        toneGenerator?.release()
+        runCatching { toneGenerator?.release() }
         toneGenerator = null
-        tts?.stop()
-        tts?.shutdown()
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        tts = null
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.release() }
+        mediaPlayer = null
     }
 }

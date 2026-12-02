@@ -860,7 +860,7 @@ internal fun GateDispatchesTab(
                                 }
                                 IconButton(
                                     onClick = { onPrintDispatchManifest(d) },
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Filled.Print, contentDescription = "Etykieta zbiorcza Zebra", tint = NeonB25, modifier = Modifier.size(18.dp))
                                 }

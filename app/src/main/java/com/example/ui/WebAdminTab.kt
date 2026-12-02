@@ -41,6 +41,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import com.example.ui.components.ProcessingHUDIndicator
 import com.example.ui.components.ShimmerSkeletonCard
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import kotlinx.coroutines.flow.combine
@@ -326,7 +328,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .uhdAmbientBackdrop()
     ) {
         AnimatedVisibility(visible = !isFullscreen) {
             Surface(
@@ -381,7 +383,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -391,42 +393,42 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     null
                                 )
                             },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Print, "Drukuj protokół", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { showExportDialog = true },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Download, "Eksport danych", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { showLanDialog = true },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Wifi, "Sieć LAN", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { viewModel.generateAndOpenAuditPdf(context) },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Info, "Audyt PDF", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { isFullscreen = true },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Fullscreen, "Pełny ekran", tint = TextPrimary, modifier = Modifier.size(18.dp))
                         }
 
                         IconButton(
                             onClick = { webViewInstance?.reload() },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Refresh, "Odśwież", tint = TextSecondary, modifier = Modifier.size(18.dp))
                         }
@@ -515,13 +517,15 @@ fun WebAdminTab(viewModel: AppViewModel) {
     if (showLanDialog) {
         val deviceIp = remember { getDeviceLocalIp() }
         Dialog(onDismissRequest = { showLanDialog = false }) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, BorderSpecular),
-                shape = RoundedCornerShape(20.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(8.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        accentColor = NeonB25,
+                        highlighted = true
+                    )
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -536,7 +540,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = NeonB25, modifier = Modifier.size(20.dp))
                             Text(
                                 "CENTRUM ŁĄCZNOŚCI WMS",
                                 color = TextPrimary,
@@ -547,7 +551,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                         IconButton(
                             onClick = { showLanDialog = false },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextSecondary)
                         }
@@ -588,8 +592,8 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         clipboardManager.setText(AnnotatedString(deviceIp))
                                         Toast.makeText(context, "Skopiowano adres IP: $deviceIp", Toast.LENGTH_SHORT).show()
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("KOPIUJ IP", fontSize = 10.sp, color = NeonB25, fontWeight = FontWeight.Bold)
                                 }
@@ -643,9 +647,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                     border = BorderStroke(1.dp, BorderSpecular),
-                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -664,9 +668,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.OpenInBrowser, null, tint = Color(0xFF0A0C10), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -700,9 +704,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         viewModel.sendAdminPanelHtmlViaEmail(context)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                    modifier = Modifier.weight(1.2f).height(38.dp),
+                                    modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Email, null, tint = Color(0xFF041710), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -715,9 +719,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, NeonZostaje),
-                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Share, null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -763,9 +767,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = { viewModel.generateAndOpenAuditPdf(context) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                                    modifier = Modifier.weight(1.1f).height(38.dp),
+                                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Download, null, tint = Color(0xFF04101A), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -780,9 +784,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                     border = BorderStroke(1.dp, BorderSpecular),
-                                    modifier = Modifier.weight(1.1f).height(38.dp),
+                                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -793,9 +797,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     onClick = { viewModel.sendAuditPdfViaEmail(context) },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, BorderSpecular),
-                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Email, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -809,7 +813,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         onClick = { showLanDialog = false },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp),
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, BorderDark)
                     ) {
@@ -822,13 +826,15 @@ fun WebAdminTab(viewModel: AppViewModel) {
 
     if (showExportDialog) {
         Dialog(onDismissRequest = { showExportDialog = false }) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.7f)),
-                shape = RoundedCornerShape(20.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(8.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        accentColor = NeonZostaje,
+                        highlighted = true
+                    )
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -854,7 +860,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                         IconButton(
                             onClick = { showExportDialog = false },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextSecondary)
                         }

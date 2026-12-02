@@ -978,12 +978,14 @@ fun ScanTab(viewModel: AppViewModel) {
                             Spacer(modifier = Modifier.height(10.dp))
 
                             if (safeTotal > 1 && safeScanned < safeTotal && scanStatus.awb.isNotBlank() && !scanStatus.isError) {
-                                Card(
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, NeonB25.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
-                                    colors = CardDefaults.cardColors(containerColor = SurfaceInput),
-                                    shape = RoundedCornerShape(12.dp)
+                                        .uhdGlassSurface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            accentColor = NeonB25,
+                                            borderWidth = 1.dp
+                                        )
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -1037,7 +1039,7 @@ fun ScanTab(viewModel: AppViewModel) {
                                                 modifier = Modifier
                                                     .weight(1.3f)
                                                     .minimumInteractiveComponentSize()
-                                                    .heightIn(min = 44.dp),
+                                                    .heightIn(min = 48.dp),
                                                 contentPadding = PaddingValues(horizontal = 8.dp)
                                             ) {
                                                 Text(
@@ -1056,7 +1058,7 @@ fun ScanTab(viewModel: AppViewModel) {
                                                 modifier = Modifier
                                                     .weight(1.1f)
                                                     .minimumInteractiveComponentSize()
-                                                    .heightIn(min = 44.dp),
+                                                    .heightIn(min = 48.dp),
                                                 contentPadding = PaddingValues(horizontal = 6.dp)
                                             ) {
                                                 Text(

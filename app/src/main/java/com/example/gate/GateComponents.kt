@@ -459,13 +459,15 @@ internal fun GateScannerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-            border = BorderStroke(1.dp, BorderLight)
+                .padding(horizontal = 14.dp)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    accentColor = NeonZostaje,
+                    borderWidth = 1.dp
+                )
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -714,13 +716,15 @@ internal fun GatePhotoPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-            border = BorderStroke(1.dp, BorderLight)
+                .padding(16.dp)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    accentColor = NeonB25,
+                    borderWidth = 1.dp
+                )
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -881,13 +885,15 @@ internal fun GateUnitTraceDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-            border = BorderStroke(1.dp, BorderLight)
+                .padding(14.dp)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    accentColor = gateUnitStateColor(trace.unit.state),
+                    borderWidth = 1.dp
+                )
         ) {
             Column(
                 modifier = Modifier

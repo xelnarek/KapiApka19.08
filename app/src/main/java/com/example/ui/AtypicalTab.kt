@@ -59,10 +59,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.data.AtypicalRecord
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.BorderDark
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NeonB25
 import com.example.ui.theme.NeonError
 import com.example.ui.theme.NeonZostaje
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceVariantDark
 import com.example.ui.theme.TextMuted
@@ -168,27 +172,39 @@ fun AtypicalTab(appViewModel: AppViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize().uhdAmbientBackdrop().imePadding(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "t1_header") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = T1Panel),
-                border = BorderStroke(1.dp, T1Border)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = T1Accent,
+                        highlighted = true
+                    )
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("REJESTR T1 / MRN", color = T1Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "REJESTR T1 / MRN",
+                                color = T1Text,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text("Osobny rejestr paczek nietypowych", color = T1Muted, fontSize = 11.sp)
                         }
-                        IconButton(onClick = {
-                            t1ViewModel.synchronizeNow()
-                            appViewModel.speak("Synchronizacja rejestru T1")
-                        }) {
+                        IconButton(
+                            onClick = {
+                                t1ViewModel.synchronizeNow()
+                                appViewModel.speak("Synchronizacja rejestru T1")
+                            },
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Synchronizuj T1", tint = T1Accent)
                         }
                     }
@@ -233,13 +249,19 @@ fun AtypicalTab(appViewModel: AppViewModel) {
                                         )
                                     }
                                 },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(34.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text("Aktywuj", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        Text("KOLEJKA $pendingCount", color = if (pendingCount > 0) T1Accent else T1Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "KOLEJKA $pendingCount",
+                            color = if (pendingCount > 0) T1Accent else T1Muted,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         if (isSyncing) Text("...", color = T1Accent, fontWeight = FontWeight.Bold)
                     }
                     if (syncError.isNotBlank()) Text(syncError, color = T1Red, fontSize = 10.sp)
@@ -254,14 +276,22 @@ fun AtypicalTab(appViewModel: AppViewModel) {
         }
 
         item(key = "t1_new_document") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = T1Panel),
-                border = BorderStroke(1.dp, T1Border)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = T1Accent
+                    )
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("DODAJ DOKUMENT", color = T1Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "DODAJ DOKUMENT",
+                        color = T1Accent,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     OutlinedTextField(
                         value = documentNumber,
                         onValueChange = { documentNumber = it; formError = "" },
@@ -404,16 +434,22 @@ fun AtypicalTab(appViewModel: AppViewModel) {
 
         if (filteredGroups.isEmpty()) {
             item(key = "t1_empty") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = T1Panel),
-                    border = BorderStroke(1.dp, T1Border)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .uhdGlassSurface(shape = RoundedCornerShape(16.dp))
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("BRAK WYNIKÓW", color = T1Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "BRAK WYNIKÓW",
+                            color = T1Muted,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Text("Dodaj dokument lub zmień kryteria wyszukiwania.", color = T1Muted, fontSize = 10.sp)
                     }
                 }
@@ -548,11 +584,14 @@ private fun T1DocumentCard(
     val inWarehouse = group.all.count { it.status == AtypicalViewModel.STATUS_IN_WAREHOUSE }
     val released = group.all.count { it.status == AtypicalViewModel.STATUS_RELEASED }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = T1Panel),
-        border = BorderStroke(1.dp, T1Border)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(14.dp),
+                accentColor = if (inWarehouse > 0) T1Green else T1Accent,
+                highlighted = expanded
+            )
     ) {
         Column {
             Column(
@@ -562,14 +601,23 @@ private fun T1DocumentCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(first.documentNumber, color = T1Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        first.documentNumber,
+                        color = T1Text,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(if (expanded) "ZWIŃ  ▴" else "ROZWIŃ  ▾", color = T1Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("${first.documentType}  •  ${first.carrierSide}", color = T1Muted, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("PACZKI: ${group.all.size}", color = T1Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("NA STANIE: $inWarehouse", color = T1Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("WYDANE: $released", color = T1Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("PACZKI: ${group.all.size}", color = T1Text, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("NA STANIE: $inWarehouse", color = T1Green, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("WYDANE: $released", color = T1Muted, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 if (group.visible.size < group.all.size) {
                     Text("FILTR POKAZUJE ${group.visible.size} Z ${group.all.size} PACZEK", color = T1Accent, fontSize = 9.sp)
@@ -581,7 +629,10 @@ private fun T1DocumentCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onEditGroup) {
+                    TextButton(
+                        onClick = onEditGroup,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, tint = T1Accent, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("EDYTUJ DOKUMENT", color = T1Accent, fontSize = 9.sp)
@@ -599,7 +650,7 @@ private fun T1DocumentCard(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(record.id, color = T1Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(record.id, color = T1Accent, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Text("PACZKA ${record.packageIndex} / ${record.packageTotal}", color = T1Muted, fontSize = 9.sp)
                             }
                             Text(
@@ -632,6 +683,7 @@ private fun T1DocumentCard(
                                         }
                                     )
                                 },
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -643,6 +695,7 @@ private fun T1DocumentCard(
                             }
                             TextButton(
                                 onClick = { onPickPhoto(record.id) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                             ) {
                                 Icon(Icons.Filled.Image, contentDescription = null, tint = T1Muted, modifier = Modifier.size(13.dp))
@@ -651,7 +704,7 @@ private fun T1DocumentCard(
                             }
                             Spacer(Modifier.weight(1f))
                             if (isAdmin) {
-                                IconButton(onClick = { onDelete(record.id) }, modifier = Modifier.size(38.dp)) {
+                                IconButton(onClick = { onDelete(record.id) }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Filled.DeleteOutline, contentDescription = "Usuń paczkę", tint = T1Red, modifier = Modifier.size(18.dp))
                                 }
                             }

@@ -277,7 +277,7 @@ internal fun GateDriversTab(
                             selected = filter == f,
                             onClick = { filter = f },
                             label = { Text(f.label, fontSize = 10.5.sp) },
-                            modifier = Modifier.height(38.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }

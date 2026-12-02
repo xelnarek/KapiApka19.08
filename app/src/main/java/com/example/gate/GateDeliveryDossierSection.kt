@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.SectorRingGauge
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import java.util.Locale
 
@@ -93,17 +94,17 @@ internal fun GateImportDevanningHeroCard(
         label = "devanningHeroProgress"
     )
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                accentColor = NeonZostaje,
+                highlighted = isSelected,
+                borderWidth = if (isSelected) 1.5.dp else 1.dp
+            )
             .clickable(onClick = onClick)
-            .testTag("gate_devanning_card_${delivery.id}"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isSelected) SurfaceCardHighlight else SurfaceInput),
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) NeonZostaje else BorderDark
-        )
+            .testTag("gate_devanning_card_${delivery.id}")
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             if (isSelected || isCompleted) {

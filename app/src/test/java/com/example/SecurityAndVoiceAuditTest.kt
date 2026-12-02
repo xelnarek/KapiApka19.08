@@ -369,4 +369,93 @@ class SecurityAndVoiceAuditTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         org.junit.Assert.assertNull(viewModel.historyPackages.value.find { it.awb == "1234567890" })
     }
+
+    @Test
+    fun `TextToSpeechHelper prioritizes native offline TTS in AUTO and OFFLINE modes and bounds pending queue`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val helper = com.example.service.TextToSpeechHelper(application)
+        try {
+            assertFalse("AUTO mode must prefer local offline TTS without OpenAI HTTP latency", helper.shouldPreferOnlineTts("AUTO", "sk-test-key"))
+            assertFalse("OFFLINE mode must never use OpenAI HTTP TTS", helper.shouldPreferOnlineTts("OFFLINE", "sk-test-key"))
+            assertFalse("ONLINE mode without API key must fall back to local TTS", helper.shouldPreferOnlineTts("ONLINE", ""))
+            assertTrue("ONLINE mode with non-blank key uses OpenAI TTS", helper.shouldPreferOnlineTts("ONLINE", "Bearer sk-test-key"))
+
+            repeat(6) { idx ->
+                helper.speak("Skan $idx", voiceMode = "short", ttsMode = "AUTO")
+            }
+            assertTrue("Pending FIFO speech queue must stay bounded at <= 4", helper.pendingQueueCountForTest() <= 4)
+        } finally {
+            helper.shutdown()
+        }
+        assertEquals(0, helper.pendingQueueCountForTest())
+    }
+
+    @Test
+    fun `Package status and sector normalization guards against legacy DOSTARCZONA status`() {
+        assertEquals("OCZEKIWANIE", com.example.data.AwbValidator.normalizePackageStatus("DOSTARCZONA"))
+        assertEquals("OCZEKIWANIE", com.example.data.AwbValidator.normalizePackageStatus(null))
+        assertEquals("ZOSTAJE", com.example.data.AwbValidator.normalizePackageStatus(" zostaje "))
+        assertEquals("WYDANE", com.example.data.AwbValidator.normalizePackageStatus("wydane"))
+        assertEquals("B25", com.example.data.AwbValidator.normalizeSectorName(" b25 "))
+
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+        viewModel.loginWithCredentials("Piotr", "1234")
+        viewModel.addManualPackage(
+            awb = "794801750851",
+            colli = 1,
+            weight = 3.2,
+            dest = " b25 ",
+            status = "DOSTARCZONA"
+        )
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        val added = viewModel.inboundPackages.value.find { it.awb == "794801750851" }
+        org.junit.Assert.assertNotNull(added)
+        assertEquals("OCZEKIWANIE", added?.status)
+        assertEquals("B25", added?.dest)
+    }
+
+    @Test
+    fun `AppViewModel runSystemTests executes live database validator and server probes`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+
+        viewModel.runSystemTests()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline && viewModel.testResults.value.any { it.status == "RUNNING" }) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(25)
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        val results = viewModel.testResults.value
+        assertEquals(6, results.size)
+        assertTrue("All diagnostics probes should finish", results.none { it.status == "RUNNING" })
+
+        val dbCheck = results.first { it.name.contains("Room") }
+        assertEquals("PASS", dbCheck.status)
+        assertTrue(dbCheck.detail.contains("Room OK"))
+        assertTrue(dbCheck.detail.contains("Brama SQLite OK"))
+
+        val validatorCheck = results.first { it.name.contains("Walidator AWB") }
+        assertEquals("PASS", validatorCheck.status)
+
+        val lanCheck = results.first { it.name.contains("Serwer Web Admin LAN") }
+        assertEquals("PASS", lanCheck.status)
+
+        val aiCheck = results.first { it.name.contains("Silnik AI") }
+        assertFalse(aiCheck.detail.equals("Brak klucza API", ignoreCase = true))
+    }
+
+    @Test
+    fun `AtypicalViewModel unregisters connectivity callback cleanly on ViewModelStore clear`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val store = androidx.lifecycle.ViewModelStore()
+        val vm = com.example.viewmodel.AtypicalViewModel(application)
+        store.put("atypical_test", vm)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        store.clear()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+    }
 }

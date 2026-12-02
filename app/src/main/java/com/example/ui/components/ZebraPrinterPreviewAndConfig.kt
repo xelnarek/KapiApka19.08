@@ -688,9 +688,9 @@ fun ZebraPrinterConfigDialog(
                                     if (config.profiles.size > 1) {
                                         IconButton(
                                             onClick = { onDeleteProfile(profile.id) },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Usuń profil", tint = NeonError, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Filled.Delete, contentDescription = "Usuń profil", tint = NeonError, modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }

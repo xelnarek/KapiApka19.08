@@ -2,9 +2,12 @@ package com.example.service
 
 import android.content.Context
 import android.util.Log
+import com.example.data.AwbValidator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
@@ -31,7 +34,7 @@ class LocalWebServer(
     @Volatile
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     var isRunning = false
@@ -89,6 +92,9 @@ class LocalWebServer(
     fun start() {
         synchronized(lock) {
             if (isRunning || serverJob?.isActive == true) return
+            if (scope.coroutineContext[Job]?.isActive != true) {
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            }
             serverJob = scope.launch {
                 var boundPort = port
                 try {
@@ -153,6 +159,7 @@ class LocalWebServer(
         }
         runCatching { socketToClose?.close() }
         jobToCancel?.cancel()
+        scope.coroutineContext[Job]?.cancelChildren()
         onStateChanged?.invoke(false, boundPort)
     }
 
@@ -243,8 +250,9 @@ class LocalWebServer(
                             val awb = json?.optString("awb") ?: ""
                             val colli = json?.optInt("colli", 1) ?: 1
                             val weight = json?.optDouble("weight", 0.0) ?: 0.0
-                            val dest = json?.optString("dest") ?: "PATON"
-                            val status = json?.optString("status") ?: "DOSTARCZONA"
+                            val rawDest = json?.optString("dest").orEmpty().ifBlank { "PATON" }
+                            val dest = AwbValidator.normalizeSectorName(rawDest)
+                            val status = AwbValidator.normalizePackageStatus(json?.optString("status"))
                             if (awb.isNotBlank()) onAddPackage?.invoke(awb, colli, weight, dest, status)
                             sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
                             return
@@ -258,8 +266,9 @@ class LocalWebServer(
                                     val awb = obj.optString("awb")
                                     val colli = obj.optInt("colli", 1)
                                     val weight = obj.optDouble("weight", 0.0)
-                                    val dest = obj.optString("dest", "PATON")
-                                    val status = obj.optString("status", "OCZEKIWANIE")
+                                    val rawDest = obj.optString("dest", "PATON").ifBlank { "PATON" }
+                                    val dest = AwbValidator.normalizeSectorName(rawDest)
+                                    val status = AwbValidator.normalizePackageStatus(obj.optString("status", "OCZEKIWANIE"))
                                     if (awb.isNotBlank()) onAddPackage?.invoke(awb, colli, weight, dest, status)
                                 }
                             }

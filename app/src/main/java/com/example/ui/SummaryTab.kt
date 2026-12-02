@@ -949,7 +949,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje.copy(alpha = 0.14f)),
                                     border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Notifications, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(13.dp))
@@ -962,7 +962,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = StatusWarning.copy(alpha = 0.14f)),
                                     border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(13.dp))
@@ -975,7 +975,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonError.copy(alpha = 0.14f)),
                                     border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = NeonError, modifier = Modifier.size(13.dp))
@@ -990,7 +990,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonB25.copy(alpha = 0.16f)),
                                     border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1.1f).height(40.dp),
+                                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = NeonB25, modifier = Modifier.size(13.dp))
@@ -1120,8 +1120,11 @@ fun SummaryTab(viewModel: AppViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceDark)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = NeonB25,
+                        highlighted = isDiagRunning
+                    )
                     .then(
                         if (isDiagRunning) {
                             Modifier.pulseGlowBorder(
@@ -1132,7 +1135,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                                 shape = RoundedCornerShape(16.dp)
                             )
                         } else {
-                            Modifier.border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                            Modifier
                         }
                     )
                     .shimmerLoading(isLoading = isDiagRunning)
@@ -1387,8 +1390,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                             onClick = { showAdminPinDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(36.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
@@ -1413,24 +1416,24 @@ fun SummaryTab(viewModel: AppViewModel) {
                             modifier = Modifier
                                 .background(SurfaceInput, RoundedCornerShape(8.dp))
                                 .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(start = 10.dp, end = if (isAdmin && user != "Użytkownik" && user != "Użytkownik2") 2.dp else 10.dp, top = 2.dp, bottom = 2.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(Icons.Filled.Person, contentDescription = null, tint = NeonB25, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Filled.Person, contentDescription = null, tint = NeonB25, modifier = Modifier.size(14.dp))
                                 Text(user, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 if (isAdmin && user != "Użytkownik" && user != "Użytkownik2") {
                                     IconButton(
                                         onClick = { viewModel.removeAllowedUser(user) },
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Delete,
-                                            contentDescription = "Remove User",
+                                            contentDescription = "Usuń użytkownika $user",
                                             tint = NeonError,
-                                            modifier = Modifier.size(12.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -1482,9 +1485,11 @@ fun SummaryTab(viewModel: AppViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, if (isAdmin) NeonZostaje.copy(alpha = 0.6f) else BorderDark, RoundedCornerShape(16.dp))
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = if (isAdmin) NeonZostaje else NeonB10,
+                        highlighted = isAdmin
+                    )
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1525,8 +1530,8 @@ fun SummaryTab(viewModel: AppViewModel) {
                             onClick = { showAdminPinDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(36.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
@@ -2119,15 +2124,10 @@ fun KpiCard(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(SurfaceVariantDark.copy(alpha = 0.6f), SurfaceDark)
-                )
-            )
-            .border(
-                BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-                RoundedCornerShape(16.dp)
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                accentColor = color,
+                highlighted = true
             )
             .padding(16.dp)
     ) {

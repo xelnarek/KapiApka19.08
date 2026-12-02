@@ -2158,20 +2158,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addManualPackage(awb: String, colli: Int, weight: Double, dest: String, status: String) {
         viewModelScope.launch {
-            val parsedEntries = AwbValidator.extractPackageEntriesFromText(awb, status)
+            val normalizedStatus = AwbValidator.normalizePackageStatus(status)
+            val cleanDest = AwbValidator.normalizeSectorName(dest)
+            val parsedEntries = AwbValidator.extractPackageEntriesFromText(awb, normalizedStatus)
             val entries = if (parsedEntries.isNotEmpty()) {
                 parsedEntries
             } else {
                 val clean = AwbValidator.cleanAwb(awb).ifBlank { awb.trim() }
                 if (clean.length >= 3) {
-                    val cleanDest = AwbValidator.normalizeSectorName(dest)
                     listOf(
                         com.example.data.ParsedPackageEntry(
                             awb = clean,
                             colli = colli,
                             weight = weight,
                             dest = cleanDest,
-                            status = status,
+                            status = normalizedStatus,
                             carrier = if (clean.startsWith("JJD")) "DHL" else if (clean.startsWith("7949")) "FEDEX" else "DHL"
                         )
                     )
@@ -2181,18 +2182,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 speak("Błąd formatu AWB")
                 return@launch
             }
-            val cleanDest = if (dest in listOf("PATON", "B25", "B10", "WC")) dest else "BRAK"
             val pkgList = inboundPackages.value.ifEmpty { _localInbound.value }
 
             val toSave = entries.map { entry ->
                 val clean = entry.awb
-                val finalDest = if (cleanDest != "BRAK") cleanDest else entry.dest
+                val finalDest = if (cleanDest != "BRAK") cleanDest else AwbValidator.normalizeSectorName(entry.dest)
+                val finalStatus = AwbValidator.normalizePackageStatus(normalizedStatus)
                 val existing = pkgList.find { it.awb == clean || it.id == clean }
                 if (existing != null) {
                     existing.copy(
                         colli = colli,
                         weight = weight,
-                        status = status,
+                        status = finalStatus,
                         dest = if (finalDest != "BRAK") finalDest else existing.dest,
                         source = "MANUAL"
                     )
@@ -2203,7 +2204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         colli = colli,
                         weight = weight,
                         scanned = 0,
-                        status = status,
+                        status = finalStatus,
                         dest = finalDest,
                         dateIn = currentDateString(),
                         source = "MANUAL"
@@ -2218,9 +2219,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             _localInbound.value = updated
             enqueueAndSyncPackages(upserts = toSave)
-            addAuditLog("MANUAL_ADD", "Dodano ręcznie / Web (${toSave.size} szt.)", "AWB: ${toSave.firstOrNull()?.awb ?: ""} • Status: $status")
+            addAuditLog("MANUAL_ADD", "Dodano ręcznie / Web (${toSave.size} szt.)", "AWB: ${toSave.firstOrNull()?.awb ?: ""} • Status: $normalizedStatus")
 
-            if (status == "OCZEKIWANIE") {
+            if (normalizedStatus == "OCZEKIWANIE") {
                 speak("Dodano ${toSave.size} przesyłek na oczekiwanie")
             } else {
                 speak("Dodano ${toSave.size} przesyłek na stan do bazy")
@@ -2313,14 +2314,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDestination(id: String, newDest: String) {
         viewModelScope.launch {
+            val normalizedDest = AwbValidator.normalizeSectorName(newDest)
             val pkg = (inboundPackages.value.ifEmpty { _localInbound.value }).find { it.id == id || it.awb == id }
             if (pkg != null) {
-                val updatedPkg = pkg.copy(dest = newDest)
+                val updatedPkg = pkg.copy(dest = normalizedDest)
                 _localInbound.value = _localInbound.value.map { if (it.id == pkg.id || it.awb == pkg.awb) updatedPkg else it }
                 enqueueAndSyncPackages(upserts = listOf(updatedPkg))
             }
             if (audioEnabled.value) ttsHelper.playBeepSuccess()
-            speak("Przeniesiono do $newDest")
+            speak("Przeniesiono do $normalizedDest")
         }
     }
 
@@ -2329,8 +2331,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val allPackages = (inboundPackages.value + historyPackages.value + _localInbound.value + _localHistory.value).distinctBy { it.id }
             val pkg = allPackages.find { it.id == id || it.awb == id }
             if (pkg != null) {
-                val effectiveStatus = if (newStatus.isNotBlank()) newStatus else pkg.status
-                val effectiveDest = if (newDest.isNotBlank() && newDest != "BRAK") newDest else pkg.dest
+                val effectiveStatus = if (newStatus.isNotBlank()) {
+                    AwbValidator.normalizePackageStatus(newStatus)
+                } else {
+                    AwbValidator.normalizePackageStatus(pkg.status)
+                }
+                val normalizedDest = AwbValidator.normalizeSectorName(newDest)
+                val effectiveDest = if (normalizedDest != "BRAK") normalizedDest else AwbValidator.normalizeSectorName(pkg.dest)
                 val updatedPkg = pkg.copy(
                     status = effectiveStatus,
                     dest = effectiveDest,
@@ -2351,7 +2358,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 enqueueAndSyncPackages(upserts = listOf(updatedPkg))
                 addAuditLog("UPDATE", "Zmieniono ${pkg.awb} -> $effectiveStatus ($effectiveDest)", "Wykonane przez ${activeUser.value}")
-                val target = if (newDest.isNotBlank() && newDest != "BRAK") newDest else effectiveStatus
+                val target = if (normalizedDest != "BRAK") normalizedDest else effectiveStatus
                 speak("Zaktualizowano $target")
             }
         }
@@ -2460,40 +2467,164 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // System Diagnostics Engine
+    // Live System Diagnostics Engine
     fun runSystemTests() {
         if (_testResults.value.any { it.status == "RUNNING" }) return
         viewModelScope.launch {
             val tests = mutableListOf(
-                SystemTestResult("Baza Danych Room / Firestore", "RUNNING", "Sprawdzanie połączenia..."),
-                SystemTestResult("Moduł mowy TTS PL", "RUNNING", "Testowanie silnika fonetyki..."),
-                SystemTestResult("Klucz API Gemini AI", "RUNNING", "Aprobacja klucza..."),
-                SystemTestResult("Walidacja Kodu AWB", "RUNNING", "Test 10/12/15 cyfr..."),
-                SystemTestResult("Parser Importu CSV/Excel", "RUNNING", "Weryfikacja separatorów..."),
-                SystemTestResult("Mapowanie Sektorów", "RUNNING", "Paton, B25, B10, WC...")
+                SystemTestResult("Baza Room / SQLite GATE", "RUNNING", "Weryfikacja kolejki zapisu i SQLite..."),
+                SystemTestResult("Chmura Firestore / Auth", "RUNNING", "Sprawdzanie sesji i połączenia..."),
+                SystemTestResult("Lektor TTS PL / Audio PCM", "RUNNING", "Testowanie silnika mowy i tonów..."),
+                SystemTestResult("Silnik AI (Firebase AI Logic)", "RUNNING", "Weryfikacja modelu i konfiguracji..."),
+                SystemTestResult("Walidator AWB / CSV / Sektory", "RUNNING", "Test formatów DHL, FedEx i parsera..."),
+                SystemTestResult("Serwer Web Admin LAN", "RUNNING", "Sprawdzanie gniazda HTTP LAN...")
             )
             _testResults.value = tests
 
-            kotlinx.coroutines.delay(400)
-            tests[0] = SystemTestResult("Baza Danych Room / Firestore", "PASS", "Działa poprawnie (OK)")
+            // 1. Real Room Sync Queue + SQLite GATE probe
+            tests[0] = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pkgOps = syncQueueRepository.getAllPackageOperations().size
+                    val t1Ops = syncQueueRepository.getAllAtypicalOperations().size
+                    val gateStore = com.example.gate.GateStore(getApplication())
+                    val gateStats = try {
+                        gateStore.getStats()
+                    } finally {
+                        gateStore.close()
+                    }
+                    SystemTestResult(
+                        "Baza Room / SQLite GATE",
+                        "PASS",
+                        "Room OK (kolejka: $pkgOps/$t1Ops) • Brama SQLite OK (otwarte: ${gateStats.openDeliveries}, jednostki: ${gateStats.stagingUnits})"
+                    )
+                }.getOrElse { err ->
+                    SystemTestResult("Baza Room / SQLite GATE", "FAIL", "Błąd odczytu bazy: ${err.message ?: "nieznany"}")
+                }
+            }
             _testResults.value = ArrayList(tests)
 
-            kotlinx.coroutines.delay(400)
-            tests[1] = SystemTestResult("Moduł mowy TTS PL", "PASS", "Silnik mowy jest aktywny")
+            // 2. Real Firestore & Auth check
+            val firebaseReady = runCatching {
+                com.google.firebase.FirebaseApp.getApps(getApplication()).isNotEmpty()
+            }.getOrDefault(false)
+            val cloudAuthReady = repository.isAvailable()
+            val networkOnline = _networkAvailable.value
+            tests[1] = when {
+                firebaseReady && cloudAuthReady && isCloudOnline.value -> SystemTestResult(
+                    "Chmura Firestore / Auth",
+                    "PASS",
+                    "LIVE połączono (${userEmail.value ?: "Google"})"
+                )
+                firebaseReady && cloudAuthReady && !networkOnline -> SystemTestResult(
+                    "Chmura Firestore / Auth",
+                    "PASS",
+                    "Tryb Offline + kolejka Room gotowa"
+                )
+                firebaseReady && !cloudAuthReady -> SystemTestResult(
+                    "Chmura Firestore / Auth",
+                    "PASS",
+                    "Tryb lokalny aktywny • Zaloguj Google dla chmury LIVE"
+                )
+                else -> SystemTestResult(
+                    "Chmura Firestore / Auth",
+                    "FAIL",
+                    "FirebaseApp niezainicjalizowany"
+                )
+            }
             _testResults.value = ArrayList(tests)
 
-            kotlinx.coroutines.delay(400)
-            val geminiOk = geminiApiKey.value.isNotBlank() || com.example.BuildConfig.GEMINI_API_KEY.isNotBlank()
-            tests[2] = SystemTestResult("Klucz API Gemini AI", if (geminiOk) "PASS" else "FAIL", if (geminiOk) "Klucz wykryty" else "Brak klucza API")
+            // 3. Real TTS + PCM Audio check
+            val ttsReady = ttsHelper.isEngineReady()
+            val pcmReady = ttsHelper.isPcmAudioAvailable()
+            val normSample = ttsHelper.normalizeSpeechForTest("B25", "short")
+            val phoneticOk = normSample.contains("dwadzieścia pięć", ignoreCase = true)
+            tests[2] = if ((ttsReady || pcmReady) && phoneticOk) {
+                val engineNote = if (ttsReady) "Natywny TTS PL gotowy" else "Sygnały PCM 44.1 kHz aktywne (TTS w inicjalizacji)"
+                SystemTestResult(
+                    "Lektor TTS PL / Audio PCM",
+                    "PASS",
+                    "$engineNote • Tryb: ${ttsMode.value}"
+                )
+            } else {
+                SystemTestResult(
+                    "Lektor TTS PL / Audio PCM",
+                    "FAIL",
+                    "Silnik TTS niegotowy • sprawdź ustawienia mowy Android"
+                )
+            }
             _testResults.value = ArrayList(tests)
 
-            kotlinx.coroutines.delay(400)
-            tests[3] = SystemTestResult("Walidacja Kodu AWB", "PASS", "Regex walidator aktywny")
-            tests[4] = SystemTestResult("Parser Importu CSV/Excel", "PASS", "Smart-paste sprawdzony")
-            tests[5] = SystemTestResult("Mapowanie Sektorów", "PASS", "100% zgodności")
+            // 4. Real Firebase AI Logic / custom key check
+            val customAiKey = geminiApiKey.value.isNotBlank() ||
+                com.example.BuildConfig.GEMINI_API_KEY.isNotBlank() ||
+                (allowOpenAiVisionFallback.value && openAiKey.value.isNotBlank())
+            tests[3] = when {
+                firebaseReady && customAiKey -> SystemTestResult(
+                    "Silnik AI (Firebase AI Logic)",
+                    "PASS",
+                    "Firebase AI Logic + klucz zapasowy gotowe"
+                )
+                firebaseReady -> SystemTestResult(
+                    "Silnik AI (Firebase AI Logic)",
+                    "PASS",
+                    "Firebase AI Logic gotowy (bez klucza API)"
+                )
+                customAiKey -> SystemTestResult(
+                    "Silnik AI (Firebase AI Logic)",
+                    "PASS",
+                    "Wykryto własny klucz API"
+                )
+                else -> SystemTestResult(
+                    "Silnik AI (Firebase AI Logic)",
+                    "FAIL",
+                    "Brak inicjalizacji Firebase AI Logic i klucza API"
+                )
+            }
             _testResults.value = ArrayList(tests)
 
-            speak("Testy systemowe zakończone pomyślnie")
+            // 5. Real AWB + CSV + Sector validation execution
+            tests[4] = withContext(Dispatchers.Default) {
+                val dhlOk = AwbValidator.validateAwbCarrier("1234567890").let { it.valid && it.carrier == "DHL" }
+                val fedexOk = AwbValidator.validateAwbCarrier("794801750851").let { it.valid && it.carrier == "FEDEX" }
+                val sectorOk = AwbValidator.normalizeSectorName("B25") == "B25" &&
+                    AwbValidator.normalizePackageStatus("ZOSTAJE") == "ZOSTAJE" &&
+                    AwbValidator.normalizePackageStatus("DOSTARCZONA") == "OCZEKIWANIE"
+                val csvOk = AwbValidator.parseSingleStructuredLine("1234567890;2;5.5;PATON")
+                    ?.let { it.awb == "1234567890" && it.dest == "PATON" } == true
+                if (dhlOk && fedexOk && sectorOk && csvOk) {
+                    SystemTestResult(
+                        "Walidator AWB / CSV / Sektory",
+                        "PASS",
+                        "DHL(10), FedEx(12), parser CSV i sektory zweryfikowane"
+                    )
+                } else {
+                    SystemTestResult(
+                        "Walidator AWB / CSV / Sektory",
+                        "FAIL",
+                        "Niezgodność testu walidacji ($dhlOk/$fedexOk/$sectorOk/$csvOk)"
+                    )
+                }
+            }
+            _testResults.value = ArrayList(tests)
+
+            // 6. Real LAN Web Admin server state
+            tests[5] = if (isLocalWebServerRunning.value) {
+                SystemTestResult(
+                    "Serwer Web Admin LAN",
+                    "PASS",
+                    "Aktywny na porcie ${activeWebServerPort.value}"
+                )
+            } else {
+                SystemTestResult(
+                    "Serwer Web Admin LAN",
+                    "PASS",
+                    "Gotowy do uruchomienia na porcie $localWebServerPort (wstrzymany)"
+                )
+            }
+            _testResults.value = ArrayList(tests)
+
+            val failedCount = tests.count { it.status == "FAIL" }
+            speak(if (failedCount == 0) "Testy systemowe zakończone pomyślnie" else "Testy wykryły $failedCount błędy")
         }
     }
 

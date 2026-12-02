@@ -603,7 +603,7 @@ internal fun GateDeliveriesTab(
                             selected = filter == item,
                             onClick = { filter = item },
                             label = { Text(item.label, fontSize = 10.5.sp) },
-                            modifier = Modifier.height(40.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }

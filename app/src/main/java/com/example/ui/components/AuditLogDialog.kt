@@ -75,13 +75,15 @@ fun AuditLogDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f)
-                .border(1.dp, BorderDark, RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkBackgroundElevated)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    accentColor = NeonPaton,
+                    highlighted = true
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -121,11 +123,11 @@ fun AuditLogDialog(
                     IconButton(
                         onClick = onDismissRequest,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .background(SurfaceDark, CircleShape)
                             .border(1.dp, BorderDark, CircleShape)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Zamknij", tint = TextPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Zamknij", tint = TextPrimary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -282,12 +284,13 @@ fun AuditLogRowItem(log: WarehouseLogEntry) {
         else -> NeonB10
     }
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, BorderDark, RoundedCornerShape(10.dp)),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(12.dp),
+                accentColor = typeColor
+            )
     ) {
         Row(
             modifier = Modifier

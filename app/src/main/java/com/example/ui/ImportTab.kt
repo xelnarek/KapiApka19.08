@@ -67,6 +67,8 @@ import com.example.ui.components.ProcessingHUDIndicator
 import com.example.ui.components.ShimmerSkeletonCard
 import com.example.ui.components.pulseGlowBorder
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.util.FileImportHelper
 import com.example.viewmodel.AppViewModel
@@ -257,7 +259,7 @@ fun ImportTab(viewModel: AppViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .uhdAmbientBackdrop()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -306,13 +308,14 @@ fun ImportTab(viewModel: AppViewModel) {
 
             // Collapsible Master Default Status Panel
             val globalStatusColor = if (globalDefaultStatus == "OCZEKIWANIE") NeonWc else NeonZostaje
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, globalStatusColor.copy(alpha = 0.55f)),
-                shape = RoundedCornerShape(16.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = globalStatusColor
+                    )
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -426,19 +429,27 @@ fun ImportTab(viewModel: AppViewModel) {
             val imapHost by viewModel.imapHost.collectAsState()
             val lastSyncSummary by viewModel.lastSyncSummary.collectAsState()
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = if (isSyncing) null else BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
-                    .pulseGlowBorder(
-                        isPulsing = isSyncing,
-                        glowColor = NeonZostaje,
-                        minWidth = 1.dp,
-                        maxWidth = 2.4.dp,
-                        shape = RoundedCornerShape(16.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = NeonZostaje,
+                        highlighted = isSyncing
+                    )
+                    .then(
+                        if (isSyncing) {
+                            Modifier.pulseGlowBorder(
+                                isPulsing = true,
+                                glowColor = NeonZostaje,
+                                minWidth = 1.dp,
+                                maxWidth = 2.4.dp,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                     .shimmerLoading(isLoading = isSyncing)
             ) {
@@ -522,7 +533,7 @@ fun ImportTab(viewModel: AppViewModel) {
                         TextButton(
                             onClick = { viewModel.showImapConfigDialog.value = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(38.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Filled.Tune, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -660,7 +671,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(40.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1110,7 +1121,7 @@ fun ImportTab(viewModel: AppViewModel) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) btnColor.copy(alpha = 0.18f) else SurfaceInput)
                                     .border(1.dp, if (selected) btnColor else BorderDark, RoundedCornerShape(8.dp))
@@ -1302,14 +1313,16 @@ fun ImportTab(viewModel: AppViewModel) {
                     // Modal Dialog for Enlarged Image Inspection
                     if (selectedBitmapForModal != null) {
                         Dialog(onDismissRequest = { selectedBitmapForModal = null }) {
-                            Card(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .wrapContentHeight()
-                                    .padding(8.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.dp, BorderDark),
-                                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                                    .padding(8.dp)
+                                    .uhdGlassSurface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        accentColor = NeonB25,
+                                        highlighted = true
+                                    )
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -1331,7 +1344,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                         )
                                         IconButton(
                                             onClick = { selectedBitmapForModal = null },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(Icons.Filled.Clear, contentDescription = "Zamknij", tint = TextPrimary)
                                         }
@@ -1418,11 +1431,13 @@ fun ImportTab(viewModel: AppViewModel) {
                     ocrDebugReport?.let { report ->
                         Spacer(modifier = Modifier.height(10.dp))
                         val diagColor = if (report.chosenTrackingNumber != null) NeonZostaje else StatusWarning
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SurfaceInput),
-                            border = BorderStroke(1.dp, diagColor.copy(alpha = 0.55f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .uhdGlassSurface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    accentColor = diagColor
+                                )
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
@@ -1474,7 +1489,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceDark),
                                     border = BorderStroke(1.dp, BorderDark),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
                                     Text("Szczegóły kandydatów i reguł (${report.allCandidates.size})", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -1490,14 +1505,16 @@ fun ImportTab(viewModel: AppViewModel) {
                     onDismissRequest = { showOcrDebugModal = false },
                     properties = DialogProperties(usePlatformDefaultWidth = false)
                 ) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(18.dp),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth(0.95f)
                             .fillMaxHeight(0.85f)
                             .padding(12.dp)
+                            .uhdGlassSurface(
+                                shape = RoundedCornerShape(18.dp),
+                                accentColor = NeonB25,
+                                highlighted = true
+                            )
                     ) {
                         Column(
                             modifier = Modifier
@@ -1516,7 +1533,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                     Icon(Icons.Filled.Science, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
                                     Text("RAPORT PARSERA DOKUMENTU", fontFamily = SpaceGroteskFontFamily, color = NeonB25, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
-                                IconButton(onClick = { showOcrDebugModal = false }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { showOcrDebugModal = false }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Filled.Close, contentDescription = "Zamknij", tint = TextPrimary)
                                 }
                             }
@@ -1550,16 +1567,14 @@ fun ImportTab(viewModel: AppViewModel) {
                                     key = { index, candidate -> "${index}_${candidate.trackingNumber}_${candidate.source}" }
                                 ) { _, candidate ->
                                     val isChosen = candidate.trackingNumber == report.chosenTrackingNumber
-                                    Card(
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (isChosen) NeonZostaje.copy(alpha = 0.14f) else SurfaceInput
-                                        ),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isChosen) NeonZostaje else if (candidate.isValid) NeonB25.copy(alpha = 0.5f) else BorderDark
-                                        ),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .uhdGlassSurface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                accentColor = if (isChosen) NeonZostaje else if (candidate.isValid) NeonB25 else BorderDark,
+                                                highlighted = isChosen
+                                            )
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             Row(
@@ -1643,13 +1658,14 @@ fun ImportTab(viewModel: AppViewModel) {
             val zostajeColli = remember(stagingList) { stagingList.filter { it.flowStatus == "ZOSTAJE" }.sumOf { it.colli ?: 1 } }
             val oczekiwanieColli = remember(stagingList) { stagingList.filter { it.flowStatus == "OCZEKIWANIE" }.sumOf { it.colli ?: 1 } }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 10.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = NeonB25
+                    )
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
@@ -1684,7 +1700,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(38.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1696,7 +1712,7 @@ fun ImportTab(viewModel: AppViewModel) {
                                     border = BorderStroke(1.dp, NeonError.copy(alpha = 0.7f)),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(38.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("WYCZYŚĆ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NeonError)
                                 }
@@ -1763,8 +1779,8 @@ fun ImportTab(viewModel: AppViewModel) {
                             leadingIcon = { Icon(Icons.Filled.Search, null, tint = NeonB25, modifier = Modifier.size(16.dp)) },
                             trailingIcon = {
                                 if (searchQuery.isNotBlank()) {
-                                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Filled.Clear, "Wyczyść", tint = TextSecondary, modifier = Modifier.size(14.dp))
+                                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Filled.Clear, "Wyczyść", tint = TextSecondary, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             },
@@ -1829,13 +1845,14 @@ fun ImportTab(viewModel: AppViewModel) {
                 val isFedex = item.awb.length == 12 && item.awb.all { it.isDigit() }
                 val isSector = item.type == "sector"
 
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(14.dp)
+                        .padding(vertical = 4.dp)
+                        .uhdGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            accentColor = statusBadgeColor
+                        )
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         // Top Row: Carrier & Monospace AWB & Actions
@@ -2111,9 +2128,9 @@ fun ImapConfigDialog(
                             host = "imap.gmail.com"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(34.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         border = BorderStroke(1.dp, BorderDark),
-                        contentPadding = PaddingValues(2.dp)
+                        contentPadding = PaddingValues(4.dp)
                     ) {
                         Text("Gmail (993)", fontSize = 9.sp, color = TextPrimary)
                     }
@@ -2122,9 +2139,9 @@ fun ImapConfigDialog(
                             host = "outlook.office365.com"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(34.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         border = BorderStroke(1.dp, BorderDark),
-                        contentPadding = PaddingValues(2.dp)
+                        contentPadding = PaddingValues(4.dp)
                     ) {
                         Text("Outlook (993)", fontSize = 9.sp, color = TextPrimary)
                     }
@@ -2133,9 +2150,9 @@ fun ImapConfigDialog(
                             host = "poczta.onet.pl"
                             portText = "993"
                         },
-                        modifier = Modifier.weight(1f).height(34.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         border = BorderStroke(1.dp, BorderDark),
-                        contentPadding = PaddingValues(2.dp)
+                        contentPadding = PaddingValues(4.dp)
                     ) {
                         Text("Onet / WP", fontSize = 9.sp, color = TextPrimary)
                     }

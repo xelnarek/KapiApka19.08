@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 
 private data class AdrPreset(
@@ -83,13 +84,15 @@ internal fun GateEditDossierDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-            border = BorderStroke(1.dp, BorderLight)
+                .padding(14.dp)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    accentColor = NeonZostaje,
+                    borderWidth = 1.dp
+                )
         ) {
             Column(
                 modifier = Modifier

@@ -402,11 +402,14 @@ fun DatabaseTab(viewModel: AppViewModel) {
 
             // Admin Copy Packages Bar
             if (isPiotrAdmin) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(12.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .uhdGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            accentColor = NeonZostaje
+                        )
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Row(
@@ -419,6 +422,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                 Text(
                                     "KOPIOWANIE AWB DLA ADMINISTRATORA",
                                     color = NeonZostaje,
+                                    fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -441,8 +445,8 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                     viewModel.copyAwbListToClipboard(context, filteredList, includeDetails = false)
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
-                                modifier = Modifier.weight(1.3f).height(36.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Icon(Icons.Filled.ContentCopy, "Kopiuj", tint = Color(0xFF041710), modifier = Modifier.size(13.dp))
@@ -456,8 +460,8 @@ fun DatabaseTab(viewModel: AppViewModel) {
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = SurfaceInput),
                                 border = BorderStroke(1.dp, NeonB25.copy(alpha = 0.7f)),
-                                modifier = Modifier.weight(1f).height(36.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text("+ SEKTORY", color = NeonB25, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
@@ -539,16 +543,14 @@ fun DatabaseTab(viewModel: AppViewModel) {
                 val isDhl = AwbValidator.isDhl(pkg.awb)
                 val isFedex = AwbValidator.isFedEx(pkg.awb)
 
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.5.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                    border = BorderStroke(
-                        1.dp,
-                        Brush.horizontalGradient(listOf(sectorColor.copy(alpha = 0.5f), BorderDark))
-                    ),
-                    shape = RoundedCornerShape(12.dp)
+                        .padding(vertical = 3.5.dp)
+                        .uhdGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            accentColor = sectorColor
+                        )
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
