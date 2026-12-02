@@ -344,6 +344,32 @@ fun GateScreen(
         }
     }
 
+    DisposableEffect(context, signedInCloudAccount) {
+        val connectivityManager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            private var lastAvailable = false
+            override fun onAvailable(network: android.net.Network) {
+                if (!lastAvailable && !signedInCloudAccount.isNullOrBlank()) {
+                    syncCloudNow(silentIfNotSignedIn = true)
+                }
+                lastAvailable = true
+            }
+            override fun onLost(network: android.net.Network) {
+                lastAvailable = false
+            }
+        }
+        try {
+            connectivityManager?.registerDefaultNetworkCallback(callback)
+        } catch (e: Exception) {
+            android.util.Log.w("GateScreen", "Failed to register network callback", e)
+        }
+        onDispose {
+            try {
+                connectivityManager?.unregisterNetworkCallback(callback)
+            } catch (_: Exception) {}
+        }
+    }
+
     LaunchedEffect(signedInCloudAccount) {
         if (signedInCloudAccount.isNullOrBlank()) {
             isRealtimeConnected = false

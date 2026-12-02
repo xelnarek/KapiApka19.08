@@ -154,16 +154,52 @@ class FirestoreRepository {
     }
 
     suspend fun logAuditEntriesBatch(entries: List<WarehouseLogEntry>) {
-        if (!isAvailable() || entries.isEmpty()) return
-        runCatching {
-            db?.runBatch { batch ->
-                entries.forEach { entry ->
-                    val docRef = logsRef?.document(entry.id)
-                    if (docRef != null) {
-                        batch.set(docRef, entry)
+        logAuditEntriesBatchChecked(entries)
+    }
+
+    suspend fun logAuditEntriesBatchChecked(entries: List<WarehouseLogEntry>): Result<Set<String>> {
+        if (!isAvailable() || entries.isEmpty()) {
+            return Result.success(emptySet())
+        }
+        val database = db ?: return Result.failure(IllegalStateException("Firestore nie jest dostępny"))
+        val collection = logsRef ?: return Result.failure(IllegalStateException("Brak kolekcji audit_logs"))
+        val confirmedIds = linkedSetOf<String>()
+        return try {
+            entries.chunked(400).forEach { chunk ->
+                try {
+                    database.runBatch { batch ->
+                        chunk.forEach { entry ->
+                            batch.set(collection.document(entry.id), entry)
+                        }
+                    }.await()
+                    confirmedIds.addAll(chunk.map { it.id })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (batchErr: Exception) {
+                    // Audit logs are immutable (create-only). Fall back to per-entry create so an
+                    // ALREADY_EXISTS duplicate from a prior interrupted retry does not block the batch.
+                    chunk.forEach { entry ->
+                        try {
+                            collection.document(entry.id).set(entry).await()
+                            confirmedIds.add(entry.id)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (singleErr: Exception) {
+                            val code = (singleErr as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                            if (code == com.google.firebase.firestore.FirebaseFirestoreException.Code.ALREADY_EXISTS) {
+                                confirmedIds.add(entry.id)
+                            } else {
+                                Log.w("FirestoreAudit", "Nie udało się zapisać wpisu audytu ${entry.id}", singleErr)
+                            }
+                        }
                     }
                 }
-            }?.await()
+            }
+            Result.success(confirmedIds)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
@@ -424,18 +460,32 @@ class FirestoreRepository {
     }
     
     suspend fun clearDatabase() {
-        if (!isAvailable()) return
-        runCatching {
-            val result = packagesRef?.get()?.await() ?: return@runCatching
+        clearPackagesCollectionResult()
+    }
+
+    suspend fun clearPackagesCollectionResult(): Result<Unit> {
+        if (!isAvailable()) {
+            return Result.failure(IllegalStateException("Wymagane zalogowanie przez konto Google."))
+        }
+        val database = db ?: return Result.failure(IllegalStateException("Firestore nie jest dostępny."))
+        val collection = packagesRef ?: return Result.failure(IllegalStateException("Brak kolekcji packages."))
+        return try {
+            val result = collection.get().await()
             // Firestore batch write supports up to 500 operations per batch
             val docs = result.documents
             for (chunk in docs.chunked(400)) {
-                db?.runBatch { batch ->
+                database.runBatch { batch ->
                     chunk.forEach { doc ->
                         batch.delete(doc.reference)
                     }
-                }?.await()
+                }.await()
             }
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e("FirestorePackages", "Nie udało się wyczyścić kolekcji packages", error)
+            Result.failure(error)
         }
     }
 
