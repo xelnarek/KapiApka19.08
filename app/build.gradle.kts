@@ -10,6 +10,13 @@ plugins {
   kotlin("plugin.serialization") version "2.2.10"
 }
 
+// Preserve the original KapiKluska debug signing identity when supplied by CI.
+val kapiDebugKeystorePath = System.getenv("KAPI_DEBUG_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val kapiDebugKeystore = kapiDebugKeystorePath?.let { file(it) } ?: file("${rootDir}/debug.keystore")
+val kapiDebugStorePassword = System.getenv("KAPI_DEBUG_STORE_PASSWORD") ?: "android"
+val kapiDebugKeyAlias = System.getenv("KAPI_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+val kapiDebugKeyPassword = System.getenv("KAPI_DEBUG_KEY_PASSWORD") ?: "android"
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -25,12 +32,11 @@ android {
 
   signingConfigs {
     create("debugConfig") {
-      val debugKeystore = file("${rootDir}/debug.keystore")
-      if (debugKeystore.exists()) {
-        storeFile = debugKeystore
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
+      if (kapiDebugKeystore.exists()) {
+        storeFile = kapiDebugKeystore
+        storePassword = kapiDebugStorePassword
+        keyAlias = kapiDebugKeyAlias
+        keyPassword = kapiDebugKeyPassword
       }
     }
     create("release") {
@@ -44,8 +50,7 @@ android {
 
   buildTypes {
     debug {
-      val debugKeystore = file("${rootDir}/debug.keystore")
-      if (debugKeystore.exists()) {
+      if (kapiDebugKeystore.exists()) {
         signingConfig = signingConfigs.getByName("debugConfig")
       }
     }
