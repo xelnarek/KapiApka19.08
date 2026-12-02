@@ -681,8 +681,8 @@ class SecurityAndVoiceAuditTest {
     fun `FirestoreDatabaseProvider always returns the configured shared named database`() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val expectedDatabaseId = application.getString(com.example.R.string.firestore_database_id)
-        assertEquals("kapi-kluszka", application.getString(com.example.R.string.firebase_project_id))
-        assertEquals("kapi-kluszka.firebasestorage.app", application.getString(com.example.R.string.firebase_storage_bucket))
+        assertEquals("kapi-kluska", application.getString(com.example.R.string.firebase_project_id))
+        assertEquals("kapi-kluska.firebasestorage.app", application.getString(com.example.R.string.firebase_storage_bucket))
 
         val first = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
         val second = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
