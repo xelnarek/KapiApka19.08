@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "779943838263",
+    "project_id": "kapi-kluska",
+    "storage_bucket": "kapi-kluska.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:779943838263:android:441b18c0441d10c1c8f5b2",
+        "android_client_info": { "package_name": "com.aistudio.kapikluska.dta" }
+      },
+      "oauth_client": [{ "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }],
+      "api_key": [{ "current_key": "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [{ "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }] } }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:779943838263:android:2e1f7946052cc93fc8f5b2",
+        "android_client_info": { "package_name": "com.aistudio.kapikluska.kf5f" }
+      },
+      "oauth_client": [
+        { "client_id": "779943838263-o32j1346d0q7qsbl5ipd6s918qa80cph.apps.googleusercontent.com", "client_type": 1, "android_info": { "package_name": "com.aistudio.kapikluska.kf5f", "certificate_hash": "fb687a1e986e3d8e4fc7084c09e14e923998e433" } },
+        { "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }
+      ],
+      "api_key": [{ "current_key": "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [{ "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }] } }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:779943838263:android:9bb501551e2bb873c8f5b2",
+        "android_client_info": { "package_name": "com.gozdzik.kapikluska" }
+      },
+      "oauth_client": [{ "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }],
+      "api_key": [{ "current_key": "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [{ "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }] } }
+    }
+  ],
+  "configuration_version": "1"
+}
