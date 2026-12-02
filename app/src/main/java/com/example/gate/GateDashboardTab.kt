@@ -51,7 +51,7 @@ private data class GateDashboardMetric(
 @Composable
 private fun GlobalKpiGrid(metrics: List<GateDashboardMetric>) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth < 560.dp) 2 else 4
+        val columns = GateLayoutBreakpoints.dashboardMetricColumnCount(maxWidth.value)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             metrics.chunked(columns).forEach { rowMetrics ->
                 Row(
