@@ -65,6 +65,8 @@ class GateStoreTest {
         assertEquals(2, GateLayoutBreakpoints.navigationColumnCount(300f))
         assertEquals(3, GateLayoutBreakpoints.navigationColumnCount(411f))
         assertEquals(6, GateLayoutBreakpoints.navigationColumnCount(900f))
+        assertEquals(3, GateLayoutBreakpoints.headerMetricColumnCount(411f))
+        assertEquals(6, GateLayoutBreakpoints.headerMetricColumnCount(900f))
 
         assertEquals(2, GateLayoutBreakpoints.dashboardMetricColumnCount(411f))
         assertEquals(4, GateLayoutBreakpoints.dashboardMetricColumnCount(600f))
