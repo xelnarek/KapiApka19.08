@@ -21,11 +21,10 @@ object FirebaseAppBootstrap {
             ?: return false
 
         return try {
-            val database = com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
+            com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
             val projectId = com.example.data.FirestoreDatabaseProvider.getActiveProjectId(appContext)
             val databaseId = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(appContext)
-            Log.i(TAG, "Firestore ready: $projectId/$databaseId")
-            database
+            Log.i(TAG, "Firebase app ${app.options.projectId} initialized; Firestore ready: $projectId/$databaseId")
             true
         } catch (error: Exception) {
             Log.e(TAG, "Firestore initialization/configuration failed; cloud sync is unavailable.", error)
