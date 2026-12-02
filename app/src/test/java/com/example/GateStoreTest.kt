@@ -437,6 +437,10 @@ class GateStoreTest {
         assertTrue(blockRes is GateResult.Success)
         assertEquals(GateDriverStatus.BLOCKED, (blockRes as GateResult.Success).value.status)
 
+        // A blocked driver is still physically on site, so both operational KPIs count it.
+        assertEquals(1, store.getStats().activeDrivers)
+        assertEquals(1, store.getKpiMetrics().activeDriversCount)
+
         // A blocked vehicle is still on site until an operator records its exit.
         val blockedReentry = store.checkInDriver(
             name = "Tomasz Nowak",
@@ -454,6 +458,8 @@ class GateStoreTest {
         val blockedCheckout = store.checkOutDriver(secondVisitId, "Jan")
         assertTrue(blockedCheckout is GateResult.Success)
         assertEquals(GateDriverStatus.CHECKED_OUT, (blockedCheckout as GateResult.Success).value.status)
+        assertEquals(0, store.getStats().activeDrivers)
+        assertEquals(0, store.getKpiMetrics().activeDriversCount)
 
         // Once checkout is recorded, the same vehicle may enter again despite another plate format.
         val reenterAfterBlockedCheckout = store.checkInDriver(
@@ -468,6 +474,8 @@ class GateStoreTest {
             operatorName = "Jan"
         )
         assertTrue(reenterAfterBlockedCheckout is GateResult.Success)
+        assertEquals(1, store.getStats().activeDrivers)
+        assertEquals(1, store.getKpiMetrics().activeDriversCount)
     }
 
     @Test
