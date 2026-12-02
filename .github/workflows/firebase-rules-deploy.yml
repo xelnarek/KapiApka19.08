@@ -1,0 +1,80 @@
+name: Deploy Firebase Security Rules
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Type DEPLOY to publish the repository rules to production Firebase."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-production-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: inputs.confirm_production == 'DEPLOY'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Firebase target and rules files
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          project = "kapi-kluska"
+          database = "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8"
+          config = json.loads(Path("firebase.json").read_text())
+          firestore = config.get("firestore", [])
+          assert len(firestore) == 1, f"Expected exactly one Firestore target, got {len(firestore)}"
+          assert firestore[0].get("database") == database, "Unexpected Firestore database target"
+          assert firestore[0].get("rules") == "firestore.rules", "Unexpected Firestore rules path"
+          assert Path("firestore.rules").is_file(), "firestore.rules is missing"
+          assert Path("storage.rules").is_file(), "storage.rules is missing"
+          services = json.loads(Path("config/firebase-android-google-services.json").read_text())
+          assert services["project_info"]["project_id"] == project, "Unexpected Firebase project"
+          print(f"Validated production target: {project}/{database}")
+          PY
+
+      - name: Install pinned Firebase CLI
+        run: npm install --global firebase-tools@15.37.0
+
+      - name: Configure production service account
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || {
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_JSON repository/environment secret."
+            exit 1
+          }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          python3 -m json.tool "$RUNNER_TEMP/firebase-service-account.json" >/dev/null
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Deploy Firestore and Storage rules
+        run: |
+          firebase deploy --only firestore,storage --project kapi-kluska --non-interactive
+
+      - name: Report deployment target
+        run: |
+          {
+            echo "### Firebase security rules deployment completed"
+            echo "- Project: `kapi-kluska`"
+            echo "- Firestore database: `ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8`"
+            echo "- Firestore rules: `firestore.rules`"
+            echo "- Storage rules: `storage.rules`"
+            echo "- Next: verify Google sign-in and two-device read/write/realtime tests."
+          } >> "$GITHUB_STEP_SUMMARY"
