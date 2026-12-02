@@ -14,8 +14,8 @@ const resource = (xml, name) => {
   return match[1].trim();
 };
 
-const expectedProject = "kapi-kluszka";
-const expectedBucket = "kapi-kluszka.firebasestorage.app";
+const expectedProject = "kapi-kluska";
+const expectedBucket = "kapi-kluska.firebasestorage.app";
 const expectedDatabase = "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8";
 const expectedPackage = "com.aistudio.kapikluska.kf5f";
 const expectedAppId = "1:779943838263:android:2e1f7946052cc93fc8f5b2";
@@ -71,7 +71,7 @@ for (const file of ["app/src/main/assets/admin_panel.html", "app/build_glass_wms
 }
 
 const standalonePanel = read("app/KapiKluska_Web_Admin_Standalone.html");
-assert.ok(standalonePanel.includes("kapi-kluszka/(default)"),
+assert.ok(standalonePanel.includes("kapi-kluska/(default)"),
   "Standalone web panel must continue to disclose that it points to the separate default database");
 assert.ok(standalonePanel.includes("Firebase (oddzielna baza)"),
   "Standalone web panel must label the default database as separate, not Android LIVE");
