@@ -611,22 +611,16 @@ class SecurityAndVoiceAuditTest {
     }
 
     @Test
-    fun `FirestoreDatabaseProvider resolves dual databases and AppViewModel supports dynamic database switching`() {
+    fun `FirestoreDatabaseProvider always returns the configured shared named database`() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        val db1 = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
-        org.junit.Assert.assertNotNull(db1)
-        val initialName = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application)
-        org.junit.Assert.assertTrue(initialName.isNotBlank())
+        val expectedDatabaseId = application.getString(com.example.R.string.firestore_database_id)
 
-        val switchedDb = com.example.data.FirestoreDatabaseProvider.switchDatabase(application)
-        org.junit.Assert.assertNotNull(switchedDb)
-        val switchedName = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application)
-        org.junit.Assert.assertTrue(switchedName.isNotBlank())
+        val first = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
+        val second = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
 
-        val viewModel = AppViewModel(application)
-        val vmSwitched = viewModel.switchFirestoreDatabase()
-        org.junit.Assert.assertTrue(vmSwitched.isNotBlank())
-        assertEquals(viewModel.getActiveFirestoreDatabaseName(), vmSwitched)
+        org.junit.Assert.assertNotNull(first)
+        org.junit.Assert.assertSame("All modules must use the same Firestore instance.", first, second)
+        assertEquals(expectedDatabaseId, com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application))
     }
 }
 
