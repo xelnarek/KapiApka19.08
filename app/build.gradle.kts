@@ -40,11 +40,18 @@ android {
       }
     }
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      // The workflow may use either a dedicated production key or the original KapiKluska
+      // debug key for a non-debuggable sideload build that can update the legacy installation.
+      val originalKeyProvided = !kapiDebugKeystorePath.isNullOrBlank()
+      val keystorePath = System.getenv("KEYSTORE_PATH")
+        ?: if (originalKeyProvided) kapiDebugKeystorePath!! else "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
+        ?: if (originalKeyProvided) kapiDebugStorePassword else ""
+      keyAlias = System.getenv("KEY_ALIAS")
+        ?: if (originalKeyProvided) kapiDebugKeyAlias else "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
+        ?: if (originalKeyProvided) kapiDebugKeyPassword else ""
     }
   }
 
