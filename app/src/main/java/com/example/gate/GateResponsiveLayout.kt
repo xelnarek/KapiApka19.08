@@ -38,6 +38,22 @@ object GateLayoutBreakpoints {
         shouldUseTwoColumns(widthDp) -> 2
         else -> 1
     }
+
+    /** Number of always-visible primary tabs for the GATE shell. */
+    fun navigationColumnCount(widthDp: Float): Int = when {
+        widthDp >= 840f -> 6
+        widthDp >= 320f -> 3
+        else -> 2
+    }
+
+    /** Six compact operational KPIs use three columns on phones and one row on wide screens. */
+    fun headerMetricColumnCount(widthDp: Float): Int = if (widthDp >= 840f) 6 else 3
+
+    /** Dashboard cards stay large enough to scan quickly on a phone. */
+    fun dashboardMetricColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
+
+    /** Driver filters and ramp occupancy use 2 columns on phones, 4 on wide screens. */
+    fun driverGridColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
 }
 
 /** Adaptively places compact operation tiles without horizontal scrolling. */

@@ -70,7 +70,8 @@ internal fun GateDriversTab(
         drivers.filter { d ->
             val matchesFilter = when (filter) {
                 GateDriverFilter.ALL -> true
-                GateDriverFilter.ACTIVE -> d.status == GateDriverStatus.CHECKED_IN || d.status == GateDriverStatus.AT_RAMP
+                // BLOCKED means access has been stopped, not that the vehicle has left.
+                GateDriverFilter.ACTIVE -> isGateDriverOnSite(d.status)
                 GateDriverFilter.AT_RAMP -> d.status == GateDriverStatus.AT_RAMP
                 GateDriverFilter.COMPLETED -> d.status == GateDriverStatus.CHECKED_OUT
             }
@@ -213,40 +214,56 @@ internal fun GateDriversTab(
                                         )
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    slots.forEach { slot ->
-                                        val bg = if (slot.isFree) NeonZostaje.copy(alpha = 0.14f) else if (slot.isDelivery) NeonWc.copy(alpha = 0.18f) else NeonB10.copy(alpha = 0.18f)
-                                        val border = if (slot.isFree) NeonZostaje.copy(alpha = 0.5f) else if (slot.isDelivery) NeonWc.copy(alpha = 0.6f) else NeonB10.copy(alpha = 0.6f)
-                                        val fg = if (slot.isFree) NeonZostaje else if (slot.isDelivery) NeonWc else NeonB10
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(7.dp))
-                                                .background(bg)
-                                                .border(1.dp, border, RoundedCornerShape(7.dp))
-                                                .clickable {
-                                                    val info = if (slot.isFree) {
-                                                        "Rampa ${slot.ramp} wolna w oknie $windowLabel"
-                                                    } else {
-                                                        "Rampa ${slot.ramp} ($windowLabel): ${slot.occupiedByRef} (${slot.plannedUnits} jedn.)"
+                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        slots.chunked(columns).forEach { rowSlots ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                rowSlots.forEach { slot ->
+                                                    val bg = if (slot.isFree) NeonZostaje.copy(alpha = 0.14f) else if (slot.isDelivery) NeonWc.copy(alpha = 0.18f) else NeonB10.copy(alpha = 0.18f)
+                                                    val border = if (slot.isFree) NeonZostaje.copy(alpha = 0.5f) else if (slot.isDelivery) NeonWc.copy(alpha = 0.6f) else NeonB10.copy(alpha = 0.6f)
+                                                    val fg = if (slot.isFree) NeonZostaje else if (slot.isDelivery) NeonWc else NeonB10
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(bg)
+                                                            .border(1.dp, border, RoundedCornerShape(8.dp))
+                                                            .clickable {
+                                                                val info = if (slot.isFree) {
+                                                                    "Rampa ${slot.ramp} wolna w oknie $windowLabel"
+                                                                } else {
+                                                                    "Rampa ${slot.ramp} ($windowLabel): ${slot.occupiedByRef} (${slot.plannedUnits} jedn.)"
+                                                                }
+                                                                onMessage(info)
+                                                            }
+                                                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = slot.ramp,
+                                                            color = fg,
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        )
+                                                        Text(
+                                                            text = if (slot.isFree) "WOLNA" else slot.occupiedByRef?.takeIf { it.isNotBlank() } ?: "ZAJĘTA",
+                                                            color = fg,
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                     }
-                                                    onMessage(info)
                                                 }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = if (slot.isFree) "${slot.ramp} ✓" else "${slot.ramp}: ${slot.occupiedByRef}",
-                                                color = fg,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                                repeat(columns - rowSlots.size) {
+                                                    Spacer(Modifier.weight(1f))
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -266,19 +283,34 @@ internal fun GateDriversTab(
                     label = "Szukaj kierowcy, firmy, tablicy lub przepustki",
                     testTagName = "gate_driver_search_input"
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GateDriverFilter.entries.forEach { f ->
-                        FilterChip(
-                            selected = filter == f,
-                            onClick = { filter = f },
-                            label = { Text(f.label, fontSize = 10.5.sp) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GateDriverFilter.entries.chunked(columns).forEach { rowFilters ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowFilters.forEach { item ->
+                                    FilterChip(
+                                        selected = filter == item,
+                                        onClick = { filter = item },
+                                        label = {
+                                            Text(
+                                                item.label,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    )
+                                }
+                                repeat(columns - rowFilters.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }

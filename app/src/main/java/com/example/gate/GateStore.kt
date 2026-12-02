@@ -1907,8 +1907,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val openDispatches = db.rawQuery("SELECT COUNT(*) FROM gate_dispatches WHERE completed_at IS NULL", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val totalPhotos = db.rawQuery("SELECT COUNT(*) FROM gate_photos", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val activeDrivers = db.rawQuery(
-            "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?)",
-            arrayOf(GateDriverStatus.CHECKED_IN.name, GateDriverStatus.AT_RAMP.name)
+            "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?,?)",
+            arrayOf(
+                GateDriverStatus.CHECKED_IN.name,
+                GateDriverStatus.AT_RAMP.name,
+                GateDriverStatus.BLOCKED.name
+            )
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val pendingSync = db.rawQuery("SELECT COUNT(*) FROM gate_sync_outbox", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
@@ -1947,7 +1951,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val totalLoaded = allUnits.count { it.state == GateUnitState.LOADED }
         val blockedCount = allUnits.count { it.state == GateUnitState.BLOCKED }
 
-        val activeDriversCount = drivers.count { it.status == GateDriverStatus.CHECKED_IN || it.status == GateDriverStatus.AT_RAMP }
+        val activeDriversCount = drivers.count { isGateDriverOnSite(it.status) }
         val dwellSamples = drivers.map { d ->
             val end = d.checkOutTime ?: nowMillis
             ((end - d.checkInTime).coerceAtLeast(0L)) / 60_000L
@@ -2513,19 +2517,37 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     ): GateResult<GateDriver> {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return GateResult.Error("Podaj imię i nazwisko kierowcy.")
-        val plate = licensePlate.trim().uppercase()
-        if (plate.isBlank()) return GateResult.Error("Podaj numer rejestracyjny pojazdu.")
+        val plate = licensePlate.trim().replace(Regex("\\s+"), " ").uppercase()
+        val normalizedPlate = normalizeGateLicensePlate(plate)
+        if (normalizedPlate.isBlank()) {
+            return GateResult.Error("Podaj prawidłowy numer rejestracyjny pojazdu.")
+        }
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
         return try {
             val db = writableDatabase
+            // A BLOCKED visit is still physically on site until checkout. Compare normalized
+            // plates so spacing or hyphens cannot bypass the duplicate-vehicle guard.
             val alreadyActive = db.rawQuery(
-                "SELECT name FROM gate_drivers WHERE UPPER(TRIM(license_plate))=? AND status IN (?,?)",
-                arrayOf(plate, GateDriverStatus.CHECKED_IN.name, GateDriverStatus.AT_RAMP.name)
-            ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                "SELECT name, license_plate FROM gate_drivers WHERE status IN (?,?,?)",
+                arrayOf(
+                    GateDriverStatus.CHECKED_IN.name,
+                    GateDriverStatus.AT_RAMP.name,
+                    GateDriverStatus.BLOCKED.name
+                )
+            ).use { c ->
+                var duplicateName: String? = null
+                while (c.moveToNext()) {
+                    if (normalizeGateLicensePlate(c.getString(1)) == normalizedPlate) {
+                        duplicateName = c.getString(0)
+                        break
+                    }
+                }
+                duplicateName
+            }
             if (alreadyActive != null) {
-                return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive).")
+                return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive). Najpierw zarejestruj jego wyjazd.")
             }
             db.beginTransaction()
             try {

@@ -41,6 +41,41 @@ import com.example.ui.components.pulseLoading
 import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 
+private data class GateDashboardMetric(
+    val label: String,
+    val count: Int,
+    val accent: Color,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun GlobalKpiGrid(metrics: List<GateDashboardMetric>) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = GateLayoutBreakpoints.dashboardMetricColumnCount(maxWidth.value)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            metrics.chunked(columns).forEach { rowMetrics ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowMetrics.forEach { metric ->
+                        GlobalKpiTile(
+                            label = metric.label,
+                            count = metric.count,
+                            accent = metric.accent,
+                            modifier = Modifier.weight(1f),
+                            onClick = metric.onClick
+                        )
+                    }
+                    repeat(columns - rowMetrics.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun GateDashboardTab(
     deliveries: List<GateDelivery>,
@@ -185,15 +220,14 @@ internal fun GateDashboardTab(
                         }
                     }
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GlobalKpiTile("Oczekujące", summary.loadingsPending, NeonWc, Modifier.weight(1f), onClick = onOpenDispatches)
-                        GlobalKpiTile("W trakcie", summary.loadingsInProgress, NeonZostaje, Modifier.weight(1f), onClick = onOpenDispatches)
-                        GlobalKpiTile("Planowane", summary.loadingsPlanned, NeonB25, Modifier.weight(1f), onClick = onOpenDispatches)
-                        GlobalKpiTile("Zakończone", summary.loadingsCompleted, TextSecondary, Modifier.weight(1f), onClick = onOpenDispatches)
-                    }
+                    GlobalKpiGrid(
+                        listOf(
+                            GateDashboardMetric("Oczekujące", summary.loadingsPending, NeonWc, onOpenDispatches),
+                            GateDashboardMetric("W trakcie", summary.loadingsInProgress, NeonZostaje, onOpenDispatches),
+                            GateDashboardMetric("Planowane", summary.loadingsPlanned, NeonB25, onOpenDispatches),
+                            GateDashboardMetric("Zakończone", summary.loadingsCompleted, TextSecondary, onOpenDispatches)
+                        )
+                    )
                 }
 
                 GateSectionCard(
@@ -211,21 +245,19 @@ internal fun GateDashboardTab(
                         }
                     }
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GlobalKpiTile("Do przyjęcia", summary.exportToReceive, NeonWc, Modifier.weight(1f), onClick = onOpenExportDeliveries)
-                        GlobalKpiTile(
-                            label = "Do raportu",
-                            count = summary.exportToReport,
-                            accent = if (summary.exportToReport > 0) AdrAmber else NeonZostaje,
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenExportDeliveries
+                    GlobalKpiGrid(
+                        listOf(
+                            GateDashboardMetric("Do przyjęcia", summary.exportToReceive, NeonWc, onOpenExportDeliveries),
+                            GateDashboardMetric(
+                                "Do raportu",
+                                summary.exportToReport,
+                                if (summary.exportToReport > 0) AdrAmber else NeonZostaje,
+                                onOpenExportDeliveries
+                            ),
+                            GateDashboardMetric("Przyjęte dziś", summary.exportReceivedToday, NeonB25, onOpenExportDeliveries),
+                            GateDashboardMetric("Na stanie", summary.exportInStock, ZoneViolet, onOpenStockTable)
                         )
-                        GlobalKpiTile("Przyjęte dziś", summary.exportReceivedToday, NeonB25, Modifier.weight(1f), onClick = onOpenExportDeliveries)
-                        GlobalKpiTile("Na stanie", summary.exportInStock, ZoneViolet, Modifier.weight(1f), onClick = onOpenStockTable)
-                    }
+                    )
                 }
             }
         }
