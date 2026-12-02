@@ -70,7 +70,8 @@ internal fun GateDriversTab(
         drivers.filter { d ->
             val matchesFilter = when (filter) {
                 GateDriverFilter.ALL -> true
-                GateDriverFilter.ACTIVE -> d.status == GateDriverStatus.CHECKED_IN || d.status == GateDriverStatus.AT_RAMP
+                // BLOCKED means access has been stopped, not that the vehicle has left.
+                GateDriverFilter.ACTIVE -> isGateDriverOnSite(d.status)
                 GateDriverFilter.AT_RAMP -> d.status == GateDriverStatus.AT_RAMP
                 GateDriverFilter.COMPLETED -> d.status == GateDriverStatus.CHECKED_OUT
             }
