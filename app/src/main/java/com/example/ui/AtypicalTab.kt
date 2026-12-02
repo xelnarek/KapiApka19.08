@@ -59,18 +59,26 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.data.AtypicalRecord
+import com.example.ui.theme.BorderDark
+import com.example.ui.theme.NeonB25
+import com.example.ui.theme.NeonError
+import com.example.ui.theme.NeonZostaje
+import com.example.ui.theme.SurfaceDark
+import com.example.ui.theme.SurfaceVariantDark
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.AtypicalViewModel
 import kotlinx.coroutines.launch
 
-private val T1Panel = Color(0xFF151D27)
-private val T1PanelRaised = Color(0xFF1B2632)
-private val T1Border = Color(0xFF344354)
-private val T1Text = Color(0xFFEAF0F6)
-private val T1Muted = Color(0xFF91A0B1)
-private val T1Accent = Color(0xFF65B9F4)
-private val T1Green = Color(0xFF72D7A2)
-private val T1Red = Color(0xFFFF7777)
+private val T1Panel = SurfaceDark
+private val T1PanelRaised = SurfaceVariantDark
+private val T1Border = BorderDark
+private val T1Text = TextPrimary
+private val T1Muted = TextMuted
+private val T1Accent = NeonB25
+private val T1Green = NeonZostaje
+private val T1Red = NeonError
 
 private data class T1GroupUi(
     val groupId: String,

@@ -65,6 +65,7 @@ import com.example.ui.components.ProcessingHUDIndicator
 import com.example.ui.components.SectorRingGauge
 import com.example.ui.components.pulseGlowBorder
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -273,7 +274,6 @@ fun ScanTab(viewModel: AppViewModel) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(DarkBackground)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -313,15 +313,16 @@ fun ScanTab(viewModel: AppViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Card(
+                    Box(
                         modifier = Modifier
                             .weight(1.35f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(BorderStroke(1.dp, NeonZostaje.copy(alpha = 0.65f)), RoundedCornerShape(12.dp))
-                            .clickable { showQuickPasteDialog = true },
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = RoundedCornerShape(12.dp)
+                            .uhdGlassSurface(
+                                shape = RoundedCornerShape(13.dp),
+                                accentColor = NeonZostaje,
+                                highlighted = true
+                            )
+                            .clickable { showQuickPasteDialog = true }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -330,19 +331,19 @@ fun ScanTab(viewModel: AppViewModel) {
                         ) {
                             Icon(Icons.Filled.ContentPaste, "Wklej masowo", tint = NeonZostaje, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("WKLEJ MASOWO", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NeonZostaje, letterSpacing = 0.3.sp)
+                            Text("WKLEJ MASOWO", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = NeonZostaje, letterSpacing = 0.4.sp)
                         }
                     }
 
-                    Card(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(BorderStroke(1.dp, NeonWc.copy(alpha = 0.55f)), RoundedCornerShape(12.dp))
-                            .clickable { viewModel.undoLastScan() },
-                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                        shape = RoundedCornerShape(12.dp)
+                            .uhdGlassSurface(
+                                shape = RoundedCornerShape(13.dp),
+                                accentColor = NeonWc
+                            )
+                            .clickable { viewModel.undoLastScan() }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
@@ -351,7 +352,7 @@ fun ScanTab(viewModel: AppViewModel) {
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Undo, "Cofnij", tint = NeonWc, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("COFNIJ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("COFNIJ", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary, letterSpacing = 0.4.sp)
                         }
                     }
                 }
@@ -737,15 +738,15 @@ fun ScanTab(viewModel: AppViewModel) {
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Unified Status Panel Box (Crisp Multi-Tier Slate HUD with Canvas Reticle)
+                // Unified Status Panel Box (Ultra-HD Obsidian Glass HUD with Canvas Reticle)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(SurfaceVariantDark.copy(alpha = 0.65f), SurfaceDark)
-                            )
+                        .uhdGlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            accentColor = if (isScanProcessing) NeonB25 else statusColor,
+                            highlighted = scanStatus.awb.isNotBlank() || scanStatus.isError || isScanProcessing,
+                            borderWidth = 1.25.dp
                         )
                         .then(
                             if (isScanProcessing) {
@@ -754,10 +755,10 @@ fun ScanTab(viewModel: AppViewModel) {
                                     glowColor = NeonB25,
                                     minWidth = 1.2.dp,
                                     maxWidth = 2.6.dp,
-                                    shape = RoundedCornerShape(16.dp)
+                                    shape = RoundedCornerShape(18.dp)
                                 )
                             } else {
-                                Modifier.border(1.2.dp, statusColor, RoundedCornerShape(16.dp))
+                                Modifier
                             }
                         )
                         .shimmerLoading(isLoading = isScanProcessing),
@@ -1344,16 +1345,21 @@ fun ScanTab(viewModel: AppViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceDark)
-                            .border(1.dp, BorderDark, RoundedCornerShape(12.dp)),
+                            .uhdGlassSurface(
+                                shape = RoundedCornerShape(13.dp),
+                                accentColor = entryColor
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(5.dp)
-                                .height(58.dp)
-                                .background(entryColor)
+                                .height(60.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(entryColor, entryColor.copy(alpha = 0.45f))
+                                    )
+                                )
                         )
 
                         Row(
@@ -1483,33 +1489,30 @@ private fun WorkflowStatCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(SurfaceVariantDark.copy(alpha = 0.6f), SurfaceDark)
-                )
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(15.dp),
+                accentColor = accent,
+                highlighted = count > 0
             )
-            .border(
-                BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                RoundedCornerShape(14.dp)
-            )
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(
             modifier = Modifier
-                .fillMaxWidth(0.55f)
+                .fillMaxWidth(0.58f)
                 .height(3.dp)
         ) {
             drawLine(
-                color = accent.copy(alpha = 0.85f),
+                brush = Brush.horizontalGradient(
+                    listOf(accent.copy(alpha = 0.25f), accent, accent.copy(alpha = 0.25f))
+                ),
                 start = Offset(0f, size.height / 2f),
                 end = Offset(size.width, size.height / 2f),
                 strokeWidth = size.height,
                 cap = StrokeCap.Round
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1523,14 +1526,14 @@ private fun WorkflowStatCard(
                 text = label,
                 fontSize = 9.5.sp,
                 color = accent,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.6.sp
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "$animatedCount",
-            fontSize = 24.sp,
+            fontSize = 25.sp,
             style = MetricMonoStyle,
             color = TextPrimary
         )

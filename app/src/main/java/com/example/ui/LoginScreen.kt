@@ -40,6 +40,10 @@ import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.pulseLoading
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -99,86 +103,118 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        DarkBackground,
-                        DarkBackgroundElevated,
-                        DarkBackground
-                    )
-                )
+            .uhdAmbientBackdrop(
+                primaryGlow = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+                secondaryGlow = NeonB25,
+                tertiaryGlow = NeonPaton
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(20.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .verticalScroll(rememberScrollState())
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            SurfaceDark,
-                            DarkBackgroundElevated
-                        )
-                    )
+                .widthIn(max = 430.dp)
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    accentColor = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+                    highlighted = true
                 )
-                .border(
-                    BorderStroke(1.dp, SpecularBorderBrush),
-                    RoundedCornerShape(24.dp)
-                )
-                .padding(horizontal = 24.dp, vertical = 28.dp)
         ) {
-            // App Emblem (High-Contrast Crisp Ring, Zero Muddy Drop-Shadow)
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(DarkBackground)
-                    .border(2.dp, NeonB25.copy(alpha = 0.7f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.kapi_logo_1786182765079),
-                    contentDescription = "Logo KapiKluska",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
-                        .clip(CircleShape)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                "KapiKluska",
-                color = TextPrimary,
-                fontFamily = SpaceGroteskFontFamily,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp
+            HudReticleCornerOverlay(
+                accentColor = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+                cornerLength = 16.dp,
+                strokeWidth = 1.6.dp,
+                modifier = Modifier.matchParentSize()
             )
-
-            Box(
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .padding(top = 6.dp)
-                    .background(NeonB25.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 26.dp)
             ) {
-                Text(
-                    "SYSTEM OPERACYJNY MAGAZYNU V10",
-                    color = NeonB25,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                )
-            }
+                // App Emblem (Dual-Ring Optical Halo)
+                Box(
+                    modifier = Modifier.size(106.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(106.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        (if (selectedModule == "GATE") NeonZostaje else NeonB25).copy(alpha = 0.28f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .pulseLoading(isPulsing = true, minScale = 0.94f, maxScale = 1.06f, durationMillis = 1800)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(CircleShape)
+                            .background(DarkBackground)
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.85f),
+                                        if (selectedModule == "GATE") NeonZostaje else NeonB25
+                                    )
+                                ),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.kapi_logo_1786182765079),
+                            contentDescription = "Logo KapiKluska",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                        )
+                    }
+                }
 
-            Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    "KapiKluska",
+                    color = TextPrimary,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp
+                )
+
+                Box(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(NeonB25.copy(alpha = 0.22f), NeonPaton.copy(alpha = 0.16f))
+                            )
+                        )
+                        .border(1.dp, NeonB25.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 13.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "SYSTEM OPERACYJNY MAGAZYNU V10",
+                        color = SectorB25,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 "WYBIERZ OBSZAR PRACY",
@@ -478,10 +514,10 @@ fun LoginScreen(
                     )
                     TextButton(
                         onClick = { viewModel.disconnectGoogleCloud() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(36.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("Zmień", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Zmień", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             } else {
@@ -527,6 +563,7 @@ fun LoginScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+            }
             }
         }
     }

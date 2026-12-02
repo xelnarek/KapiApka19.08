@@ -11,7 +11,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,8 +63,11 @@ import com.example.ui.components.SectorRingGauge
 import com.example.ui.components.ZebraPrinterConfigDialog
 import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
+import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     data object Scan : Screen("scan", "SKANUJ", Icons.Filled.QrCodeScanner)
@@ -96,8 +101,7 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(DarkBackgroundElevated)
-            .border(BorderStroke(1.dp, BorderDark))
+            .uhdGlassSurface(shape = RoundedCornerShape(0.dp), accentColor = NeonB25)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
@@ -153,16 +157,12 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceDark)
-                        .border(
-                            BorderStroke(
-                                1.dp,
-                                if (isComplete) NeonZostaje.copy(alpha = 0.7f) else sectorColor.copy(alpha = 0.42f)
-                            ),
-                            RoundedCornerShape(12.dp)
+                        .uhdGlassSurface(
+                            shape = RoundedCornerShape(13.dp),
+                            accentColor = if (isComplete) NeonZostaje else sectorColor,
+                            highlighted = isComplete
                         )
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                        .padding(horizontal = 7.dp, vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -228,8 +228,25 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val audioEnabled by viewModel.audioEnabled.collectAsState()
     val easterEggActive by viewModel.easterEggActive.collectAsState()
     val isCloudOnline by viewModel.isCloudOnline.collectAsState()
+    val cloudConnectionStatus by viewModel.cloudConnectionStatus.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val activeUsersCount by viewModel.activeUsersCount.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+
+    // Ensure one-time Google Cloud auth is restored automatically for all local operators in PACZKI too
+    LaunchedEffect(Unit) {
+        if (cloudConnectionStatus == "AUTH_REQUIRED") {
+            attemptSilentGoogleSignIn(
+                context = context,
+                onSuccess = { _, email ->
+                    if (!email.isNullOrBlank() && viewModel.userEmail.value.isNullOrBlank()) {
+                        viewModel.setUserEmail(email)
+                    }
+                },
+                onUnauthenticated = { /* User can connect via header pill or Summary tab */ }
+            )
+        }
+    }
 
     val items = listOf(
         Screen.Scan,
@@ -260,7 +277,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .background(Brush.verticalGradient(listOf(DarkBackgroundElevated, DarkBackground)))
+                        .background(HeaderGradient)
                 ) {
                     val activeUser by viewModel.activeUser.collectAsState()
 
@@ -310,6 +327,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                             }
 
                             // Cloud Sync Pill
+                            val isCloudAuthRequired = cloudConnectionStatus == "AUTH_REQUIRED"
+                            val isCloudReconnecting = cloudConnectionStatus == "RECONNECTING"
+                            val isCloudLive = cloudConnectionStatus == "LIVE"
                             Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -317,7 +337,8 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     .background(
                                         when {
                                             isSyncing -> NeonWc.copy(alpha = 0.16f)
-                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.14f)
+                                            isCloudLive -> NeonZostaje.copy(alpha = 0.14f)
+                                            isCloudAuthRequired || isCloudReconnecting -> NeonWc.copy(alpha = 0.16f)
                                             else -> NeonError.copy(alpha = 0.16f)
                                         }
                                     )
@@ -325,13 +346,33 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         1.dp,
                                         when {
                                             isSyncing -> NeonWc.copy(alpha = 0.45f)
-                                            isCloudOnline -> NeonZostaje.copy(alpha = 0.45f)
+                                            isCloudLive -> NeonZostaje.copy(alpha = 0.45f)
+                                            isCloudAuthRequired || isCloudReconnecting -> NeonWc.copy(alpha = 0.50f)
                                             else -> NeonError.copy(alpha = 0.45f)
                                         },
                                         RoundedCornerShape(8.dp)
                                     )
                                     .shimmerLoading(isLoading = isSyncing)
-                                    .clickable { viewModel.toggleCloudOnlineMode() }
+                                    .clickable {
+                                        if (isCloudAuthRequired) {
+                                            coroutineScope.launch {
+                                                performGoogleSignIn(
+                                                    context = context,
+                                                    onSuccess = { _, email ->
+                                                        if (!email.isNullOrBlank() && viewModel.userEmail.value.isNullOrBlank()) {
+                                                            viewModel.setUserEmail(email)
+                                                        }
+                                                        android.widget.Toast.makeText(context, "Chmura Google LIVE aktywna", android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onError = { err ->
+                                                        android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_LONG).show()
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            viewModel.toggleCloudOnlineMode()
+                                        }
+                                    }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
                                 Row(
@@ -346,12 +387,17 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         )
                                         Text("SYNC", color = NeonWc, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                     } else {
+                                        val pillColor = when {
+                                            isCloudLive -> NeonZostaje
+                                            isCloudAuthRequired || isCloudReconnecting -> NeonWc
+                                            else -> NeonError
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .size(6.dp)
-                                                .background(if (isCloudOnline) NeonZostaje else NeonError, CircleShape)
+                                                .background(pillColor, CircleShape)
                                                 .pulseLoading(
-                                                    isPulsing = isCloudOnline,
+                                                    isPulsing = isCloudLive,
                                                     minScale = 0.8f,
                                                     maxScale = 1.25f,
                                                     durationMillis = 900
@@ -359,10 +405,12 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                         )
                                         Text(
                                             text = when {
-                                                isCloudOnline -> "LIVE"
+                                                isCloudLive -> "LIVE"
+                                                isCloudAuthRequired -> "POŁĄCZ"
+                                                isCloudReconnecting -> "BUFOR"
                                                 else -> "OFFLINE"
                                             },
-                                            color = if (isCloudOnline) NeonZostaje else NeonError,
+                                            color = pillColor,
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold,
@@ -569,21 +617,30 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Crisp 1.5dp Operational Accent Line
+                    // Crisp 2dp Luminous Operational Telemetry Line
+                    val telemetryLineColor = when {
+                        isSyncing -> NeonWc
+                        isCloudOnline -> NeonZostaje
+                        else -> NeonError
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(1.5.dp)
+                            .height(2.dp)
                             .background(
-                                when {
-                                    isSyncing -> NeonWc.copy(alpha = 0.85f)
-                                    isCloudOnline -> NeonZostaje.copy(alpha = 0.7f)
-                                    else -> NeonError.copy(alpha = 0.75f)
-                                }
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        telemetryLineColor.copy(alpha = 0.85f),
+                                        NeonB25.copy(alpha = 0.65f),
+                                        telemetryLineColor.copy(alpha = 0.85f),
+                                        Color.Transparent
+                                    )
+                                )
                             )
                     )
 
-                    // TOP NAVIGATION TABS (Crisp Architectural Segmented Pill Bar, 52dp)
+                    // TOP NAVIGATION TABS (Ultra-HD Scrollable Architectural Dock on Mobile, Full-Width on Tablet)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -594,16 +651,19 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     ) {
                         val navBackStackEntry by navController.currentBackStackEntryAsState()
                         val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Scan.route
+                        val tabScrollState = rememberScrollState()
 
                         Row(
                             modifier = Modifier
-                                .then(if (isWideScreen) Modifier.widthIn(max = 720.dp) else Modifier.fillMaxWidth())
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(DarkBackgroundElevated)
-                                .border(BorderStroke(1.dp, BorderDark), RoundedCornerShape(14.dp))
+                                .then(
+                                    if (isWideScreen) Modifier.widthIn(max = 760.dp)
+                                    else Modifier.fillMaxWidth()
+                                )
+                                .height(54.dp)
+                                .uhdGlassSurface(shape = RoundedCornerShape(15.dp))
+                                .then(if (!isWideScreen) Modifier.horizontalScroll(tabScrollState) else Modifier)
                                 .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             items.forEach { screen ->
@@ -613,13 +673,20 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     Screen.Database -> inboundPackages.size
                                     else -> 0
                                 }
+                                val tabAccent = when (screen) {
+                                    Screen.Scan -> NeonZostaje
+                                    Screen.Gate -> GlobalAmberGold
+                                    Screen.Atypical -> NeonPaton
+                                    Screen.Summary -> NeonWc
+                                    else -> NeonB25
+                                }
 
                                 val animatedBgColor by androidx.compose.animation.animateColorAsState(
-                                    targetValue = if (isSelected) SurfaceCardHighlight else Color.Transparent,
+                                    targetValue = if (isSelected) tabAccent.copy(alpha = 0.16f) else Color.Transparent,
                                     label = "TabBackground"
                                 )
                                 val animatedBorderColor by androidx.compose.animation.animateColorAsState(
-                                    targetValue = if (isSelected) Color(0x60FFFFFF) else Color.Transparent,
+                                    targetValue = if (isSelected) tabAccent.copy(alpha = 0.72f) else Color.Transparent,
                                     label = "TabBorder"
                                 )
                                 val animatedTextColor by androidx.compose.animation.animateColorAsState(
@@ -629,58 +696,76 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
 
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .then(
+                                            if (isWideScreen) Modifier.weight(1f)
+                                            else Modifier.defaultMinSize(minWidth = 82.dp)
+                                        )
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(animatedBgColor)
-                                        .border(BorderStroke(1.dp, animatedBorderColor), RoundedCornerShape(10.dp))
+                                        .border(BorderStroke(1.dp, animatedBorderColor), RoundedCornerShape(11.dp))
                                         .clickable {
                                             navController.navigate(screen.route) {
                                                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                                                 launchSingleTop = true
                                                 restoreState = true
                                             }
-                                        },
+                                        }
+                                        .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 3.dp)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(
-                                            imageVector = screen.icon,
-                                            contentDescription = screen.title,
-                                            tint = if (isSelected) TextPrimary else TextMuted,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = screen.title,
-                                            color = animatedTextColor,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            letterSpacing = 0.3.sp,
-                                            maxLines = 1
-                                        )
-                                        if (count > 0) {
-                                            Spacer(modifier = Modifier.width(3.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = screen.icon,
+                                                contentDescription = screen.title,
+                                                tint = if (isSelected) tabAccent else TextMuted,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = screen.title,
+                                                color = animatedTextColor,
+                                                fontSize = 10.sp,
+                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                letterSpacing = 0.4.sp,
+                                                maxLines = 1
+                                            )
+                                            if (count > 0) {
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .background(
+                                                            if (isSelected) tabAccent else SurfaceVariantDark,
+                                                            RoundedCornerShape(6.dp)
+                                                        )
+                                                        .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (count > 999) "999+" else "$count",
+                                                        color = if (isSelected) DarkBackground else TextSecondary,
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontSize = 8.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Spacer(modifier = Modifier.height(2.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .background(
-                                                        if (isSelected) TextPrimary else SurfaceVariantDark,
-                                                        RoundedCornerShape(6.dp)
-                                                    )
-                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (count > 999) "999+" else "$count",
-                                                    color = if (isSelected) Color(0xFF0A0C10) else TextSecondary,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 8.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                                    .width(22.dp)
+                                                    .height(2.dp)
+                                                    .clip(CircleShape)
+                                                    .background(tabAccent)
+                                            )
                                         }
                                     }
                                 }
@@ -700,7 +785,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     .padding(innerPadding)
                     .navigationBarsPadding()
                     .fillMaxSize()
-                    .background(DarkBackground),
+                    .uhdAmbientBackdrop(),
                 contentAlignment = Alignment.TopCenter
             ) {
                 NavHost(

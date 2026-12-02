@@ -93,11 +93,28 @@ fun SectorRingGauge(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            effectiveColor.copy(alpha = if (isComplete) 0.22f else 0.12f),
+                            effectiveColor.copy(alpha = if (isComplete) 0.26f else 0.16f),
                             Color.Transparent
                         )
                     ),
                     radius = this.size.minDimension / 2f
+                )
+            }
+
+            // Precyzyjne znaczniki stopniowe co 45 stopni
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val tickOuter = this.size.minDimension / 2f
+            val tickInner = tickOuter - 2.2.dp.toPx()
+            for (deg in 0 until 360 step 45) {
+                val rad = Math.toRadians(deg.toDouble())
+                val cos = kotlin.math.cos(rad).toFloat()
+                val sin = kotlin.math.sin(rad).toFloat()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(center.x + tickInner * cos, center.y + tickInner * sin),
+                    end = Offset(center.x + tickOuter * cos, center.y + tickOuter * sin),
+                    strokeWidth = 0.9.dp.toPx(),
+                    cap = StrokeCap.Round
                 )
             }
 
@@ -112,10 +129,21 @@ fun SectorRingGauge(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Aktywny łuk postępu
+            // Poświata zewnętrzna łuku postępu
             if (animatedProgress > 0f) {
                 drawArc(
-                    color = effectiveColor,
+                    color = effectiveColor.copy(alpha = 0.22f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * animatedProgress,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx + 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(effectiveColor.copy(alpha = 0.72f), effectiveColor, Color.White.copy(alpha = 0.9f), effectiveColor)
+                    ),
                     startAngle = -90f,
                     sweepAngle = 360f * animatedProgress,
                     useCenter = false,
@@ -153,11 +181,14 @@ fun HudReticleCornerOverlay(
         val len = cornerLength.toPx()
         val stroke = strokeWidth.toPx()
         val inset = 6.dp.toPx()
-        val bracketColor = accentColor.copy(alpha = 0.55f)
+        val bracketColor = accentColor.copy(alpha = 0.72f)
+        val tickColor = accentColor.copy(alpha = 0.28f)
 
-        // Subtelna siatka telemetryczna (delikatne linie przerywane przy bokach)
+        // Subtelna poświata wewnętrzna HUD
         drawRoundRect(
-            color = accentColor.copy(alpha = 0.03f),
+            brush = Brush.verticalGradient(
+                colors = listOf(accentColor.copy(alpha = 0.055f), Color.Transparent)
+            ),
             topLeft = Offset(inset, inset),
             size = Size((w - inset * 2).coerceAtLeast(0f), (h - inset * 2).coerceAtLeast(0f)),
             cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
@@ -178,6 +209,14 @@ fun HudReticleCornerOverlay(
         // Prawy dolny
         drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset - len, h - inset), stroke, cap = StrokeCap.Round)
         drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - len), stroke, cap = StrokeCap.Round)
+
+        // Środkowe znaczniki osi celownika
+        if (w > len * 3f) {
+            val midX = w / 2f
+            val tickW = 8.dp.toPx()
+            drawLine(tickColor, Offset(midX - tickW, inset), Offset(midX + tickW, inset), 1.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(tickColor, Offset(midX - tickW, h - inset), Offset(midX + tickW, h - inset), 1.dp.toPx(), cap = StrokeCap.Round)
+        }
     }
 }
 
@@ -203,9 +242,7 @@ fun ShiftSectorDonutChart(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SurfaceInput)
-                .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
+                .uhdGlassSurface(shape = RoundedCornerShape(14.dp))
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -215,7 +252,7 @@ fun ShiftSectorDonutChart(
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(SurfaceVariantDark)
-                    .border(1.dp, NeonB25.copy(alpha = 0.35f), CircleShape),
+                    .border(1.dp, NeonB25.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -254,16 +291,14 @@ fun ShiftSectorDonutChart(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceInput)
-            .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .uhdGlassSurface(shape = RoundedCornerShape(14.dp), accentColor = NeonB25)
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Pierścień Canvas Donut
         Box(
-            modifier = Modifier.size(96.dp),
+            modifier = Modifier.size(98.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -273,7 +308,7 @@ fun ShiftSectorDonutChart(
                 val topLeft = Offset(inset, inset)
 
                 drawArc(
-                    color = SurfaceVariantDark,
+                    color = SurfaceInput,
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,

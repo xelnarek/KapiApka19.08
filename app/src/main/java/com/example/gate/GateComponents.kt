@@ -60,6 +60,7 @@ import com.example.ui.components.CameraScannerView
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.pulseGlowBorder
 import com.example.ui.components.pulseLoading
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import java.io.File
 import java.text.SimpleDateFormat
@@ -74,22 +75,18 @@ internal fun GateSectionCard(
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = BorderStroke(1.dp, BorderDark)
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(17.dp),
+                accentColor = accent
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(SurfaceVariantDark.copy(alpha = 0.28f), SurfaceDark)
-                    )
-                )
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -179,12 +176,10 @@ internal fun GateChoiceButton(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) accent.copy(alpha = 0.16f) else SurfaceInput)
-            .border(
-                width = 1.dp,
-                color = if (selected) accent else BorderDark,
-                shape = RoundedCornerShape(10.dp)
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(11.dp),
+                accentColor = if (selected) accent else null,
+                highlighted = selected
             )
             .clickable(onClick = onClick)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)

@@ -57,6 +57,8 @@ import com.example.ui.attemptSilentGoogleSignIn
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.uhdAmbientBackdrop
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.performGoogleSignIn
 import com.example.ui.performGoogleSignOut
 import com.example.ui.theme.*
@@ -608,8 +610,15 @@ fun GateScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
-            .then(if (showStandaloneHeader) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+            .then(
+                if (showStandaloneHeader) {
+                    Modifier
+                        .uhdAmbientBackdrop(primaryGlow = NeonZostaje, secondaryGlow = GlobalAmberGold)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -859,10 +868,8 @@ fun GateScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SurfaceDark)
-                .border(1.dp, BorderDark, RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .uhdGlassSurface(shape = RoundedCornerShape(13.dp), accentColor = NeonB25)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             GateStatChip("PRZES.", stats.openDeliveries, NeonWc)
@@ -878,9 +885,11 @@ fun GateScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isErrorMessage) NeonError.copy(alpha = 0.14f) else SurfaceVariantDark)
-                .border(1.dp, if (isErrorMessage) NeonError.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(10.dp))
+                .uhdGlassSurface(
+                    shape = RoundedCornerShape(11.dp),
+                    accentColor = bannerAccent,
+                    highlighted = isErrorMessage
+                )
                 .shimmerLoading(isLoading = isSyncingCloud || busy)
         ) {
             HudReticleCornerOverlay(
@@ -952,23 +961,30 @@ fun GateScreen(
             }
         }
 
-        // Original DTA visual language: strong operational header, clear section hierarchy,
-        // high-contrast active navigation and generous touch targets for warehouse use.
+        // Luminous Golden-Amber Telemetry Header Bar (Obsidian + Gold Ultra-HD Finish)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFFFFC928))
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        listOf(
+                            GlobalAmberGold.copy(alpha = 0.25f),
+                            GlobalAmberGold,
+                            GlobalAmberBright,
+                            GlobalAmberGold,
+                            GlobalAmberGold.copy(alpha = 0.25f)
+                        )
+                    )
+                )
         )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(58.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF18252B))
-                .border(1.dp, Color(0xFF34464C), RoundedCornerShape(14.dp))
+                .uhdGlassSurface(shape = RoundedCornerShape(15.dp), accentColor = GlobalAmberGold)
                 .horizontalScroll(rememberScrollState())
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -977,14 +993,24 @@ fun GateScreen(
                 val isSelected = selectedTab == tab
                 Column(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 88.dp)
+                        .defaultMinSize(minWidth = 90.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) Color(0xFFFFC928) else Color.Transparent)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(
+                            if (isSelected) {
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(GlobalAmberBright, GlobalAmberGold)
+                                )
+                            } else {
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Transparent)
+                                )
+                            }
+                        )
                         .border(
                             width = if (isSelected) 1.dp else 0.dp,
-                            color = if (isSelected) Color(0xFFFFE17A) else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
+                            color = if (isSelected) GlobalAmberBright else Color.Transparent,
+                            shape = RoundedCornerShape(11.dp)
                         )
                         .clickable { selectedTab = tab }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -994,14 +1020,14 @@ fun GateScreen(
                 ) {
                     Text(
                         text = "%02d".format(index + 1),
-                        color = if (isSelected) Color(0xFF263238).copy(alpha = 0.72f) else Color(0xFF91A4AA),
+                        color = if (isSelected) DarkBackground.copy(alpha = 0.72f) else TextMuted,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = JetBrainsMonoFontFamily
                     )
                     Text(
                         text = tab.title,
-                        color = if (isSelected) Color(0xFF18252B) else Color(0xFFE5ECEE),
+                        color = if (isSelected) DarkBackground else TextPrimary,
                         fontSize = 11.sp,
                         fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
                         maxLines = 1,
@@ -1015,18 +1041,17 @@ fun GateScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF202F35))
-                .border(1.dp, Color(0xFF35474D), RoundedCornerShape(12.dp))
+                .uhdGlassSurface(shape = RoundedCornerShape(13.dp), accentColor = GlobalAmberGold)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = selectedTab.title,
-                color = Color(0xFFFFD34E),
+                color = GlobalAmberGold,
+                fontFamily = SpaceGroteskFontFamily,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 0.35.sp
+                letterSpacing = 0.4.sp
             )
             Text(
                 text = when (selectedTab) {
@@ -1045,7 +1070,7 @@ fun GateScreen(
                     GateTab.DRIVERS -> "KIEROWCY • odprawa, obecność i obsługa ramp"
                     GateTab.TEAM_AND_LOG -> "ZESPÓŁ I AUDYT • role, zdarzenia i historia operacji"
                 },
-                color = Color(0xFFBDCDD1),
+                color = TextSecondary,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,

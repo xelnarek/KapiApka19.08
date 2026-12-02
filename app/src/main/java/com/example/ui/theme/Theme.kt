@@ -10,11 +10,11 @@ import androidx.compose.ui.unit.dp
 
 private val PrecisionDarkColorScheme = darkColorScheme(
     primary = NeonB25,
-    onPrimary = Color(0xFF0A0C10),
+    onPrimary = Color(0xFF04101A),
     primaryContainer = SurfaceVariantDark,
     onPrimaryContainer = TextPrimary,
     secondary = NeonZostaje,
-    onSecondary = Color(0xFF041710),
+    onSecondary = Color(0xFF031710),
     secondaryContainer = SurfaceVariantDark,
     onSecondaryContainer = TextPrimary,
     tertiary = NeonPaton,
@@ -32,9 +32,9 @@ private val PrecisionDarkColorScheme = darkColorScheme(
 )
 
 val KapiShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp)
 )
 
 @Composable

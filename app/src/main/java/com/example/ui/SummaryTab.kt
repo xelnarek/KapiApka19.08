@@ -64,11 +64,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.ProcessingHUDIndicator
 import com.example.ui.components.ShiftSectorDonutChart
 import com.example.ui.components.pulseGlowBorder
 import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import kotlinx.coroutines.launch
@@ -132,18 +134,20 @@ fun SummaryTab(viewModel: AppViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            // Command Center Hero Banner
+            // Command Center Hero Banner (Ultra-HD Optical Framing)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(136.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, NeonB25.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .height(142.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        accentColor = NeonB25,
+                        highlighted = true
+                    )
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_wms_hero_banner_1790634552699),
@@ -157,12 +161,22 @@ fun SummaryTab(viewModel: AppViewModel) {
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    DarkBackground.copy(alpha = 0.15f),
-                                    DarkBackground.copy(alpha = 0.65f),
-                                    DarkBackground.copy(alpha = 0.94f)
+                                    DarkBackground.copy(alpha = 0.12f),
+                                    DarkBackground.copy(alpha = 0.62f),
+                                    DarkBackground.copy(alpha = 0.95f)
                                 )
                             )
                         )
+                )
+                HudReticleCornerOverlay(
+                    accentColor = NeonB25,
+                    cornerLength = 14.dp,
+                    strokeWidth = 1.6.dp,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
                         .padding(14.dp),
                     contentAlignment = Alignment.BottomStart
                 ) {

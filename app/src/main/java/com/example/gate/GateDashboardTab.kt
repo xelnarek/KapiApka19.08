@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.SectorRingGauge
 import com.example.ui.components.pulseLoading
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 
 @Composable
@@ -75,17 +76,11 @@ internal fun GateDashboardTab(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                NeonZostaje.copy(alpha = 0.18f),
-                                SurfaceDark,
-                                NeonB25.copy(alpha = 0.12f)
-                            )
-                        )
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        accentColor = NeonZostaje,
+                        highlighted = true
                     )
-                    .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             ) {
                 HudReticleCornerOverlay(
                     accentColor = NeonZostaje,
@@ -243,14 +238,16 @@ internal fun GateDashboardTab(
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "dashboardDevanningProgress"
             )
-            Card(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(17.dp),
+                        accentColor = NeonZostaje,
+                        highlighted = summary.devanningPercent >= 100
+                    )
                     .clickable(onClick = onOpenImportDevanning)
-                    .testTag("dashboard_devanning_card"),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, if (summary.devanningPercent >= 100) NeonZostaje.copy(alpha = 0.6f) else BorderDark)
+                    .testTag("dashboard_devanning_card")
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -462,13 +459,11 @@ private fun GlobalKpiTile(
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(accent.copy(alpha = 0.10f), SurfaceInput)
-                )
+            .uhdGlassSurface(
+                shape = RoundedCornerShape(13.dp),
+                accentColor = accent,
+                highlighted = count > 0
             )
-            .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

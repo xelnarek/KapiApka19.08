@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.data.sync.PendingPackageOverlay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,8 +56,6 @@ class PackageOfflineSnapshotMergerTest {
         assertTrue("A new offline row must remain visible", "LOCAL-NEW" in mergedById)
         assertTrue("New rows from the confirmed remote snapshot must hydrate locally", "REMOTE-NEW" in mergedById)
 
-        // Keep the new remote baseline intact. The pending counter can now detect local edits,
-        // new rows and pending deletes by comparing the merged local state against this list.
         val baselineById = result.acknowledged.associateBy { it.id }
         assertEquals("WYDANE", baselineById.getValue("EDIT").status)
         assertTrue("The remote row awaiting a local delete remains in the baseline", "DELETE" in baselineById)
@@ -84,5 +83,51 @@ class PackageOfflineSnapshotMergerTest {
 
         assertTrue(result.inbound.isEmpty())
         assertEquals(listOf(historyCopy), result.history)
+    }
+
+    @Test
+    fun `mergeWithPendingQueue suppresses stale remote rows during offline clear barrier while keeping post-clear upserts`() {
+        val staleRemote1 = PackageModel(id = "OLD-1", awb = "OLD-1", status = "ZOSTAJE")
+        val staleRemote2 = PackageModel(id = "OLD-2", awb = "OLD-2", status = "WYDANE", historyTime = "10:00")
+        val postClearUpsert = PackageModel(id = "NEW-1", awb = "NEW-1", status = "OCZEKIWANIE", dest = "PATON")
+
+        val result = PackageOfflineSnapshotMerger.mergeWithPendingQueue(
+            localInbound = listOf(postClearUpsert),
+            localHistory = emptyList(),
+            acknowledged = listOf(staleRemote1, staleRemote2),
+            remote = listOf(staleRemote1, staleRemote2),
+            pendingOverlay = PendingPackageOverlay(
+                upsertsById = mapOf("NEW-1" to postClearUpsert),
+                deleteIds = emptySet(),
+                clearCutoffTimestamp = 1_700_000_000_000L
+            )
+        )
+
+        assertEquals(listOf(postClearUpsert), result.inbound)
+        assertTrue(result.history.isEmpty())
+        assertEquals(setOf("OLD-1", "OLD-2"), result.acknowledged.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `mergeWithPendingQueue gives Room overlay priority over concurrent remote state`() {
+        val remoteA = PackageModel(id = "AWB-A", awb = "AWB-A", status = "OCZEKIWANIE", dest = "BRAK")
+        val remoteB = PackageModel(id = "AWB-B", awb = "AWB-B", status = "ZOSTAJE", dest = "B10")
+        val remoteOther = PackageModel(id = "AWB-OTHER", awb = "AWB-OTHER", status = "ZOSTAJE", dest = "B25")
+        val queuedEditA = remoteA.copy(status = "WYDANE", dest = "PATON", historyTime = "14:20")
+
+        val result = PackageOfflineSnapshotMerger.mergeWithPendingQueue(
+            localInbound = listOf(remoteA, remoteB),
+            localHistory = emptyList(),
+            acknowledged = listOf(remoteA, remoteB),
+            remote = listOf(remoteA, remoteB, remoteOther),
+            pendingOverlay = PendingPackageOverlay(
+                upsertsById = mapOf("AWB-A" to queuedEditA),
+                deleteIds = setOf("AWB-B"),
+                clearCutoffTimestamp = null
+            )
+        )
+
+        assertEquals(listOf(remoteOther), result.inbound)
+        assertEquals(listOf(queuedEditA), result.history)
     }
 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AwbValidator
 import com.example.data.PackageModel
+import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 import com.example.viewmodel.AppViewModel
 import java.util.Locale
@@ -102,19 +103,21 @@ fun DatabaseTab(viewModel: AppViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
             // Header Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-                border = BorderStroke(1.dp, BorderDark),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        accentColor = NeonPaton
+                    )
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(13.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -203,14 +206,10 @@ fun DatabaseTab(viewModel: AppViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(SurfaceInput)
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            if (searchQuery.isNotBlank()) BorderSpecular else BorderDark
-                        ),
-                        RoundedCornerShape(24.dp)
+                    .uhdGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        accentColor = if (searchQuery.isNotBlank()) NeonB25 else null,
+                        highlighted = searchQuery.isNotBlank()
                     )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart

@@ -21,6 +21,8 @@ import com.example.data.PackageModel
 import com.example.data.PackageOfflineSnapshotMerger
 import com.example.data.StagedItem
 import com.example.data.WarehouseLogEntry
+import com.example.data.sync.FirestoreWriteOpEntity
+import com.example.data.sync.RoomFirestoreSyncQueueRepository
 import com.example.service.TextToSpeechHelper
 import com.example.util.FileImportHelper
 import kotlinx.coroutines.CancellationException
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
@@ -77,15 +81,40 @@ data class SystemTestResult(
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FirestoreRepository()
+    private val syncQueueRepository = RoomFirestoreSyncQueueRepository(application)
+    private val packageSyncMutex = Mutex()
+    private val auxiliarySyncMutex = Mutex()
     private val ttsHelper = TextToSpeechHelper(application)
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val _networkAvailable = MutableStateFlow(checkNetworkAvailable())
     private var connectivityCallbackRegistered = false
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
-        override fun onLost(network: Network) { _networkAvailable.value = checkNetworkAvailable() }
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+        override fun onAvailable(network: Network) {
+            val wasAvailable = _networkAvailable.value
+            val nowAvailable = checkNetworkAvailable()
+            _networkAvailable.value = nowAvailable
+            if (!wasAvailable && nowAvailable) {
+                viewModelScope.launch {
+                    syncQueueRepository.resetBackoffForReconnect()
+                    syncPendingLocalPackages()
+                    flushAuxiliaryQueues()
+                }
+            }
+        }
+        override fun onLost(network: Network) {
             _networkAvailable.value = checkNetworkAvailable()
+        }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val wasAvailable = _networkAvailable.value
+            val nowAvailable = checkNetworkAvailable()
+            _networkAvailable.value = nowAvailable
+            if (!wasAvailable && nowAvailable) {
+                viewModelScope.launch {
+                    syncQueueRepository.resetBackoffForReconnect()
+                    syncPendingLocalPackages()
+                    flushAuxiliaryQueues()
+                }
+            }
         }
     }
 
@@ -200,10 +229,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isCloudActive()) {
             val currentRoles = gateRolesFor(clean)
             viewModelScope.launch {
-                val res = repository.upsertGateUserRole(clean, currentRoles)
-                if (res.isFailure) {
-                    val err = res.exceptionOrNull()?.localizedMessage ?: "brak uprawnień administratora chmury"
-                    addAuditLog("GATE_ROLE_SYNC_WARN", "Dodano lokalnie użytkownika $clean, chmura odrzuciła zapis: $err")
+                syncQueueRepository.enqueueGateUserRole(clean, currentRoles, devicePresenceId)
+                if (_networkAvailable.value) {
+                    flushAuxiliaryQueues()
                 }
             }
         }
@@ -256,10 +284,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .map { packages -> packages.filter { !it.historyTime.isNullOrBlank() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, _localHistory.value)
 
-    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory, _localAcknowledged) { inbound, history, acknowledged ->
+    val pendingLocalPackageSyncCount: StateFlow<Int> = combine(
+        syncQueueRepository.packagesPendingCount,
+        _localInbound,
+        _localHistory,
+        _localAcknowledged
+    ) { queuedOps, inbound, history, acknowledged ->
         val current = (inbound + history).associateBy { it.id }
         val serverBaseline = acknowledged.associateBy { it.id }
-        current.count { (id, pkg) -> serverBaseline[id] != pkg } + serverBaseline.keys.count { it !in current }
+        val baselineDiff = current.count { (id, pkg) -> serverBaseline[id] != pkg } + serverBaseline.keys.count { it !in current }
+        maxOf(queuedOps, baselineDiff)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     private fun readStoredLocalPackages(key: String): List<PackageModel> {
@@ -860,10 +894,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         addAuditLog("GATE_ROLE_CHANGE", "Zmieniono uprawnienia GATE użytkownika: $cleanName", validRoles.sorted().joinToString(","))
         if (isCloudActive()) {
             viewModelScope.launch {
-                val res = repository.upsertGateUserRole(cleanName, validRoles)
-                if (res.isFailure) {
-                    val err = res.exceptionOrNull()?.localizedMessage ?: "wymagane konto Google Admina"
-                    addAuditLog("GATE_ROLE_SYNC_WARN", "Zapisano role lokalnie dla $cleanName, chmura odrzuciła zapis: $err")
+                syncQueueRepository.enqueueGateUserRole(cleanName, validRoles, devicePresenceId)
+                if (_networkAvailable.value) {
+                    flushAuxiliaryQueues()
                 }
             }
         }
@@ -880,6 +913,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         _auditLogs.value = listOf(entry) + _auditLogs.value.take(250)
         auditLogBuffer.offer(entry)
+        viewModelScope.launch {
+            syncQueueRepository.enqueueAuditLog(entry, devicePresenceId)
+        }
     }
 
     fun exportAuditLogsText(): String {
@@ -934,59 +970,196 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isCloudOnline.value) syncPendingLocalPackages()
     }
 
+    private suspend fun enqueueAndSyncPackages(
+        upserts: List<PackageModel> = emptyList(),
+        deleteIds: Set<String> = emptySet()
+    ) {
+        if (upserts.isNotEmpty()) {
+            syncQueueRepository.enqueuePackageUpserts(upserts, devicePresenceId)
+        }
+        deleteIds.forEach { targetId ->
+            syncQueueRepository.enqueuePackageDelete(targetId, devicePresenceId)
+        }
+        if (isCloudActive() && _networkAvailable.value) {
+            syncPendingLocalPackages()
+        }
+    }
+
+    private suspend fun flushAuxiliaryQueues() {
+        if (!isCloudActive() || !_networkAvailable.value || !repository.isAvailable()) return
+        auxiliarySyncMutex.withLock {
+            // 1. Flush Room-backed audit log queue
+            val readyAuditOps = syncQueueRepository.getReadyAuditLogs()
+            if (readyAuditOps.isNotEmpty()) {
+                val entries = readyAuditOps.map { it.second }
+                val res = repository.logAuditEntriesBatchChecked(entries)
+                if (res.isSuccess) {
+                    val confirmedIds = res.getOrDefault(emptySet())
+                    val confirmedPairs = mutableListOf<Pair<String, String>>()
+                    val failedOps = mutableListOf<FirestoreWriteOpEntity>()
+                    readyAuditOps.forEach { (op, entry) ->
+                        if (entry.id in confirmedIds) {
+                            confirmedPairs.add(op.opKey to op.revisionId)
+                        } else {
+                            failedOps.add(op)
+                        }
+                    }
+                    if (confirmedPairs.isNotEmpty()) syncQueueRepository.markConfirmed(confirmedPairs)
+                    if (failedOps.isNotEmpty()) {
+                        syncQueueRepository.markBatchFailed(failedOps, "Brak potwierdzenia zapisu audytu")
+                    }
+                } else {
+                    val errMsg = res.exceptionOrNull()?.localizedMessage ?: "Błąd zapisu audytu"
+                    syncQueueRepository.markBatchFailed(readyAuditOps.map { it.first }, errMsg)
+                }
+            }
+
+            // Drain any in-memory auditLogBuffer entries missed before Room persistence
+            while (auditLogBuffer.poll() != null) {
+                // Handled durably via Room syncQueueRepository
+            }
+
+            // 2. Flush Room-backed GATE user role queue
+            val readyRoles = syncQueueRepository.getReadyGateUserRoles()
+            if (readyRoles.isNotEmpty()) {
+                val confirmedPairs = mutableListOf<Pair<String, String>>()
+                readyRoles.forEach { roleOp ->
+                    val roleRes = repository.upsertGateUserRole(roleOp.username, roleOp.roles)
+                    if (roleRes.isSuccess) {
+                        confirmedPairs.add(roleOp.opKey to roleOp.revisionId)
+                    } else {
+                        val errMsg = roleRes.exceptionOrNull()?.localizedMessage ?: "Brak uprawnień administratora"
+                        syncQueueRepository.markSingleFailed(roleOp.opKey, roleOp.revisionId, roleOp.retryCount, errMsg)
+                    }
+                }
+                if (confirmedPairs.isNotEmpty()) {
+                    syncQueueRepository.markConfirmed(confirmedPairs)
+                }
+            }
+        }
+    }
+
     private fun syncPendingLocalPackages() {
         if (!isCloudActive() || packageSyncScheduled) return
         if (!_networkAvailable.value) {
-            packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+            packageSyncStatus.value = "Brak sieci — lokalna kolejka Room PACZKI zachowana"
             return
         }
         packageSyncScheduled = true
         viewModelScope.launch {
             isSyncing.value = true
-            packageSyncStatus.value = "Wysyłanie lokalnych zmian PACZKI…"
+            packageSyncStatus.value = "Wysyłanie lokalnej kolejki Room PACZKI…"
             var shouldContinue = false
             try {
                 if (!repository.isAvailable()) {
                     packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
                 } else {
-                    // Keep the entire local snapshot for offline viewing. Only differences
-                    // against the server-acknowledged baseline are sent to Firestore.
-                    val inboundSnapshot = _localInbound.value.toList()
-                    val historySnapshot = _localHistory.value.toList()
-                    val uploadSnapshot = (inboundSnapshot + historySnapshot)
-                        .asReversed()
-                        .distinctBy { it.id }
-                        .asReversed()
-                    val acknowledgedSnapshot = _localAcknowledged.value.toList()
-                    val baseline = acknowledgedSnapshot.associateBy { it.id }
-                    val current = uploadSnapshot.associateBy { it.id }
-                    val changedPackages = uploadSnapshot.filter { baseline[it.id] != it }
-                    val deletedIds = baseline.keys.filterNot { it in current }.toSet()
+                    packageSyncMutex.withLock {
+                        val readyOps = syncQueueRepository.getReadyPackageOperations()
+                        val clearOp = readyOps.firstOrNull { it.operationType == FirestoreWriteOpEntity.OP_CLEAR_COLLECTION }
 
-                    val acknowledgement = withTimeoutOrNull(45_000L) {
-                        repository.syncPackagesBatch(changedPackages, deletedIds)
-                    } ?: com.example.data.PackageSyncAcknowledgement()
+                        if (clearOp != null) {
+                            val clearResult = withTimeoutOrNull(45_000L) {
+                                repository.clearPackagesCollectionResult()
+                            } ?: Result.failure(IllegalStateException("Przekroczono limit czasu czyszczenia kolekcji"))
+                            if (clearResult.isSuccess) {
+                                syncQueueRepository.markConfirmed(listOf(clearOp.opKey to clearOp.revisionId))
+                                _localAcknowledged.value = emptyList()
+                            } else {
+                                val errMsg = clearResult.exceptionOrNull()?.localizedMessage ?: "Błąd czyszczenia Firestore"
+                                syncQueueRepository.markBatchFailed(listOf(clearOp), errMsg)
+                            }
+                        }
 
-                    val nextBaseline = baseline.toMutableMap()
-                    acknowledgement.deletedIds.forEach { nextBaseline.remove(it) }
-                    changedPackages
-                        .filter { it.id in acknowledgement.uploadedIds }
-                        .forEach { nextBaseline[it.id] = it }
-                    _localAcknowledged.value = nextBaseline.values.toList()
+                        val remainingReadyOps = syncQueueRepository.getReadyPackageOperations()
+                            .filter { it.operationType != FirestoreWriteOpEntity.OP_CLEAR_COLLECTION }
+                        val upsertOps = remainingReadyOps.filter { it.operationType == FirestoreWriteOpEntity.OP_UPSERT }
+                        val deleteOps = remainingReadyOps.filter { it.operationType == FirestoreWriteOpEntity.OP_DELETE }
 
-                    // Count pending differences after acknowledgement. Concurrent edits made
-                    // while the network request was running remain different from this baseline.
-                    val latestLocal = (_localInbound.value + _localHistory.value).associateBy { it.id }
-                    val latestBaseline = _localAcknowledged.value.associateBy { it.id }
-                    val pending = latestLocal.count { (id, pkg) -> latestBaseline[id] != pkg } +
-                        latestBaseline.keys.count { it !in latestLocal }
-                    val acknowledgedCount = acknowledgement.uploadedIds.size + acknowledgement.deletedIds.size
-                    packageSyncStatus.value = when {
-                        pending == 0 -> "PACZKI: wszystkie lokalne zmiany potwierdzone przez Firestore"
-                        acknowledgedCount == 0 -> "PACZKI: " + pending + " zmian oczekuje — brak potwierdzenia serwera"
-                        else -> "PACZKI: potwierdzono " + acknowledgedCount + "; pozostało " + pending + " do synchronizacji"
+                        val opsUpserts = upsertOps.mapNotNull { syncQueueRepository.decodePackagePayload(it.payloadJson) }
+                        val opsDeletes = deleteOps.map { it.documentId }.toSet()
+
+                        // Keep baseline diff fallback for any changes not originating from Room queue
+                        val inboundSnapshot = _localInbound.value.toList()
+                        val historySnapshot = _localHistory.value.toList()
+                        val uploadSnapshot = (inboundSnapshot + historySnapshot)
+                            .asReversed()
+                            .distinctBy { it.id }
+                            .asReversed()
+                        val acknowledgedSnapshot = _localAcknowledged.value.toList()
+                        val baseline = acknowledgedSnapshot.associateBy { it.id }
+                        val current = uploadSnapshot.associateBy { it.id }
+                        val diffUpserts = if (clearOp == null) {
+                            uploadSnapshot.filter { baseline[it.id] != it && it.id !in opsDeletes }
+                        } else emptyList()
+                        val diffDeletes = if (clearOp == null) {
+                            baseline.keys.filterNot { it in current }.toSet()
+                        } else emptySet()
+
+                        val changedPackages = (opsUpserts + diffUpserts)
+                            .asReversed()
+                            .distinctBy { it.id }
+                            .asReversed()
+                        val deletedIds = opsDeletes + diffDeletes
+
+                        val acknowledgement = if (changedPackages.isNotEmpty() || deletedIds.isNotEmpty()) {
+                            withTimeoutOrNull(45_000L) {
+                                repository.syncPackagesBatch(changedPackages, deletedIds)
+                            } ?: com.example.data.PackageSyncAcknowledgement()
+                        } else {
+                            com.example.data.PackageSyncAcknowledgement()
+                        }
+
+                        val confirmedPairs = mutableListOf<Pair<String, String>>()
+                        val failedOps = mutableListOf<FirestoreWriteOpEntity>()
+
+                        upsertOps.forEach { op ->
+                            val decoded = syncQueueRepository.decodePackagePayload(op.payloadJson)
+                            val docId = decoded?.id ?: op.documentId
+                            if (docId in acknowledgement.uploadedIds) {
+                                confirmedPairs.add(op.opKey to op.revisionId)
+                            } else if (changedPackages.any { it.id == docId }) {
+                                failedOps.add(op)
+                            }
+                        }
+                        deleteOps.forEach { op ->
+                            if (op.documentId in acknowledgement.deletedIds) {
+                                confirmedPairs.add(op.opKey to op.revisionId)
+                            } else if (op.documentId in deletedIds) {
+                                failedOps.add(op)
+                            }
+                        }
+
+                        if (confirmedPairs.isNotEmpty()) {
+                            syncQueueRepository.markConfirmed(confirmedPairs)
+                        }
+                        if (failedOps.isNotEmpty()) {
+                            syncQueueRepository.markBatchFailed(failedOps, "Brak potwierdzenia serwera Firestore")
+                        }
+
+                        val nextBaseline = baseline.toMutableMap()
+                        acknowledgement.deletedIds.forEach { nextBaseline.remove(it) }
+                        changedPackages
+                            .filter { it.id in acknowledgement.uploadedIds }
+                            .forEach { nextBaseline[it.id] = it }
+                        _localAcknowledged.value = nextBaseline.values.toList()
+
+                        val allRemainingOps = syncQueueRepository.getAllPackageOperations().size
+                        val latestLocal = (_localInbound.value + _localHistory.value).associateBy { it.id }
+                        val latestBaseline = _localAcknowledged.value.associateBy { it.id }
+                        val diffPending = latestLocal.count { (id, pkg) -> latestBaseline[id] != pkg } +
+                            latestBaseline.keys.count { it !in latestLocal }
+                        val pending = maxOf(allRemainingOps, diffPending)
+                        val acknowledgedCount = acknowledgement.uploadedIds.size + acknowledgement.deletedIds.size +
+                            if (clearOp != null && syncQueueRepository.getAllPackageOperations().none { it.opKey == clearOp.opKey }) 1 else 0
+
+                        packageSyncStatus.value = when {
+                            pending == 0 -> "PACZKI: wszystkie zmiany z kolejki Room potwierdzone przez Firestore"
+                            acknowledgedCount == 0 -> "PACZKI: $pending zmian w kolejce Room oczekuje na synchronizację"
+                            else -> "PACZKI: potwierdzono $acknowledgedCount; pozostało $pending w kolejce Room"
+                        }
+                        shouldContinue = acknowledgedCount > 0 && syncQueueRepository.getReadyPackageOperations().isNotEmpty()
                     }
-                    shouldContinue = acknowledgedCount > 0 && pending > 0
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -998,7 +1171,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 packageSyncScheduled = false
             }
             if (shouldContinue) {
-                kotlinx.coroutines.delay(5000L)
+                kotlinx.coroutines.delay(500L)
                 syncPendingLocalPackages()
             }
         }
@@ -1059,11 +1232,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (cloudActive) repository.getAllPackagesWithMetadata() else emptyFlow()
             }.collect { snapshot ->
                 if (snapshot.serverConfirmed && isCloudActive()) {
-                    val merged = PackageOfflineSnapshotMerger.merge(
+                    val pendingOverlay = syncQueueRepository.getPendingPackageOverlay()
+                    val merged = PackageOfflineSnapshotMerger.mergeWithPendingQueue(
                         localInbound = _localInbound.value,
                         localHistory = _localHistory.value,
                         acknowledged = _localAcknowledged.value,
-                        remote = snapshot.packages
+                        remote = snapshot.packages,
+                        pendingOverlay = pendingOverlay
                     )
                     _localInbound.value = merged.inbound
                     _localHistory.value = merged.history
@@ -1072,15 +1247,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Resume persisted PACZKI uploads after the account signs in or cloud mode is enabled.
+        // Resume persisted PACZKI & auxiliary Room queues after sign-in, cloud toggle, or reconnect.
         viewModelScope.launch {
             combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
                 online && !uid.isNullOrBlank() && network
             }.collect { cloudReady ->
+                val currentFirebaseEmail = runCatching {
+                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                        ?.takeIf { !it.isAnonymous }?.email
+                }.getOrNull()
+                if (!currentFirebaseEmail.isNullOrBlank() && userEmail.value.isNullOrBlank()) {
+                    setUserEmail(currentFirebaseEmail)
+                }
                 if (cloudReady) {
+                    syncQueueRepository.resetBackoffForReconnect()
                     syncPendingLocalPackages()
+                    flushAuxiliaryQueues()
                 } else if (isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank() && !_networkAvailable.value) {
-                    packageSyncStatus.value = "Brak sieci — lokalna kolejka PACZKI zachowana"
+                    packageSyncStatus.value = "Brak sieci — lokalna kolejka Room PACZKI zachowana"
                 } else if (isCloudOnline.value && cloudAuthUid.value.isNullOrBlank()) {
                     packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
                 }
@@ -1131,20 +1315,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Background audit log batch flusher to Firestore every 5 seconds
+        // Background auxiliary queue flusher (audit_logs & gate_user_roles from Room) every 5 seconds
         viewModelScope.launch {
             while (isActive) {
                 kotlinx.coroutines.delay(5000L)
-                if (isCloudOnline.value && repository.isAvailable() && auditLogBuffer.isNotEmpty()) {
-                    val batchToFlush = mutableListOf<WarehouseLogEntry>()
-                    while (batchToFlush.size < 400) {
-                        val item = auditLogBuffer.poll() ?: break
-                        batchToFlush.add(item)
-                    }
-                    if (batchToFlush.isNotEmpty()) {
-                        repository.logAuditEntriesBatch(batchToFlush)
-                    }
-                }
+                flushAuxiliaryQueues()
             }
         }
 
@@ -1401,14 +1576,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (nextScanned < total) {
                         // Skan częściowy: np. 1 z 3 szt.
                         viewModelScope.launch {
+                            val updatedPkg = existing.copy(scanned = nextScanned, status = "OCZEKIWANIE", colli = existing.colli)
                             _localInbound.value = _localInbound.value.map {
-                                if (it.id == existing.id || it.awb == existing.awb) {
-                                    it.copy(scanned = nextScanned, status = "OCZEKIWANIE", colli = existing.colli)
-                                } else it
+                                if (it.id == existing.id || it.awb == existing.awb) updatedPkg else it
                             }
-                            if (isCloudActive()) {
-                                repository.updatePackageStatus(existing.id, nextScanned, "OCZEKIWANIE", existing.dest)
-                            }
+                            enqueueAndSyncPackages(upserts = listOf(updatedPkg))
 
                             val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor: $normDest" else ""
                             _scanStatus.value = ScanStatus(
@@ -1431,14 +1603,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         // Ostatnia pod-paczka zeskanowana -> komplet N/N przechodzi na ZOSTAJE
                         viewModelScope.launch {
+                            val updatedPkg = existing.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
                             _localInbound.value = _localInbound.value.map {
-                                if (it.id == existing.id || it.awb == existing.awb) {
-                                    it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
-                                } else it
+                                if (it.id == existing.id || it.awb == existing.awb) updatedPkg else it
                             }
-                            if (isCloudActive()) {
-                                repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
-                            }
+                            enqueueAndSyncPackages(upserts = listOf(updatedPkg))
 
                             val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
                             _scanStatus.value = ScanStatus(
@@ -1462,14 +1631,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     // Tryb 1 skanu akceptuje całość (1/1)
                     viewModelScope.launch {
+                        val updatedPkg = existing.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
                         _localInbound.value = _localInbound.value.map {
-                            if (it.id == existing.id || it.awb == existing.awb) {
-                                it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
-                            } else it
+                            if (it.id == existing.id || it.awb == existing.awb) updatedPkg else it
                         }
-                        if (isCloudActive()) {
-                            repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
-                        }
+                        enqueueAndSyncPackages(upserts = listOf(updatedPkg))
 
                         val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
                         _scanStatus.value = ScanStatus(
@@ -1499,14 +1665,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (currentDispatch < total) {
                             // Skan częściowy wydania do sektora
                             viewModelScope.launch {
+                                val updatedPkg = existing.copy(scanned = currentDispatch, status = "ZOSTAJE", colli = existing.colli)
                                 _localInbound.value = _localInbound.value.map {
-                                    if (it.id == existing.id || it.awb == existing.awb) {
-                                        it.copy(scanned = currentDispatch, status = "ZOSTAJE", colli = existing.colli)
-                                    } else it
+                                    if (it.id == existing.id || it.awb == existing.awb) updatedPkg else it
                                 }
-                                if (isCloudActive()) {
-                                    repository.updatePackageStatus(existing.id, currentDispatch, "ZOSTAJE", existing.dest)
-                                }
+                                enqueueAndSyncPackages(upserts = listOf(updatedPkg))
 
                                 _scanStatus.value = ScanStatus(
                                     title = "WYDANIE DO $normDest ($currentDispatch/$total)",
@@ -1532,9 +1695,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
                                 _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
                                 _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
-                                if (isCloudActive()) {
-                                    repository.issuePackage(existing.id, timeStr, normDest)
-                                }
+                                enqueueAndSyncPackages(upserts = listOf(issuedPkg))
 
                                 _scanStatus.value = ScanStatus(
                                     title = "WYDANIE DO SEKTORA: $normDest (KOMPLET $total/$total)",
@@ -1561,9 +1722,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
                             _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
                             _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
-                            if (isCloudActive()) {
-                                repository.issuePackage(existing.id, timeStr, normDest)
-                            }
+                            enqueueAndSyncPackages(upserts = listOf(issuedPkg))
 
                             _scanStatus.value = ScanStatus(
                                 title = "WYDANIE DO SEKTORA: $normDest",
@@ -1726,9 +1885,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (idx >= 0) updated[idx] = item else updated.add(0, item)
                     }
                     _localInbound.value = updated
-                    if (isCloudActive()) {
-                        repository.insertPackagesBatch(toSave)
-                    }
+                    enqueueAndSyncPackages(upserts = toSave)
                     val msg = if (defaultStatus == "OCZEKIWANIE") {
                         "Dodano ${toSave.size} przesyłek na oczekiwanie"
                     } else {
@@ -1928,7 +2085,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val updated = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
                 updated.add(0, pkg)
                 _localInbound.value = updated
-                if (isCloudActive()) repository.insertPackage(pkg)
+                enqueueAndSyncPackages(upserts = listOf(pkg))
                 if (audioEnabled.value) ttsHelper.playBeepSuccess()
                 speak("Zaakceptowano przesyłkę")
             }
@@ -1984,9 +2141,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _localInbound.value = updated
-            if (isCloudActive()) {
-                repository.insertPackagesBatch(toInsert)
-            }
+            enqueueAndSyncPackages(upserts = toInsert)
             _stagingList.value = emptyList()
             if (audioEnabled.value) ttsHelper.playBeepComplete()
             speak("Zaakceptowano wszystkie")
@@ -2062,7 +2217,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (idx >= 0) updated[idx] = item else updated.add(0, item)
             }
             _localInbound.value = updated
-            if (isCloudActive()) repository.insertPackagesBatch(toSave)
+            enqueueAndSyncPackages(upserts = toSave)
             addAuditLog("MANUAL_ADD", "Dodano ręcznie / Web (${toSave.size} szt.)", "AWB: ${toSave.firstOrNull()?.awb ?: ""} • Status: $status")
 
             if (status == "OCZEKIWANIE") {
@@ -2089,9 +2244,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val issuedPkg = pkg.copy(scanned = totalColli, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = pkg.colli)
                 _localInbound.value = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }
                 _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }
-                if (isCloudActive()) {
-                    repository.issuePackage(pkg.id, timeStr, normDest)
-                }
+                enqueueAndSyncPackages(upserts = listOf(issuedPkg))
 
                 _scanStatus.value = ScanStatus(
                     title = "WYDANO CAŁOŚĆ DO $normDest (KOMPLET)",
@@ -2111,12 +2264,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 speak("Wydano całość $totalColli z $totalColli do $normDest")
             } else {
                 // Przyjęcie całej przesyłki na stan magazynowy (ZOSTAJE)
+                val updatedPkg = pkg.copy(scanned = totalColli, status = "ZOSTAJE", colli = pkg.colli)
                 _localInbound.value = _localInbound.value.map {
-                    if (it.id == pkg.id || it.awb == pkg.awb) it.copy(scanned = totalColli, status = "ZOSTAJE", colli = pkg.colli) else it
+                    if (it.id == pkg.id || it.awb == pkg.awb) updatedPkg else it
                 }
-                if (isCloudActive()) {
-                    repository.updatePackageStatus(pkg.id, totalColli, "ZOSTAJE", pkg.dest)
-                }
+                enqueueAndSyncPackages(upserts = listOf(updatedPkg))
 
                 val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank()) " • Sektor wywozu: $normDest" else ""
                 _scanStatus.value = ScanStatus(
@@ -2146,9 +2298,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 speak("Usuwanie przesyłek wymaga administratora")
                 return@launch
             }
+            val matchingIds = (_localInbound.value + _localHistory.value)
+                .filter { it.id == id || it.awb == id }
+                .map { it.id }
+                .toSet() + setOf(id)
             _localInbound.value = _localInbound.value.filter { it.id != id && it.awb != id }
             _localHistory.value = _localHistory.value.filter { it.id != id && it.awb != id }
-            if (isCloudActive()) repository.deletePackage(id)
+            enqueueAndSyncPackages(deleteIds = matchingIds)
             addAuditLog("DELETE", "Usunięto przesyłkę $id", "Wykonane przez ${activeUser.value}")
             if (audioEnabled.value) ttsHelper.playBeepSuccess()
             speak("Usunięto przesyłkę")
@@ -2159,8 +2315,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val pkg = (inboundPackages.value.ifEmpty { _localInbound.value }).find { it.id == id || it.awb == id }
             if (pkg != null) {
-                _localInbound.value = _localInbound.value.map { if (it.id == pkg.id || it.awb == pkg.awb) it.copy(dest = newDest) else it }
-                if (isCloudActive()) repository.updatePackageStatus(pkg.id, pkg.scanned, pkg.status, newDest)
+                val updatedPkg = pkg.copy(dest = newDest)
+                _localInbound.value = _localInbound.value.map { if (it.id == pkg.id || it.awb == pkg.awb) updatedPkg else it }
+                enqueueAndSyncPackages(upserts = listOf(updatedPkg))
             }
             if (audioEnabled.value) ttsHelper.playBeepSuccess()
             speak("Przeniesiono do $newDest")
@@ -2192,9 +2349,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     inList.add(0, updatedPkg)
                     _localInbound.value = inList
                 }
-                if (isCloudActive()) {
-                    repository.updatePackageStatus(pkg.id, pkg.scanned, effectiveStatus, effectiveDest)
-                }
+                enqueueAndSyncPackages(upserts = listOf(updatedPkg))
                 addAuditLog("UPDATE", "Zmieniono ${pkg.awb} -> $effectiveStatus ($effectiveDest)", "Wykonane przez ${activeUser.value}")
                 val target = if (newDest.isNotBlank() && newDest != "BRAK") newDest else effectiveStatus
                 speak("Zaktualizowano $target")
@@ -2215,8 +2370,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _stagingList.value = emptyList()
             _recentScanHistory.value = emptyList()
             _scanStatus.value = ScanStatus()
-            if (repository.isAvailable()) {
-                repository.clearDatabase()
+            syncQueueRepository.enqueueClearPackages(devicePresenceId)
+            if (isCloudActive() && _networkAvailable.value) {
+                syncPendingLocalPackages()
             }
             addAuditLog("CLEAR_DB", "Wyczyszczono bazę przesyłek i bufor", "Wykonane przez ${activeUser.value}")
             speak("Wyczyszczono bazę danych")
@@ -2289,9 +2445,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _scanStatus.value = ScanStatus()
             _auditLogs.value = emptyList()
             auditLogBuffer.clear()
+            syncQueueRepository.enqueueClearPackages(devicePresenceId)
 
-            if (repository.isAvailable()) {
+            if (repository.isAvailable() && _networkAvailable.value) {
                 repository.wipeEntireFirestoreDatabase()
+                val clearOps = syncQueueRepository.getAllPackageOperations()
+                    .filter { it.operationType == FirestoreWriteOpEntity.OP_CLEAR_COLLECTION }
+                    .map { it.opKey to it.revisionId }
+                if (clearOps.isNotEmpty()) {
+                    syncQueueRepository.markConfirmed(clearOps)
+                }
             }
             speak("Wyczyszczono pamięć podręczną i bazę danych")
         }
@@ -2478,6 +2641,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             _localInbound.value = newIn
+            viewModelScope.launch {
+                enqueueAndSyncPackages(upserts = newIn)
+            }
             speak("Zaimportowano kopię zapasową")
         } catch (e: Exception) {
             speak("Błąd pliku kopii zapasowej")
