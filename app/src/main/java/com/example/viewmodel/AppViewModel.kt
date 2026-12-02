@@ -1,5 +1,16 @@
 package com.example.viewmodel
 
+/**
+ * Presence heartbeat is scoped to an active warehouse operator session, not merely
+ * to a persisted Firebase device session.
+ */
+internal fun shouldSendPresenceHeartbeat(
+    operatorLoggedIn: Boolean,
+    networkOnline: Boolean,
+    cloudSessionActive: Boolean,
+    firestoreAvailable: Boolean
+): Boolean = operatorLoggedIn && networkOnline && cloudSessionActive && firestoreAvailable
+
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -715,6 +726,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logout() {
         val currentUserName = activeUser.value
+        // Refresh the network state before logging out so the current device presence can
+        // be cleared immediately when Firebase is reachable. If offline, the 60s TTL expires it.
+        val shouldClearPresence = refreshNetworkStatus() && isCloudActive() && repository.isAvailable()
         isLoggedIn.value = false
         isAdminState.value = false
         // Preserve the one-time device Google Cloud session so switching warehouse operators
@@ -723,6 +737,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .putBoolean("is_logged_in", false)
             .putBoolean("is_admin", false)
             .apply()
+        if (shouldClearPresence) {
+            viewModelScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { repository.clearUserPresence(currentUserName, devicePresenceId) }
+                }
+            }
+        }
         addAuditLog("LOGOUT", "Przełączono / wylogowano operatora: $currentUserName")
     }
 
@@ -1484,10 +1505,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (isActive) {
                 val onlineNow = refreshNetworkStatus()
-                if (onlineNow && isCloudActive() && repository.isAvailable()) {
+                val cloudActive = isCloudActive()
+                val firestoreAvailable = repository.isAvailable()
+                if (shouldSendPresenceHeartbeat(
+                        operatorLoggedIn = isLoggedIn.value,
+                        networkOnline = onlineNow,
+                        cloudSessionActive = cloudActive,
+                        firestoreAvailable = firestoreAvailable
+                    )
+                ) {
                     repository.updateUserPresence(activeUser.value, devicePresenceId)
+                }
+
+                // Keep other devices visible after this local operator logs out.
+                if (onlineNow && cloudActive && firestoreAvailable) {
                     val now = System.currentTimeMillis()
-                    val freshUsers = onlineUsersList.value.filter { (now - it.lastActive) <= 60_000L }
+                    val freshUsers = onlineUsersList.value.filter { (now - it.lastActive) in 0..60_000L }
                     if (freshUsers.size != onlineUsersList.value.size) {
                         onlineUsersList.value = freshUsers
                         activeUsersCount.value = freshUsers.size
