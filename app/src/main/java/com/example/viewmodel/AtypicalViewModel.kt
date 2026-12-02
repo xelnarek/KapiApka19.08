@@ -119,8 +119,26 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
             networkCallbackRegistered = false
         }
 
+        // Keep T1's auth state explicit: anonymous terminal sessions are not a Google operator.
+        // On Google sign-in/out, update the status immediately and resume the persistent outbox.
+        viewModelScope.launch {
+            isCloudAuthenticated.collect { googleAuthenticated ->
+                if (!googleAuthenticated) {
+                    serverSnapshotConfirmed = false
+                    _syncError.value = ""
+                    if (cloudEnabled) {
+                        _syncState.value = "WYMAGA LOGOWANIA GOOGLE — kolejka lokalna zachowana"
+                    }
+                } else if (cloudEnabled) {
+                    _syncError.value = ""
+                    _syncState.value = "ŁĄCZENIE Z FIRESTORE"
+                    synchronizePending()
+                }
+            }
+        }
+
         // Start observing before Google auth is restored. The repository waits for a
-        // valid session and reattaches automatically after sign-in.
+        // valid Google session and reattaches automatically after sign-in.
         viewModelScope.launch {
             repository.observeRecords()
                 .catch { error ->
