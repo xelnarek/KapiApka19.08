@@ -10,6 +10,7 @@ import com.example.gate.GateResult
 import com.example.gate.GateSlaStatus
 import com.example.gate.GateStagingAgeSeverity
 import com.example.gate.GateStore
+import com.example.gate.GateLayoutBreakpoints
 import com.example.gate.GateUnit
 import com.example.gate.GateUnitState
 import com.example.gate.computeDeliveryTimeliness
@@ -57,6 +58,19 @@ class GateStoreTest {
     fun tearDown() {
         store.close()
         context.deleteDatabase("gate_operations.db")
+    }
+
+    @Test
+    fun `GATE responsive breakpoints keep primary navigation and operation grids usable`() {
+        assertEquals(2, GateLayoutBreakpoints.navigationColumnCount(300f))
+        assertEquals(3, GateLayoutBreakpoints.navigationColumnCount(411f))
+        assertEquals(6, GateLayoutBreakpoints.navigationColumnCount(900f))
+
+        assertEquals(2, GateLayoutBreakpoints.dashboardMetricColumnCount(411f))
+        assertEquals(4, GateLayoutBreakpoints.dashboardMetricColumnCount(600f))
+
+        assertEquals(2, GateLayoutBreakpoints.driverGridColumnCount(411f))
+        assertEquals(4, GateLayoutBreakpoints.driverGridColumnCount(600f))
     }
 
     @Test
