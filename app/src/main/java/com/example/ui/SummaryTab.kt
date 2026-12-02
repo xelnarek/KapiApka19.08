@@ -436,6 +436,9 @@ fun SummaryTab(viewModel: AppViewModel) {
                                                         }
                                                     )
                                                 }
+                                            } else if (cloudConnectionStatus == "RECONNECTING" && isNetworkOnline) {
+                                                val next = viewModel.switchFirestoreDatabase()
+                                                Toast.makeText(context, "Przełączono bazę Firestore: $next", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 viewModel.toggleCloudOnlineMode()
                                             }
@@ -480,6 +483,26 @@ fun SummaryTab(viewModel: AppViewModel) {
                                             color = TextSecondary,
                                             fontSize = 9.sp
                                         )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Instancja bazy: ${viewModel.getActiveFirestoreDatabaseName()}",
+                                                color = TextSecondary,
+                                                fontSize = 9.sp
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    val next = viewModel.switchFirestoreDatabase()
+                                                    Toast.makeText(context, "Przełączono bazę: $next", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.height(32.dp)
+                                            ) {
+                                                Text("PRZEŁĄCZ BAZĘ", color = NeonB25, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                 }
 

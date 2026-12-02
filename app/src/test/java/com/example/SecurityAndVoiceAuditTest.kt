@@ -609,5 +609,25 @@ class SecurityAndVoiceAuditTest {
         assertEquals(6, paczkiRoutes.size)
         assertEquals(setOf("SKANUJ", "BUFOR", "T1", "BAZA", "RAPORT", "WEB"), paczkiRoutes.toSet())
     }
+
+    @Test
+    fun `FirestoreDatabaseProvider resolves dual databases and AppViewModel supports dynamic database switching`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val db1 = com.example.data.FirestoreDatabaseProvider.getDatabase(application)
+        org.junit.Assert.assertNotNull(db1)
+        val initialName = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application)
+        org.junit.Assert.assertTrue(initialName.isNotBlank())
+
+        val switchedDb = com.example.data.FirestoreDatabaseProvider.switchDatabase(application)
+        org.junit.Assert.assertNotNull(switchedDb)
+        val switchedName = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application)
+        org.junit.Assert.assertTrue(switchedName.isNotBlank())
+
+        val viewModel = AppViewModel(application)
+        val vmSwitched = viewModel.switchFirestoreDatabase()
+        org.junit.Assert.assertTrue(vmSwitched.isNotBlank())
+        assertEquals(viewModel.getActiveFirestoreDatabaseName(), vmSwitched)
+    }
 }
+
 

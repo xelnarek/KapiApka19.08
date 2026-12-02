@@ -60,17 +60,17 @@ class FirestoreRepository {
     }
 
     fun currentAuthenticatedUid(): String? {
-        if (!isFirebaseInitialized || db == null) return null
+        if (!isFirebaseInitialized) return null
         return runCatching {
             FirebaseAuth.getInstance().currentUser
-                ?.takeIf { !it.isAnonymous && it.uid.isNotBlank() }
+                ?.takeIf { it.uid.isNotBlank() }
                 ?.uid
         }.getOrNull()
     }
 
-    /** Emits the signed-in non-anonymous UID and every subsequent auth change. */
+    /** Emits the signed-in UID (Google or warehouse worker session) and every subsequent auth change. */
     fun authStateFlow(): Flow<String?> {
-        if (!isFirebaseInitialized || db == null) return flowOf(null)
+        if (!isFirebaseInitialized) return flowOf(null)
         return callbackFlow {
             val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
             if (auth == null) {
@@ -78,9 +78,13 @@ class FirestoreRepository {
                 close()
                 return@callbackFlow
             }
+            // Emit current session immediately so collectors don't wait for a transition
+            val initialUid = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
+            trySend(initialUid)
+
             val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
                 val user = firebaseAuth.currentUser
-                val uid = user?.takeIf { !it.isAnonymous && it.uid.isNotBlank() }?.uid
+                val uid = user?.takeIf { it.uid.isNotBlank() }?.uid
                 trySend(uid)
             }
             auth.addAuthStateListener(listener)
@@ -88,23 +92,55 @@ class FirestoreRepository {
         }
     }
 
-    // FirebaseApp initialization alone is not authorization. Cloud sync requires
-    // a signed-in non-anonymous Google/Firebase user accepted by Firestore Rules.
+    /**
+     * Establishes a valid Firebase Auth session for warehouse operator nodes (e.g. cloned apps,
+     * terminals without a dedicated Google Play account) so cloud Firestore operations succeed.
+     */
+    suspend fun ensureWarehouseSession(): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return@withContext null
+        val existing = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
+        if (existing != null) {
+            return@withContext existing
+        }
+        try {
+            val result = auth.signInAnonymously().await()
+            val createdUid = result.user?.uid
+            Log.i("FirestoreRepo", "Utworzono sesję magazyniera Firebase Auth: $createdUid")
+            createdUid
+        } catch (e: Exception) {
+            Log.w("FirestoreRepo", "signInAnonymously niedostępne: ${e.message}")
+            auth.currentUser?.uid
+        }
+    }
+
+    // Cloud sync requires a valid Firebase Auth UID (Google account or warehouse operator session).
     fun isAvailable(): Boolean = currentAuthenticatedUid() != null
 
-    private val db: FirebaseFirestore? by lazy { 
-        if (isFirebaseInitialized) {
-            try {
+    val db: FirebaseFirestore?
+        get() {
+            if (!isFirebaseInitialized) return null
+            return try {
                 val app = FirebaseApp.getInstance()
-                val dbId = app.applicationContext.getString(com.example.R.string.firestore_database_id)
-                FirebaseFirestore.getInstance(app, dbId)
-            } catch (e: Throwable) { null }
-        } else null 
+                FirestoreDatabaseProvider.getDatabase(app.applicationContext)
+            } catch (e: Throwable) {
+                null
+            }
+        }
+
+    val packagesRef get() = db?.collection("packages")
+    val usersRef get() = db?.collection("active_users")
+    val logsRef get() = db?.collection("audit_logs")
+    val gateUserRolesRef get() = db?.collection("gate_user_roles")
+
+    fun switchDatabase(): String {
+        return try {
+            val app = FirebaseApp.getInstance()
+            FirestoreDatabaseProvider.switchDatabase(app.applicationContext)
+            FirestoreDatabaseProvider.getActiveDatabaseName(app.applicationContext)
+        } catch (e: Throwable) {
+            "error"
+        }
     }
-    private val packagesRef by lazy { db?.collection("packages") }
-    private val usersRef by lazy { db?.collection("active_users") }
-    private val logsRef by lazy { db?.collection("audit_logs") }
-    private val gateUserRolesRef by lazy { db?.collection("gate_user_roles") }
 
     private fun gateRoleDocId(username: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -591,6 +627,10 @@ class FirestoreRepository {
 
                 val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
                 retryAttempt++
+                if (!serverConfirmed && retryAttempt >= 2) {
+                    val nextDb = switchDatabase()
+                    Log.w("FirestoreRealtime", "$tag: brak odpowiedzi serwera; automatyczna próba instancji bazy: $nextDb")
+                }
                 delay(waitMs)
             }
         }.flowOn(Dispatchers.IO)

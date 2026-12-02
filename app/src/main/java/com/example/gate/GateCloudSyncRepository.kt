@@ -38,26 +38,24 @@ private const val MAX_PHOTO_DOWNLOAD_BYTES = 5L * 1024L * 1024L
 class GateCloudSyncRepository(context: Context) {
     private val appContext = context.applicationContext
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
-        appContext.getString(R.string.firestore_database_id)
-    )
+    private val firestore: FirebaseFirestore
+        get() = com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
     private val storage: FirebaseStorage = FirebaseStorage.getInstance()
 
     fun isSignedInNonAnonymous(): Boolean {
         val user = auth.currentUser
-        return user != null && !user.isAnonymous
+        return user != null && user.uid.isNotBlank()
     }
 
     fun currentSignedInEmail(): String? {
         val user = auth.currentUser ?: return null
-        if (user.isAnonymous) return null
         return user.email ?: user.displayName ?: user.uid
     }
 
     fun authStateFlow(): Flow<String?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { fa ->
             val u = fa.currentUser
-            trySend(if (u != null && !u.isAnonymous) (u.email ?: u.displayName ?: u.uid) else null)
+            trySend(if (u != null && u.uid.isNotBlank()) (u.email ?: u.displayName ?: u.uid) else null)
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }

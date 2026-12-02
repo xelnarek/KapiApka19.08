@@ -22,13 +22,9 @@ object FirebaseAppBootstrap {
             ?: return false
 
         return try {
-            val databaseId = appContext.getString(R.string.firestore_database_id)
-            val firestore = FirebaseFirestore.getInstance(app, databaseId)
-            firestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
-                .setPersistenceEnabled(true)
-                .setCacheSizeBytes(CACHE_SIZE_BYTES)
-                .build()
-            Log.i(TAG, "Firestore persistent cache configured ($databaseId, 100 MiB)")
+            val firestore = com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
+            val dbName = com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(appContext)
+            Log.i(TAG, "Firestore persistent cache configured ($dbName, 100 MiB)")
             true
         } catch (error: Exception) {
             Log.e(TAG, "Could not apply Firestore cache settings", error)

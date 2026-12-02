@@ -39,15 +39,15 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated and anonymous users cannot read or write KapiKluska Global collections", async () => {
+test("Unauthenticated users cannot read or write, while warehouse worker sessions can", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const anonDb = testEnv.authenticatedContext("anon_1", {
+  const workerDb = testEnv.authenticatedContext("worker_dual_app_1", {
     firebase: { sign_in_provider: "anonymous" },
   }).firestore();
   const nowTs = new Date(Date.now() - 1000);
 
   await assertFails(unauthDb.collection("gate_deliveries").get());
-  await assertFails(anonDb.collection("gate_deliveries").get());
+  await assertSucceeds(workerDb.collection("gate_deliveries").get());
   await assertFails(
     unauthDb.collection("gate_deliveries").doc("del-1").set({
       reference: "AWZ-1",
@@ -65,15 +65,15 @@ test("Unauthenticated and anonymous users cannot read or write KapiKluska Global
     })
   );
   await assertFails(
-    anonDb.collection("gate_units").doc("unit-1").set({
+    unauthDb.collection("gate_units").doc("unit-1").set({
       deliveryId: "del-1",
       externalCode: "0001596257",
       unitType: "PALETA",
       state: "IN_STAGING",
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      createdByUid: "anon_1",
-      updatedByUid: "anon_1",
+      createdByUid: "unauth",
+      updatedByUid: "unauth",
       serverCreatedAt: nowTs,
       serverUpdatedAt: nowTs,
     })

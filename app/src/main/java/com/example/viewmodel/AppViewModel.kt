@@ -1062,12 +1062,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (turningOn) {
             refreshNetworkStatus()
             viewModelScope.launch {
+                repository.ensureWarehouseSession()
                 if (isCloudActive() && _networkAvailable.value) {
                     repository.updateUserPresence(activeUser.value, devicePresenceId)
                 }
             }
             syncPendingLocalPackages()
         }
+    }
+
+    fun switchFirestoreDatabase(): String {
+        val next = repository.switchDatabase()
+        _firestoreServerConfirmed.value = false
+        viewModelScope.launch {
+            repository.ensureWarehouseSession()
+            if (isCloudActive() && _networkAvailable.value) {
+                repository.updateUserPresence(activeUser.value, devicePresenceId)
+                syncPendingLocalPackages()
+            }
+        }
+        return next
+    }
+
+    fun getActiveFirestoreDatabaseName(): String {
+        return com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(getApplication())
     }
 
     private suspend fun enqueueAndSyncPackages(
@@ -1293,6 +1311,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             connectivityCallbackRegistered = connectivityManager != null
             _networkAvailable.value = checkNetworkAvailable()
         }.onFailure { Log.w("CloudConnectivity", "Nie udało się podłączyć obserwatora sieci", it) }
+
+        // Automatically establish warehouse worker session if cloud mode is active
+        viewModelScope.launch {
+            if (isCloudOnline.value && _networkAvailable.value) {
+                repository.ensureWarehouseSession()
+            }
+        }
 
         // Persist every local-only mutation so the pending state survives app/process restarts.
         viewModelScope.launch(Dispatchers.IO) {

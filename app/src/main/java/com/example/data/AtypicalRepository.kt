@@ -26,17 +26,15 @@ import kotlinx.coroutines.tasks.await
  * It never reads or writes the standard "packages" collection.
  */
 class AtypicalRepository {
-    private val firestore: FirebaseFirestore? by lazy {
-        runCatching {
+    private val firestore: FirebaseFirestore?
+        get() = runCatching {
             val app = FirebaseApp.getInstance()
-            val dbId = app.applicationContext.getString(com.example.R.string.firestore_database_id)
-            FirebaseFirestore.getInstance(app, dbId)
+            FirestoreDatabaseProvider.getDatabase(app.applicationContext)
         }.getOrNull()
-    }
 
-    private val recordsRef by lazy { firestore?.collection(COLLECTION) }
+    private val recordsRef get() = firestore?.collection(COLLECTION)
 
-    /** Emits whether a non-anonymous Firebase account is currently authenticated. */
+    /** Emits whether a valid Firebase account is currently authenticated. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun authStateFlow(): Flow<Boolean> = callbackFlow {
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
@@ -45,9 +43,11 @@ class AtypicalRepository {
             close()
             return@callbackFlow
         }
+        val initialUser = auth.currentUser
+        trySend(initialUser != null && initialUser.uid.isNotBlank())
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
-            trySend(user != null && !user.isAnonymous && user.uid.isNotBlank())
+            trySend(user != null && user.uid.isNotBlank())
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
@@ -60,7 +60,7 @@ class AtypicalRepository {
     fun isAvailable(): Boolean {
         if (firestore == null) return false
         return runCatching {
-            FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous && it.uid.isNotBlank() } == true
+            FirebaseAuth.getInstance().currentUser?.let { it.uid.isNotBlank() } == true
         }.getOrDefault(false)
     }
 

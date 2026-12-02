@@ -368,6 +368,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                                     }
                                                 )
                                             }
+                                        } else if (isCloudReconnecting && isNetworkOnline) {
+                                            val next = viewModel.switchFirestoreDatabase()
+                                            android.widget.Toast.makeText(context, "Przełączono bazę Firestore: $next", android.widget.Toast.LENGTH_SHORT).show()
                                         } else {
                                             viewModel.toggleCloudOnlineMode()
                                         }

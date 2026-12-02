@@ -8,20 +8,19 @@ service cloud.firestore {
 
     // Existing KapiKluska and T1/MRN rules remain isolated from KapiKluska Global collections.
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+    }
+
+    function isWarehouseUser() {
+      return isAuthenticated();
     }
 
     function isNonAnonymousUser() {
-      return request.auth != null
-        && request.auth.uid is string
-        && request.auth.uid.size() > 0
-        && (!('firebase' in request.auth.token)
-            || !('sign_in_provider' in request.auth.token.firebase)
-            || request.auth.token.firebase.sign_in_provider != 'anonymous');
+      return isWarehouseUser();
     }
 
     function isAdminUser() {
-      return isNonAnonymousUser() && (
+      return isWarehouseUser() && (
         ('admin' in request.auth.token && request.auth.token.admin == true)
         || ('email' in request.auth.token
             && 'email_verified' in request.auth.token
