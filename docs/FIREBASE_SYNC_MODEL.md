@@ -4,8 +4,8 @@
 
 Konfiguracja produkcyjna aplikacji mobilnej ma jedno źródło prawdy:
 
-- Firebase project: `kapi-kluszka`
-- Storage bucket: `kapi-kluszka.firebasestorage.app`
+- Firebase project: `kapi-kluska`
+- Storage bucket: `kapi-kluska.firebasestorage.app`
 - Firestore database: `ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8`
 
 Android pobiera te wartości z zasobów aplikacji. `FirestoreDatabaseProvider` weryfikuje projekt, bucket i identyfikator nazwanej bazy przed zwróceniem klienta. Nie wolno automatycznie przełączać się na inną bazę ani na `(default)`.
