@@ -36,7 +36,7 @@ test("Firebase anonymous warehouse sessions can share GATE JPEG photos across de
   const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
   await assertSucceeds(uploadBytes(ref(deviceA, path), jpegBytes, { contentType: "image/jpeg" }));
-  const downloaded = await assertSucceeds(getBytes(ref(deviceB, path)));
+  const downloaded = await getBytes(ref(deviceB, path));
   assert.equal(downloaded.length, jpegBytes.length);
 });
 
