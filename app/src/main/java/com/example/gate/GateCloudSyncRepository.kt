@@ -257,11 +257,20 @@ class GateCloudSyncRepository(context: Context) {
 
         val outboxRecoveryFlow = flow<GateRealtimeUpdate> {
             // Recover queued GATE writes even when one snapshot listener is still reconnecting.
-            while (true) {
+            while (currentCoroutineContext().isActive) {
                 val user = auth.currentUser
                 if (user != null && !user.isAnonymous) {
                     try {
-                        pushOutboxAndPhotosInternal(store, user.uid)
+                        val (pushedOps, uploadedPhotos, _) = pushOutboxAndPhotosInternal(store, user.uid)
+                        if (pushedOps > 0 || uploadedPhotos > 0) {
+                            emit(
+                                GateRealtimeUpdate(
+                                    isConnected = true,
+                                    source = "outbox_recovery",
+                                    errorMessage = null
+                                )
+                            )
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {

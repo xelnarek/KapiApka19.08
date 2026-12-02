@@ -61,6 +61,8 @@ import com.example.ui.performGoogleSignIn
 import com.example.ui.performGoogleSignOut
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -219,8 +221,11 @@ fun GateScreen(
         }
     }
 
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
+
     fun refresh(overrideActiveDispatchId: String? = activeDispatchId) {
-        scope.launch {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             val loadedDeliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
             val loadedDispatches = withContext(Dispatchers.IO) { store.listDispatches() }
             val currentDelivery = selectedDelivery?.let { old -> loadedDeliveries.firstOrNull { it.id == old.id } }
@@ -366,7 +371,7 @@ fun GateScreen(
 
         // 2. Attach bounded real-time Firestore snapshot listeners with automatic backoff recovery
         var announcedLive = false
-        syncRepo.observeRealtimeUpdates(store).collect { update ->
+        syncRepo.observeRealtimeUpdates(store).conflate().collect { update ->
             isRealtimeConnected = update.isConnected
             if (update.isConnected) {
                 lastRealtimeEventAt = update.timestamp

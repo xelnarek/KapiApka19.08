@@ -317,4 +317,56 @@ class SecurityAndVoiceAuditTest {
         assertTrue(viewModel.assignGateRoles("MAG-01", setOf("RECEIVING", "DISPATCH")))
         assertEquals(setOf("RECEIVING", "DISPATCH"), viewModel.gateRolesFor("MAG-01"))
     }
+
+    @Test
+    fun `AppViewModel executes instantaneous optimistic package mutations and updates local inbound and history`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = AppViewModel(application)
+        viewModel.loginWithCredentials("Piotr", "1234")
+
+        // 1. Add manual package with status OCZEKIWANIE
+        viewModel.addManualPackage(
+            awb = "1234567890",
+            colli = 2,
+            weight = 5.0,
+            dest = "BRAK",
+            status = "OCZEKIWANIE"
+        )
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        val inbound = viewModel.inboundPackages.value
+        val pkg = inbound.find { it.awb == "1234567890" }
+        org.junit.Assert.assertNotNull("Package should appear immediately in inboundPackages", pkg)
+        assertEquals("OCZEKIWANIE", pkg?.status)
+        assertEquals(0, pkg?.scanned)
+        assertEquals(2, pkg?.colli)
+
+        // 2. Accept full package without destination -> transitions immediately to ZOSTAJE
+        viewModel.acceptFullPackage("1234567890")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val accepted = viewModel.inboundPackages.value.find { it.awb == "1234567890" }
+        assertEquals(2, accepted?.scanned)
+        assertEquals("ZOSTAJE", accepted?.status)
+
+        // 3. Update destination to PATON
+        viewModel.updateDestination("1234567890", "PATON")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val withDest = viewModel.inboundPackages.value.find { it.awb == "1234567890" }
+        assertEquals("PATON", withDest?.dest)
+
+        // 4. Accept full package with PATON destination -> issues immediately to history
+        viewModel.acceptFullPackage("1234567890")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val inbAfterIssue = viewModel.inboundPackages.value.find { it.awb == "1234567890" }
+        val histAfterIssue = viewModel.historyPackages.value.find { it.awb == "1234567890" }
+        org.junit.Assert.assertNull("Issued package must leave inboundPackages", inbAfterIssue)
+        org.junit.Assert.assertNotNull("Issued package must appear in historyPackages", histAfterIssue)
+        assertEquals("WYDANE", histAfterIssue?.status)
+        assertEquals("PATON", histAfterIssue?.dest)
+
+        // 5. Delete package
+        viewModel.deletePackage(histAfterIssue!!.id)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        org.junit.Assert.assertNull(viewModel.historyPackages.value.find { it.awb == "1234567890" })
+    }
 }

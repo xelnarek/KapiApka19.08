@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -239,47 +240,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // when the operator switches back to explicit offline mode.
     private val _localAcknowledged = MutableStateFlow(readStoredLocalPackages("local_acknowledged_packages_v1"))
 
-    private val allPackages: StateFlow<List<PackageModel>> =
-        combine(isCloudOnline, cloudAuthUid) { online, uid ->
-            online && !uid.isNullOrBlank()
-        }.flatMapLatest { cloudActive ->
-            if (cloudActive) {
-                repository.getAllPackagesWithMetadata().map { snapshot ->
-                    if (snapshot.serverConfirmed && isCloudActive()) {
-                        // Merge the server's confirmed view into the durable local cache.
-                        // Local unsynced edits/deletes are overlaid and remain pending.
-                        val merged = PackageOfflineSnapshotMerger.merge(
-                            localInbound = _localInbound.value,
-                            localHistory = _localHistory.value,
-                            acknowledged = _localAcknowledged.value,
-                            remote = snapshot.packages
-                        )
-                        _localInbound.value = merged.inbound
-                        _localHistory.value = merged.history
-                        _localAcknowledged.value = merged.acknowledged
-                        merged.inbound + merged.history
-                    } else {
-                        // Cache-only Firestore emissions do not replace the last complete,
-                        // server-confirmed local snapshot.
-                        _localInbound.value + _localHistory.value
-                    }
-                }
-            } else {
-                combine(_localInbound, _localHistory) { inbound, history -> inbound + history }
-            }
-        }.stateIn(
-            viewModelScope,
-            SharingStarted.Lazily,
-            _localInbound.value + _localHistory.value
-        )
+    private val allPackages: StateFlow<List<PackageModel>> = combine(_localInbound, _localHistory) { inbound, history ->
+        inbound + history
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        _localInbound.value + _localHistory.value
+    )
 
     val inboundPackages: StateFlow<List<PackageModel>> = allPackages
         .map { packages -> packages.filter { it.historyTime.isNullOrBlank() } }
-        .stateIn(viewModelScope, SharingStarted.Lazily, _localInbound.value)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _localInbound.value)
 
     val historyPackages: StateFlow<List<PackageModel>> = allPackages
         .map { packages -> packages.filter { !it.historyTime.isNullOrBlank() } }
-        .stateIn(viewModelScope, SharingStarted.Lazily, _localHistory.value)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _localHistory.value)
 
     val pendingLocalPackageSyncCount: StateFlow<Int> = combine(_localInbound, _localHistory, _localAcknowledged) { inbound, history, acknowledged ->
         val current = (inbound + history).associateBy { it.id }
@@ -1075,6 +1050,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Real-time synchronization of remote packages into durable local cache when cloud is active.
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            combine(isCloudOnline, cloudAuthUid) { online, uid ->
+                online && !uid.isNullOrBlank()
+            }.flatMapLatest { cloudActive ->
+                if (cloudActive) repository.getAllPackagesWithMetadata() else emptyFlow()
+            }.collect { snapshot ->
+                if (snapshot.serverConfirmed && isCloudActive()) {
+                    val merged = PackageOfflineSnapshotMerger.merge(
+                        localInbound = _localInbound.value,
+                        localHistory = _localHistory.value,
+                        acknowledged = _localAcknowledged.value,
+                        remote = snapshot.packages
+                    )
+                    _localInbound.value = merged.inbound
+                    _localHistory.value = merged.history
+                    _localAcknowledged.value = merged.acknowledged
+                }
+            }
+        }
+
         // Resume persisted PACZKI uploads after the account signs in or cloud mode is enabled.
         viewModelScope.launch {
             combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
@@ -1404,14 +1401,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (nextScanned < total) {
                         // Skan częściowy: np. 1 z 3 szt.
                         viewModelScope.launch {
+                            _localInbound.value = _localInbound.value.map {
+                                if (it.id == existing.id || it.awb == existing.awb) {
+                                    it.copy(scanned = nextScanned, status = "OCZEKIWANIE", colli = existing.colli)
+                                } else it
+                            }
                             if (isCloudActive()) {
                                 repository.updatePackageStatus(existing.id, nextScanned, "OCZEKIWANIE", existing.dest)
-                            } else {
-                                _localInbound.value = _localInbound.value.map {
-                                    if (it.id == existing.id || it.awb == existing.awb) {
-                                        it.copy(scanned = nextScanned, status = "OCZEKIWANIE", colli = existing.colli)
-                                    } else it
-                                }
                             }
 
                             val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor: $normDest" else ""
@@ -1435,14 +1431,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         // Ostatnia pod-paczka zeskanowana -> komplet N/N przechodzi na ZOSTAJE
                         viewModelScope.launch {
+                            _localInbound.value = _localInbound.value.map {
+                                if (it.id == existing.id || it.awb == existing.awb) {
+                                    it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
+                                } else it
+                            }
                             if (isCloudActive()) {
                                 repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
-                            } else {
-                                _localInbound.value = _localInbound.value.map {
-                                    if (it.id == existing.id || it.awb == existing.awb) {
-                                        it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
-                                    } else it
-                                }
                             }
 
                             val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
@@ -1467,14 +1462,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     // Tryb 1 skanu akceptuje całość (1/1)
                     viewModelScope.launch {
+                        _localInbound.value = _localInbound.value.map {
+                            if (it.id == existing.id || it.awb == existing.awb) {
+                                it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
+                            } else it
+                        }
                         if (isCloudActive()) {
                             repository.updatePackageStatus(existing.id, total, "ZOSTAJE", existing.dest)
-                        } else {
-                            _localInbound.value = _localInbound.value.map {
-                                if (it.id == existing.id || it.awb == existing.awb) {
-                                    it.copy(scanned = total, status = "ZOSTAJE", colli = existing.colli)
-                                } else it
-                            }
                         }
 
                         val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank() && normDest != "ZOSTAJE") " • Sektor docelowy: $normDest" else ""
@@ -1505,14 +1499,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (currentDispatch < total) {
                             // Skan częściowy wydania do sektora
                             viewModelScope.launch {
+                                _localInbound.value = _localInbound.value.map {
+                                    if (it.id == existing.id || it.awb == existing.awb) {
+                                        it.copy(scanned = currentDispatch, status = "ZOSTAJE", colli = existing.colli)
+                                    } else it
+                                }
                                 if (isCloudActive()) {
                                     repository.updatePackageStatus(existing.id, currentDispatch, "ZOSTAJE", existing.dest)
-                                } else {
-                                    _localInbound.value = _localInbound.value.map {
-                                        if (it.id == existing.id || it.awb == existing.awb) {
-                                            it.copy(scanned = currentDispatch, status = "ZOSTAJE", colli = existing.colli)
-                                        } else it
-                                    }
                                 }
 
                                 _scanStatus.value = ScanStatus(
@@ -1536,12 +1529,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             // Komplet wydany do sektora docelowego
                             val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                             viewModelScope.launch {
+                                val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
+                                _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
+                                _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
                                 if (isCloudActive()) {
                                     repository.issuePackage(existing.id, timeStr, normDest)
-                                } else {
-                                    val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
-                                    _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
-                                    _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
                                 }
 
                                 _scanStatus.value = ScanStatus(
@@ -1566,12 +1558,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         // 1 skan wydaje całość (1/1) do sektora docelowego
                         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                         viewModelScope.launch {
+                            val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
+                            _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
+                            _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
                             if (isCloudActive()) {
                                 repository.issuePackage(existing.id, timeStr, normDest)
-                            } else {
-                                val issuedPkg = existing.copy(scanned = total, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = existing.colli)
-                                _localInbound.value = _localInbound.value.filter { it.id != existing.id && it.awb != existing.awb }
-                                _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != existing.id && it.awb != existing.awb }
                             }
 
                             _scanStatus.value = ScanStatus(
@@ -1729,15 +1720,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         } else newPkg
                     }
 
+                    val updated = _localInbound.value.toMutableList()
+                    toSave.forEach { item ->
+                        val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
+                        if (idx >= 0) updated[idx] = item else updated.add(0, item)
+                    }
+                    _localInbound.value = updated
                     if (isCloudActive()) {
                         repository.insertPackagesBatch(toSave)
-                    } else {
-                        val updated = _localInbound.value.toMutableList()
-                        toSave.forEach { item ->
-                            val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
-                            if (idx >= 0) updated[idx] = item else updated.add(0, item)
-                        }
-                        _localInbound.value = updated
                     }
                     val msg = if (defaultStatus == "OCZEKIWANIE") {
                         "Dodano ${toSave.size} przesyłek na oczekiwanie"
@@ -1935,12 +1925,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         source = item.sourceKind
                     )
                 }
+                val updated = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
+                updated.add(0, pkg)
+                _localInbound.value = updated
                 if (isCloudActive()) repository.insertPackage(pkg)
-                else {
-                    val updated = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
-                    updated.add(0, pkg)
-                    _localInbound.value = updated
-                }
                 if (audioEnabled.value) ttsHelper.playBeepSuccess()
                 speak("Zaakceptowano przesyłkę")
             }
@@ -1986,19 +1974,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            val updated = _localInbound.value.toMutableList()
+            toInsert.forEach { newPkg ->
+                val idx = updated.indexOfFirst { it.id == newPkg.id || it.awb == newPkg.awb }
+                if (idx >= 0) {
+                    updated[idx] = newPkg
+                } else {
+                    updated.add(0, newPkg)
+                }
+            }
+            _localInbound.value = updated
             if (isCloudActive()) {
                 repository.insertPackagesBatch(toInsert)
-            } else {
-                val updated = _localInbound.value.toMutableList()
-                toInsert.forEach { newPkg ->
-                    val idx = updated.indexOfFirst { it.id == newPkg.id || it.awb == newPkg.awb }
-                    if (idx >= 0) {
-                        updated[idx] = newPkg
-                    } else {
-                        updated.add(0, newPkg)
-                    }
-                }
-                _localInbound.value = updated
             }
             _stagingList.value = emptyList()
             if (audioEnabled.value) ttsHelper.playBeepComplete()
@@ -2069,15 +2056,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            if (isCloudActive()) repository.insertPackagesBatch(toSave)
-            else {
-                val updated = _localInbound.value.toMutableList()
-                toSave.forEach { item ->
-                    val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
-                    if (idx >= 0) updated[idx] = item else updated.add(0, item)
-                }
-                _localInbound.value = updated
+            val updated = _localInbound.value.toMutableList()
+            toSave.forEach { item ->
+                val idx = updated.indexOfFirst { it.id == item.id || it.awb == item.awb }
+                if (idx >= 0) updated[idx] = item else updated.add(0, item)
             }
+            _localInbound.value = updated
+            if (isCloudActive()) repository.insertPackagesBatch(toSave)
             addAuditLog("MANUAL_ADD", "Dodano ręcznie / Web (${toSave.size} szt.)", "AWB: ${toSave.firstOrNull()?.awb ?: ""} • Status: $status")
 
             if (status == "OCZEKIWANIE") {
@@ -2101,12 +2086,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (pkg.status == "ZOSTAJE" && normDest != "BRAK" && normDest.isNotBlank()) {
                 // Wydanie całej przesyłki do sektora docelowego
                 val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                val issuedPkg = pkg.copy(scanned = totalColli, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = pkg.colli)
+                _localInbound.value = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }
+                _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }
                 if (isCloudActive()) {
                     repository.issuePackage(pkg.id, timeStr, normDest)
-                } else {
-                    val issuedPkg = pkg.copy(scanned = totalColli, status = "WYDANE", dest = normDest, historyTime = timeStr, colli = pkg.colli)
-                    _localInbound.value = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }
-                    _localHistory.value = listOf(issuedPkg) + _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }
                 }
 
                 _scanStatus.value = ScanStatus(
@@ -2127,12 +2111,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 speak("Wydano całość $totalColli z $totalColli do $normDest")
             } else {
                 // Przyjęcie całej przesyłki na stan magazynowy (ZOSTAJE)
+                _localInbound.value = _localInbound.value.map {
+                    if (it.id == pkg.id || it.awb == pkg.awb) it.copy(scanned = totalColli, status = "ZOSTAJE", colli = pkg.colli) else it
+                }
                 if (isCloudActive()) {
                     repository.updatePackageStatus(pkg.id, totalColli, "ZOSTAJE", pkg.dest)
-                } else {
-                    _localInbound.value = _localInbound.value.map {
-                        if (it.id == pkg.id) it.copy(scanned = totalColli, status = "ZOSTAJE", colli = pkg.colli) else it
-                    }
                 }
 
                 val sectorDetail = if (normDest != "BRAK" && normDest.isNotBlank()) " • Sektor wywozu: $normDest" else ""
@@ -2163,11 +2146,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 speak("Usuwanie przesyłek wymaga administratora")
                 return@launch
             }
+            _localInbound.value = _localInbound.value.filter { it.id != id && it.awb != id }
+            _localHistory.value = _localHistory.value.filter { it.id != id && it.awb != id }
             if (isCloudActive()) repository.deletePackage(id)
-            else {
-                _localInbound.value = _localInbound.value.filter { it.id != id && it.awb != id }
-                _localHistory.value = _localHistory.value.filter { it.id != id && it.awb != id }
-            }
             addAuditLog("DELETE", "Usunięto przesyłkę $id", "Wykonane przez ${activeUser.value}")
             if (audioEnabled.value) ttsHelper.playBeepSuccess()
             speak("Usunięto przesyłkę")
@@ -2178,8 +2159,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val pkg = (inboundPackages.value.ifEmpty { _localInbound.value }).find { it.id == id || it.awb == id }
             if (pkg != null) {
+                _localInbound.value = _localInbound.value.map { if (it.id == pkg.id || it.awb == pkg.awb) it.copy(dest = newDest) else it }
                 if (isCloudActive()) repository.updatePackageStatus(pkg.id, pkg.scanned, pkg.status, newDest)
-                else _localInbound.value = _localInbound.value.map { if (it.id == pkg.id) it.copy(dest = newDest) else it }
             }
             if (audioEnabled.value) ttsHelper.playBeepSuccess()
             speak("Przeniesiono do $newDest")
@@ -2193,27 +2174,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (pkg != null) {
                 val effectiveStatus = if (newStatus.isNotBlank()) newStatus else pkg.status
                 val effectiveDest = if (newDest.isNotBlank() && newDest != "BRAK") newDest else pkg.dest
+                val updatedPkg = pkg.copy(
+                    status = effectiveStatus,
+                    dest = effectiveDest,
+                    historyTime = if (effectiveStatus == "WYDANE") {
+                        pkg.historyTime?.ifBlank { null } ?: currentTimeString()
+                    } else null
+                )
+                if (effectiveStatus == "WYDANE") {
+                    _localInbound.value = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }
+                    val histList = _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
+                    histList.add(0, updatedPkg)
+                    _localHistory.value = histList
+                } else {
+                    _localHistory.value = _localHistory.value.filter { it.id != pkg.id && it.awb != pkg.awb }
+                    val inList = _localInbound.value.filter { it.id != pkg.id && it.awb != pkg.awb }.toMutableList()
+                    inList.add(0, updatedPkg)
+                    _localInbound.value = inList
+                }
                 if (isCloudActive()) {
                     repository.updatePackageStatus(pkg.id, pkg.scanned, effectiveStatus, effectiveDest)
-                } else {
-                    val updatedPkg = pkg.copy(
-                        status = effectiveStatus,
-                        dest = effectiveDest,
-                        historyTime = if (effectiveStatus == "WYDANE") {
-                            pkg.historyTime?.ifBlank { null } ?: currentTimeString()
-                        } else null
-                    )
-                    if (effectiveStatus == "WYDANE") {
-                        _localInbound.value = _localInbound.value.filter { it.id != pkg.id }
-                        val histList = _localHistory.value.filter { it.id != pkg.id }.toMutableList()
-                        histList.add(0, updatedPkg)
-                        _localHistory.value = histList
-                    } else {
-                        _localHistory.value = _localHistory.value.filter { it.id != pkg.id }
-                        val inList = _localInbound.value.filter { it.id != pkg.id }.toMutableList()
-                        inList.add(0, updatedPkg)
-                        _localInbound.value = inList
-                    }
                 }
                 addAuditLog("UPDATE", "Zmieniono ${pkg.awb} -> $effectiveStatus ($effectiveDest)", "Wykonane przez ${activeUser.value}")
                 val target = if (newDest.isNotBlank() && newDest != "BRAK") newDest else effectiveStatus
@@ -2231,6 +2211,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             _localInbound.value = emptyList()
             _localHistory.value = emptyList()
+            _localAcknowledged.value = emptyList()
             _stagingList.value = emptyList()
             _recentScanHistory.value = emptyList()
             _scanStatus.value = ScanStatus()
@@ -2302,6 +2283,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             _localInbound.value = emptyList()
             _localHistory.value = emptyList()
+            _localAcknowledged.value = emptyList()
             _stagingList.value = emptyList()
             _recentScanHistory.value = emptyList()
             _scanStatus.value = ScanStatus()
