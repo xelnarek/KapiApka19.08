@@ -882,20 +882,42 @@ fun GateScreen(
             return@Column
         }
 
-        // Compact KPI Strip
-        Row(
+        // Operational KPI strip: readable 3×2 on phones and a single row on wide screens.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .uhdGlassSurface(shape = RoundedCornerShape(13.dp), accentColor = NeonB25)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            GateStatChip("PRZES.", stats.openDeliveries, NeonWc)
-            GateStatChip("NA STANIE", stats.stagingUnits, NeonZostaje)
-            GateStatChip("KIEROWCY", stats.activeDrivers, NeonPaton)
-            GateStatChip("ALERTY", stats.agingAlertUnits + stats.delayedDeliveries, if (stats.agingAlertUnits + stats.delayedDeliveries > 0) NeonWc else TextMuted)
-            GateStatChip("ZABLOK.", stats.blockedUnits, if (stats.blockedUnits > 0) NeonError else TextMuted)
-            GateStatChip("ZAŁAD.", stats.openDispatches, NeonB10)
+            val columns = GateLayoutBreakpoints.headerMetricColumnCount(maxWidth.value)
+            val metrics = listOf(
+                Triple("PRZES.", stats.openDeliveries, NeonWc),
+                Triple("NA STANIE", stats.stagingUnits, NeonZostaje),
+                Triple("KIEROWCY", stats.activeDrivers, NeonPaton),
+                Triple("ALERTY", stats.agingAlertUnits + stats.delayedDeliveries, if (stats.agingAlertUnits + stats.delayedDeliveries > 0) NeonWc else TextMuted),
+                Triple("ZABLOK.", stats.blockedUnits, if (stats.blockedUnits > 0) NeonError else TextMuted),
+                Triple("ZAŁAD.", stats.openDispatches, NeonB10)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                metrics.chunked(columns).forEach { rowMetrics ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rowMetrics.forEach { (label, value, color) ->
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GateStatChip(label, value, color)
+                            }
+                        }
+                        repeat(columns - rowMetrics.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
 
         // Status Feedback Banner (HUD Reticle + Shimmer + AnimatedContent + Inline Live Telemetry)
