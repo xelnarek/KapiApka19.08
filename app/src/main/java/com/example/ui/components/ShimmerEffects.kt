@@ -98,58 +98,11 @@ fun Modifier.shimmerLoading(
     }
 }
 
-/**
- * Okresowy, subtelny refleks optyczny (specular glint) na kartach premium i panelach hero.
- * Działa w fazie Draw bez rekompozycji.
- */
 fun Modifier.opticalSweepSheen(
     enabled: Boolean = true,
     accentColor: Color = NeonB25,
     cycleDurationMillis: Int = 4600
-): Modifier = composed {
-    if (!enabled) return@composed this
-
-    val transition = rememberInfiniteTransition(label = "opticalSweepTransition")
-    val progressState = transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = cycleDurationMillis
-                -0.5f at 0 using FastOutSlowInEasing
-                1.6f at 850 using FastOutSlowInEasing
-                1.6f at cycleDurationMillis using LinearEasing
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "opticalSweep"
-    )
-
-    val sheenColors = listOf(
-        Color.Transparent,
-        accentColor.copy(alpha = 0.08f),
-        Color.White.copy(alpha = 0.14f),
-        accentColor.copy(alpha = 0.08f),
-        Color.Transparent
-    )
-
-    this.drawWithContent {
-        drawContent()
-        val p = progressState.value
-        if (p in -0.45f..1.55f && size.width > 1f && size.height > 1f) {
-            val w = size.width
-            val h = size.height
-            val startX = p * w
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = sheenColors,
-                    start = Offset(startX - w * 0.25f, 0f),
-                    end = Offset(startX + w * 0.25f, h)
-                )
-            )
-        }
-    }
-}
+): Modifier = this
 
 /**
  * Modifier nakładający pulsowanie (Pulse) na przezroczystość oraz delikatne skalowanie

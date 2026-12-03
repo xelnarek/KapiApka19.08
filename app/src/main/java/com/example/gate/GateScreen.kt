@@ -405,16 +405,8 @@ fun GateScreen(
 
     LaunchedEffect(Unit) {
         refresh()
-        if (!syncRepo.hasAuthenticatedSession()) {
-            attemptSilentGoogleSignIn(
-                context = context,
-                onSuccess = { _, email ->
-                    if (!email.isNullOrBlank()) onCloudAccountConnected(email)
-                    postStatus("Automatycznie połączono z chmurą LIVE: ${email ?: "konto Google"}")
-                },
-                onUnauthenticated = { /* User can connect via 1-tap LIVE banner */ }
-            )
-        }
+        com.example.data.DeviceAuthManager.ensureDeviceSession(context)
+        syncCloudNow(silentIfNotSignedIn = true)
     }
 
     DisposableEffect(context, signedInCloudAccount) {
