@@ -267,7 +267,7 @@ class FirestoreRepository {
 
     suspend fun updateUserPresence(username: String, deviceId: String = "") {
         if (!isAvailable()) return
-        runCatching {
+        try {
             val cleanUser = username.trim()
             if (cleanUser.isBlank()) return
             val uid = currentAuthenticatedUid()
@@ -277,12 +277,16 @@ class FirestoreRepository {
                 "lastActive" to System.currentTimeMillis()
             )
             usersRef?.document(cleanId)?.set(data)?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePresence", "Nie udało się zapisać obecności active_users: ${error.message}")
         }
     }
 
     suspend fun clearUserPresence(username: String, deviceId: String = "") {
         if (!isAvailable()) return
-        runCatching {
+        try {
             val cleanUser = username.trim().ifBlank { "Operator" }
             val uid = currentAuthenticatedUid()
             val cleanId = buildPresenceDocId(uid, cleanUser, deviceId)
@@ -291,6 +295,10 @@ class FirestoreRepository {
                 "lastActive" to 0L
             )
             usersRef?.document(cleanId)?.set(data)?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePresence", "Nie udało się wyczyścić obecności active_users: ${error.message}")
         }
     }
 
@@ -402,17 +410,21 @@ class FirestoreRepository {
 
     suspend fun insertPackage(pkg: PackageModel) {
         if (!isAvailable()) return
-        runCatching {
-            val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return@runCatching
+        try {
+            val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return
             packagesRef?.document(sanitized.id)?.set(sanitized)?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "insertPackage failed (${pkg.id}): ${error.message}")
         }
     }
 
     suspend fun insertPackagesBatch(packages: List<PackageModel>) {
         if (!isAvailable() || packages.isEmpty()) return
-        runCatching {
+        try {
             val validPackages = packages.mapNotNull { AwbValidator.sanitizePackageForIngestion(it) }
-            if (validPackages.isEmpty()) return@runCatching
+            if (validPackages.isEmpty()) return
             db?.runBatch { batch ->
                 validPackages.forEach { pkg ->
                     val docRef = packagesRef?.document(pkg.id)
@@ -421,6 +433,10 @@ class FirestoreRepository {
                     }
                 }
             }?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "insertPackagesBatch failed (${packages.size}): ${error.message}")
         }
     }
 
@@ -484,15 +500,19 @@ class FirestoreRepository {
 
     suspend fun updatePackage(pkg: PackageModel) {
         if (!isAvailable()) return
-        runCatching {
-            val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return@runCatching
+        try {
+            val sanitized = AwbValidator.sanitizePackageForIngestion(pkg) ?: return
             packagesRef?.document(sanitized.id)?.set(sanitized)?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "updatePackage failed (${pkg.id}): ${error.message}")
         }
     }
 
     suspend fun updatePackageStatus(id: String, scanned: Int, status: String, dest: String) {
         if (!isAvailable()) return
-        runCatching {
+        try {
             val cleanId = AwbValidator.cleanAwb(id).ifEmpty { id }
             val cleanDest = AwbValidator.normalizeSectorName(dest)
             val cleanStatus = AwbValidator.normalizePackageStatus(status)
@@ -508,12 +528,16 @@ class FirestoreRepository {
                 updates["historyTime"] = ""
             }
             packagesRef?.document(cleanId)?.update(updates)?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "updatePackageStatus failed ($id): ${error.message}")
         }
     }
     
     suspend fun issuePackage(id: String, time: String, dest: String) {
         if (!isAvailable()) return
-        runCatching {
+        try {
             val cleanId = AwbValidator.cleanAwb(id).ifEmpty { id }
             val cleanDest = AwbValidator.normalizeSectorName(dest)
             packagesRef?.document(cleanId)?.update(
@@ -521,15 +545,23 @@ class FirestoreRepository {
                 "dest", cleanDest,
                 "status", "WYDANE"
             )?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "issuePackage failed ($id): ${error.message}")
         }
     }
 
     suspend fun deletePackage(id: String) {
         if (!isAvailable()) return
-        runCatching {
+        try {
             val cleanId = AwbValidator.cleanAwb(id)
             val targetId = if (cleanId.isNotEmpty()) cleanId else id
             packagesRef?.document(targetId)?.delete()?.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("FirestorePackages", "deletePackage failed ($id): ${error.message}")
         }
     }
     
@@ -594,28 +626,42 @@ class FirestoreRepository {
         createUpstream: () -> Flow<T>,
         isHealthy: (T) -> Boolean
     ): Flow<T> {
-        val retryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        val networkRetryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        val permissionRetryDelaysMs = longArrayOf(10000L, 30000L, 60000L, 120000L)
         return flow {
             var retryAttempt = 0
+            var tokenRefreshTried = false
             while (currentCoroutineContext().isActive && isAvailable()) {
                 var serverConfirmed = false
+                var isPermissionDenied = false
                 try {
                     createUpstream().collect { value ->
                         emit(value)
                         if (isHealthy(value)) {
                             serverConfirmed = true
                             retryAttempt = 0
+                            tokenRefreshTried = false
                         }
                     }
                     if (!currentCoroutineContext().isActive || !isAvailable()) break
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Log.e("FirestoreRealtime", "$tag listener failed; reconnecting", error)
+                    val firestoreEx = error as? com.google.firebase.firestore.FirebaseFirestoreException
+                    isPermissionDenied = firestoreEx?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (isPermissionDenied && !tokenRefreshTried) {
+                        tokenRefreshTried = true
+                        val refreshed = runCatching {
+                            FirebaseAuth.getInstance().currentUser?.getIdToken(true)?.await()
+                        }.isSuccess
+                        if (refreshed) continue
+                    }
+                    Log.e("FirestoreRealtime", "$tag listener failed (${firestoreEx?.code?.name ?: "ERR"}); reconnecting", error)
                     if (serverConfirmed) retryAttempt = 0
                 }
 
-                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                val schedule = if (isPermissionDenied) permissionRetryDelaysMs else networkRetryDelaysMs
+                val waitMs = schedule[minOf(retryAttempt, schedule.lastIndex)]
                 retryAttempt++
                 if (!serverConfirmed && retryAttempt == 2) {
                     Log.w("FirestoreRealtime", "$tag: brak potwierdzenia serwera dla skonfigurowanej bazy; ponawiam połączenie z tą samą bazą.")

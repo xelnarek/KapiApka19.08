@@ -817,6 +817,51 @@ class GateStoreTest {
         assertNotNull(remainingStagingRow)
         assertEquals(1, remainingStagingRow!!.stagingUnitsCount)
     }
+
+    @Test
+    fun `classifyGateFirestoreError distinguishes anonymous permission denied Google permission denied and transient errors`() {
+        val anonDenied = com.example.gate.classifyGateFirestoreError(
+            isPermissionDenied = true,
+            isAnonymous = true,
+            googleEmail = null,
+            source = "gate_dispatch_units",
+            rawMessage = "PERMISSION_DENIED: Missing or insufficient permissions.",
+            retryWaitSec = 10L
+        )
+        assertTrue(anonDenied.isPermissionDenied)
+        assertTrue(anonDenied.requiresGoogleSignIn)
+        assertTrue(anonDenied.userMessage.contains("sesji anonimowej"))
+        assertTrue(anonDenied.userMessage.contains("połącz konto Google"))
+
+        val googleDenied = com.example.gate.classifyGateFirestoreError(
+            isPermissionDenied = true,
+            isAnonymous = false,
+            googleEmail = "Xelnarek@gmail.com",
+            source = "gate_dispatch_units",
+            rawMessage = "PERMISSION_DENIED",
+            retryWaitSec = 10L
+        )
+        assertTrue(googleDenied.isPermissionDenied)
+        assertFalse(googleDenied.requiresGoogleSignIn)
+        assertTrue(googleDenied.userMessage.contains("Xelnarek@gmail.com"))
+
+        val transientNet = com.example.gate.classifyGateFirestoreError(
+            isPermissionDenied = false,
+            isAnonymous = true,
+            googleEmail = null,
+            source = "gate_deliveries",
+            rawMessage = "UNAVAILABLE: Unable to resolve host",
+            retryWaitSec = 5L
+        )
+        assertFalse(transientNet.isPermissionDenied)
+        assertFalse(transientNet.requiresGoogleSignIn)
+        assertTrue(transientNet.userMessage.contains("ponawiam za 5s"))
+
+        val defaultRealtime = com.example.gate.GateRealtimeUpdate(isConnected = false, source = "gate_units")
+        assertTrue(defaultRealtime.dataChanged)
+        assertFalse(defaultRealtime.isPermissionDenied)
+        assertFalse(defaultRealtime.requiresGoogleSignIn)
+    }
 }
 
 

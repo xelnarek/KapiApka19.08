@@ -112,12 +112,13 @@ internal fun GateTeamAndLogTab(
         item(key = "gate_cloud_sync_card") {
             val statusAccent = when {
                 cloudSyncSummary.isRealtimeActive -> NeonZostaje
+                cloudSyncSummary.hasPermissionError -> NeonError
                 cloudSyncSummary.isSignedIn -> NeonB25
                 else -> NeonWc
             }
             GateSectionCard(
                 title = "CHMURA GATE • CZAS RZECZYWISTY (LIVE)",
-                subtitle = "Automatyczna synchronizacja na żywo Firestore (snapshots) i Storage po połączeniu konta Google.",
+                subtitle = "Automatyczna synchronizacja na żywo Firestore (snapshots) i Storage w bazie KapiKluska Global.",
                 accent = statusAccent,
                 headerAction = {
                     Row(
@@ -136,7 +137,11 @@ internal fun GateTeamAndLogTab(
                             )
                         } else {
                             Icon(
-                                imageVector = if (cloudSyncSummary.isSignedIn) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                imageVector = if (cloudSyncSummary.isSignedIn && !cloudSyncSummary.hasPermissionError) {
+                                    Icons.Filled.CloudDone
+                                } else {
+                                    Icons.Filled.CloudOff
+                                },
                                 contentDescription = null,
                                 tint = statusAccent,
                                 modifier = Modifier.size(14.dp)
@@ -145,6 +150,7 @@ internal fun GateTeamAndLogTab(
                         Text(
                             text = when {
                                 cloudSyncSummary.isRealtimeActive -> "LIVE AKTYWNY"
+                                cloudSyncSummary.hasPermissionError -> "BRAK UPRAWNIEŃ"
                                 cloudSyncSummary.isSignedIn -> "ŁĄCZENIE LIVE..."
                                 else -> "OFFLINE"
                             },
@@ -157,23 +163,32 @@ internal fun GateTeamAndLogTab(
             ) {
                 if (cloudSyncSummary.isSignedIn) {
                     Text(
-                        text = "Konto chmury Google: ${cloudSyncSummary.signedInEmail ?: "Połączono"}",
-                        color = NeonZostaje,
+                        text = if (cloudSyncSummary.isAnonymousSession) {
+                            "Tryb sesji: SESJA MAGAZYNOWA (anonimowa)"
+                        } else {
+                            "Konto chmury Google: ${cloudSyncSummary.signedInEmail ?: "Połączono"}"
+                        },
+                        color = if (cloudSyncSummary.hasPermissionError) NeonWc else NeonZostaje,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (cloudSyncSummary.isRealtimeActive) {
-                            "Zmiany dostaw, palet, wydań, kierowców i zdjęć odświeżają się natychmiast na wszystkich urządzeniach."
-                        } else {
-                            "Inicjalizowanie strumienia czasu rzeczywistego Firestore..."
+                        text = when {
+                            cloudSyncSummary.isRealtimeActive ->
+                                "Zmiany dostaw, palet, wydań, kierowców i zdjęć odświeżają się natychmiast na wszystkich urządzeniach."
+                            cloudSyncSummary.hasPermissionError && cloudSyncSummary.isAnonymousSession ->
+                                "Połącz konto Google lub kliknij synchronizację, aby odnowić uprawnienia sesji chmury."
+                            cloudSyncSummary.hasPermissionError ->
+                                "Wystąpił błąd uprawnień Firestore — odśwież połączenie lub przełącz konto Google."
+                            else ->
+                                "Inicjalizowanie strumienia czasu rzeczywistego Firestore..."
                         },
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
                 } else {
                     Text(
-                        text = "Brak aktywnej sesji Google — zmiany zapisują się lokalnie i zostaną wysłane natychmiast po połączeniu.",
+                        text = "Brak aktywnej sesji chmury — zmiany zapisują się lokalnie i zostaną wysłane natychmiast po połączeniu.",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
@@ -233,13 +248,18 @@ internal fun GateTeamAndLogTab(
                             OutlinedButton(
                                 enabled = !cloudSyncSummary.isSyncing,
                                 onClick = onConnectGoogleAccount,
-                                border = BorderStroke(1.dp, BorderDark),
+                                border = BorderStroke(1.dp, if (cloudSyncSummary.isAnonymousSession) NeonZostaje.copy(alpha = 0.65f) else BorderDark),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("gate_switch_google_button")
                             ) {
-                                Text("ZMIEŃ KONTO", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (cloudSyncSummary.isAnonymousSession) "POŁĄCZ GOOGLE" else "ZMIEŃ KONTO",
+                                    color = if (cloudSyncSummary.isAnonymousSession) NeonZostaje else TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             OutlinedButton(
                                 enabled = !cloudSyncSummary.isSyncing,

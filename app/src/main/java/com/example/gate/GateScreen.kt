@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.data.FirestoreDatabaseProvider
 import com.example.ui.attemptSilentGoogleSignIn
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.pulseLoading
@@ -62,10 +64,29 @@ import com.example.ui.performGoogleSignOut
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private data class GateUiSnapshot(
+    val deliveries: List<GateDelivery>,
+    val selectedDelivery: GateDelivery?,
+    val dispatches: List<GateDispatch>,
+    val drivers: List<GateDriver>,
+    val activeDispatchId: String?,
+    val units: List<GateUnit>,
+    val allUnits: List<GateUnit>,
+    val photos: List<GatePhoto>,
+    val photosByDelivery: Map<String, List<GatePhoto>>,
+    val availableStagingUnits: List<GateUnit>,
+    val activeDispatchUnits: List<GateDispatchUnitItem>,
+    val reopenHistory: List<GateDispatchReopenEvent>,
+    val allReopenHistory: List<GateDispatchReopenEvent>,
+    val auditEvents: List<GateAuditEvent>,
+    val stats: GateStats,
+    val kpiMetrics: GateKpiMetrics,
+    val registryUnits: List<GateUnit>
+)
 
 private enum class GateScannerTarget {
     RECEIVE_UNIT,
@@ -136,6 +157,9 @@ fun GateScreen(
     var isSyncingCloud by remember { mutableStateOf(false) }
     var isConnectingCloud by remember { mutableStateOf(false) }
     var isRealtimeConnected by remember { mutableStateOf(false) }
+    var hasPermissionError by remember { mutableStateOf(false) }
+    var requiresGoogleConnectForSync by remember { mutableStateOf(false) }
+    var syncReconnectNonce by remember { mutableIntStateOf(0) }
     var lastRealtimeEventAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncAt by remember { mutableStateOf<Long?>(null) }
     var lastCloudSyncError by remember { mutableStateOf<String?>(null) }
@@ -229,39 +253,62 @@ fun GateScreen(
 
     fun refresh(overrideActiveDispatchId: String? = activeDispatchId) {
         refreshJob?.cancel()
+        val stateEnum = when (registryFilter) {
+            GateUnitFilter.ALL -> null
+            GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
+            GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
+            GateUnitFilter.LOADED -> GateUnitState.LOADED
+            GateUnitFilter.BLOCKED -> GateUnitState.BLOCKED
+        }
+        val prevSelectedId = selectedDelivery?.id
+        val querySnapshot = registryQuery
         refreshJob = scope.launch {
-            val loadedDeliveries = withContext(Dispatchers.IO) { store.listDeliveries() }
-            val loadedDispatches = withContext(Dispatchers.IO) { store.listDispatches() }
-            val currentDelivery = selectedDelivery?.let { old -> loadedDeliveries.firstOrNull { it.id == old.id } }
-            val effectiveActiveDispatchId = overrideActiveDispatchId?.takeIf { id ->
-                loadedDispatches.any { it.id == id && it.completedAt == null }
-            } ?: loadedDispatches.firstOrNull { it.completedAt == null }?.id
+            val snap = withContext(Dispatchers.IO) {
+                val loadedDeliveries = store.listDeliveries()
+                val loadedDispatches = store.listDispatches()
+                val currentDelivery = prevSelectedId?.let { oldId -> loadedDeliveries.firstOrNull { it.id == oldId } }
+                val effectiveActiveDispatchId = overrideActiveDispatchId?.takeIf { id ->
+                    loadedDispatches.any { it.id == id && it.completedAt == null }
+                } ?: loadedDispatches.firstOrNull { it.completedAt == null }?.id
 
-            val stateEnum = when (registryFilter) {
-                GateUnitFilter.ALL -> null
-                GateUnitFilter.IN_STAGING -> GateUnitState.IN_STAGING
-                GateUnitFilter.ASSIGNED_TO_LOAD -> GateUnitState.ASSIGNED_TO_LOAD
-                GateUnitFilter.LOADED -> GateUnitState.LOADED
-                GateUnitFilter.BLOCKED -> GateUnitState.BLOCKED
+                GateUiSnapshot(
+                    deliveries = loadedDeliveries,
+                    selectedDelivery = currentDelivery,
+                    dispatches = loadedDispatches,
+                    drivers = store.listDrivers(),
+                    activeDispatchId = effectiveActiveDispatchId,
+                    units = if (currentDelivery == null) emptyList() else store.listUnits(currentDelivery.id),
+                    allUnits = store.listAllUnits(1500),
+                    photos = if (currentDelivery == null) emptyList() else store.listDeliveryPhotos(currentDelivery.id),
+                    photosByDelivery = store.listPhotosByDeliveryMap(),
+                    availableStagingUnits = store.listAvailableStagingUnits(),
+                    activeDispatchUnits = if (effectiveActiveDispatchId == null) emptyList() else store.listDispatchUnits(effectiveActiveDispatchId),
+                    reopenHistory = if (effectiveActiveDispatchId == null) emptyList() else store.listDispatchReopenHistory(effectiveActiveDispatchId),
+                    allReopenHistory = store.listRecentDispatchReopenHistory(),
+                    auditEvents = store.listAudit(),
+                    stats = store.getStats(),
+                    kpiMetrics = store.getKpiMetrics(),
+                    registryUnits = store.searchUnits(querySnapshot, stateEnum)
+                )
             }
 
-            deliveries = loadedDeliveries
-            selectedDelivery = currentDelivery
-            dispatches = loadedDispatches
-            drivers = withContext(Dispatchers.IO) { store.listDrivers() }
-            activeDispatchId = effectiveActiveDispatchId
-            units = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listUnits(currentDelivery.id) }
-            allUnits = withContext(Dispatchers.IO) { store.listAllUnits(1500) }
-            photos = if (currentDelivery == null) emptyList() else withContext(Dispatchers.IO) { store.listDeliveryPhotos(currentDelivery.id) }
-            photosByDelivery = withContext(Dispatchers.IO) { store.listPhotosByDeliveryMap() }
-            availableStagingUnits = withContext(Dispatchers.IO) { store.listAvailableStagingUnits() }
-            activeDispatchUnits = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchUnits(effectiveActiveDispatchId) }
-            reopenHistory = if (effectiveActiveDispatchId == null) emptyList() else withContext(Dispatchers.IO) { store.listDispatchReopenHistory(effectiveActiveDispatchId) }
-            allReopenHistory = withContext(Dispatchers.IO) { store.listRecentDispatchReopenHistory() }
-            auditEvents = withContext(Dispatchers.IO) { store.listAudit() }
-            stats = withContext(Dispatchers.IO) { store.getStats() }
-            kpiMetrics = withContext(Dispatchers.IO) { store.getKpiMetrics() }
-            registryUnits = withContext(Dispatchers.IO) { store.searchUnits(registryQuery, stateEnum) }
+            deliveries = snap.deliveries
+            selectedDelivery = snap.selectedDelivery
+            dispatches = snap.dispatches
+            drivers = snap.drivers
+            activeDispatchId = snap.activeDispatchId
+            units = snap.units
+            allUnits = snap.allUnits
+            photos = snap.photos
+            photosByDelivery = snap.photosByDelivery
+            availableStagingUnits = snap.availableStagingUnits
+            activeDispatchUnits = snap.activeDispatchUnits
+            reopenHistory = snap.reopenHistory
+            allReopenHistory = snap.allReopenHistory
+            auditEvents = snap.auditEvents
+            stats = snap.stats
+            kpiMetrics = snap.kpiMetrics
+            registryUnits = snap.registryUnits
         }
     }
 
@@ -269,8 +316,11 @@ fun GateScreen(
         selectedDelivery = delivery
         selectedTab = GateTab.DELIVERIES
         scope.launch {
-            units = withContext(Dispatchers.IO) { store.listUnits(delivery.id) }
-            photos = withContext(Dispatchers.IO) { store.listDeliveryPhotos(delivery.id) }
+            val (loadedUnits, loadedPhotos) = withContext(Dispatchers.IO) {
+                store.listUnits(delivery.id) to store.listDeliveryPhotos(delivery.id)
+            }
+            units = loadedUnits
+            photos = loadedPhotos
         }
     }
 
@@ -288,13 +338,15 @@ fun GateScreen(
             val res = if (silentIfNotSignedIn && isRealtimeConnected) {
                 syncRepo.flushOutboxAndPhotos(store)
             } else {
-                syncRepo.syncNow(store)
+                syncRepo.refreshSessionAndSync(store)
             }
             isSyncingCloud = false
             when (res) {
                 is GateResult.Success -> {
                     lastCloudSyncAt = System.currentTimeMillis()
                     lastCloudSyncError = null
+                    hasPermissionError = false
+                    requiresGoogleConnectForSync = false
                     if (!silentIfNotSignedIn) {
                         postStatus(res.value)
                         emitAudioFeedback("SYNC", "Synchronizacja chmury KapiKluska Global zakończona.")
@@ -303,6 +355,9 @@ fun GateScreen(
                 }
                 is GateResult.Error -> {
                     lastCloudSyncError = res.message
+                    val permDenied = res.message.contains("Brak uprawnień", ignoreCase = true)
+                    hasPermissionError = permDenied
+                    requiresGoogleConnectForSync = permDenied && syncRepo.isAnonymousSession()
                     if (!silentIfNotSignedIn) {
                         postStatus(res.message, isError = true)
                         emitAudioFeedback("ERROR", res.message)
@@ -375,48 +430,62 @@ fun GateScreen(
         }
     }
 
-    LaunchedEffect(signedInCloudAccount) {
+    LaunchedEffect(signedInCloudAccount, syncReconnectNonce) {
         if (signedInCloudAccount.isNullOrBlank()) {
             isRealtimeConnected = false
+            hasPermissionError = false
+            requiresGoogleConnectForSync = false
             lastRealtimeEventAt = null
             return@LaunchedEffect
         }
-        onCloudAccountConnected(signedInCloudAccount)
+        syncRepo.currentGoogleEmail()?.let { verifiedEmail ->
+            onCloudAccountConnected(verifiedEmail)
+        }
 
-        // 1. Flush any offline outbox changes and perform initial FK-ordered pull
+        // 1. Push any queued local outbox operations and photos before listening;
+        //    realtime snapshot listeners immediately deliver the initial cloud state without duplicate .get() reads.
         isSyncingCloud = true
-        val initialSync = syncRepo.syncNow(store)
+        val outboxFlush = syncRepo.flushOutboxAndPhotos(store)
         isSyncingCloud = false
-        when (initialSync) {
+        when (outboxFlush) {
             is GateResult.Success -> {
                 lastCloudSyncAt = System.currentTimeMillis()
                 lastCloudSyncError = null
-                refresh()
+                hasPermissionError = false
+                requiresGoogleConnectForSync = false
             }
             is GateResult.Error -> {
-                lastCloudSyncError = initialSync.message
-                postStatus(initialSync.message, isError = true)
-                refresh()
+                lastCloudSyncError = outboxFlush.message
+                val permDenied = outboxFlush.message.contains("Brak uprawnień", ignoreCase = true)
+                hasPermissionError = permDenied
+                requiresGoogleConnectForSync = permDenied && syncRepo.isAnonymousSession()
+                postStatus(outboxFlush.message, isError = true)
             }
         }
 
-        // 2. Attach bounded real-time Firestore snapshot listeners with automatic backoff recovery
+        // 2. Attach bounded real-time Firestore snapshot listeners with automatic token refresh & backoff recovery
         var announcedLive = false
-        syncRepo.observeRealtimeUpdates(store).conflate().collect { update ->
+        syncRepo.observeRealtimeUpdates(store).collect { update ->
             isRealtimeConnected = update.isConnected
             if (update.isConnected) {
                 lastRealtimeEventAt = update.timestamp
                 lastCloudSyncAt = update.timestamp
                 lastCloudSyncError = null
-                if (!announcedLive) {
+                hasPermissionError = false
+                requiresGoogleConnectForSync = false
+                if (!announcedLive || isErrorMessage) {
                     announcedLive = true
                     postStatus("KapiKluska Global ONLINE • Synchronizacja LIVE w czasie rzeczywistym aktywna.")
                 }
             } else if (!update.errorMessage.isNullOrBlank()) {
                 lastCloudSyncError = update.errorMessage
+                hasPermissionError = update.isPermissionDenied
+                requiresGoogleConnectForSync = update.requiresGoogleSignIn
                 postStatus(update.errorMessage, isError = update.source != "reconnect")
             }
-            refresh()
+            if (update.dataChanged) {
+                refresh()
+            }
         }
     }
 
@@ -599,13 +668,15 @@ fun GateScreen(
     val cloudSyncSummary = GateCloudSyncSummary(
         isSignedIn = !signedInCloudAccount.isNullOrBlank(),
         signedInEmail = signedInCloudAccount,
+        isAnonymousSession = syncRepo.isAnonymousSession(),
         pendingOperations = stats.pendingSyncCount,
         pendingPhotos = photosByDelivery.values.flatten().count { it.syncStatus != GateSyncStatus.SYNCED },
         isSyncing = isSyncingCloud,
         isRealtimeActive = isRealtimeConnected,
         lastRealtimeEventAt = lastRealtimeEventAt,
         lastSyncedAt = lastCloudSyncAt,
-        lastError = lastCloudSyncError
+        lastError = lastCloudSyncError,
+        hasPermissionError = hasPermissionError
     )
 
     val hasAnyAccess = isAdmin || canReceive || canDispatch || canManage
@@ -626,177 +697,231 @@ fun GateScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (showStandaloneHeader) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "KapiKluska Global",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$activeUser • ${gateRoleLabel(isAdmin, canManage, canReceive, canDispatch)} • CFS / E-BRAMA",
-                        color = NeonZostaje,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val effectivelyLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank()
-                    val cloudAccent = when {
-                        !isNetworkOnline -> NeonError
-                        isSyncingCloud -> NeonWc
-                        effectivelyLive -> NeonZostaje
-                        signedInCloudAccount != null -> NeonWc
-                        else -> NeonError
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            if (signedInCloudAccount.isNullOrBlank()) triggerGoogleCloudConnect()
-                            else syncCloudNow(silentIfNotSignedIn = false)
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, cloudAccent.copy(alpha = 0.65f)),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .shimmerLoading(isLoading = isSyncingCloud)
-                            .testTag("gate_cloud_status_button")
-                    ) {
-                        if (effectivelyLive && !isSyncingCloud) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(NeonZostaje, CircleShape)
-                                    .pulseLoading(isPulsing = true, minScale = 0.8f, maxScale = 1.3f, durationMillis = 900)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                        } else {
-                            Icon(
-                                imageVector = when {
-                                    isSyncingCloud -> Icons.Filled.Sync
-                                    isNetworkOnline && signedInCloudAccount != null -> Icons.Filled.CloudDone
-                                    else -> Icons.Filled.CloudOff
-                                },
-                                contentDescription = "Status synchronizacji KapiKluska Global",
-                                tint = cloudAccent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        Text(
-                            text = when {
-                                isSyncingCloud -> "SYNC"
-                                !isNetworkOnline -> "OFFLINE"
-                                effectivelyLive -> "ONLINE"
-                                signedInCloudAccount != null -> "ŁĄCZENIE"
-                                else -> "OFFLINE"
-                            },
-                            color = cloudAccent,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    if (onToggleAudio != null) {
-                        IconButton(
-                            onClick = onToggleAudio,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, if (audioEnabled) NeonZostaje.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(12.dp))
-                                .testTag("gate_audio_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = if (audioEnabled) "Wycisz głos TTS" else "Włącz głos TTS",
-                                tint = if (audioEnabled) NeonZostaje else TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onOpenPrinterConfig,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderDark),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Filled.Print, contentDescription = "Drukarka Zebra", tint = NeonB25, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (zebraIp.isNotBlank()) "ZEBRA" else "IP", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onLogout,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.5f)),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("gate_logout_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Wyloguj", tint = NeonError, modifier = Modifier.size(16.dp))
-                    }
-                }
+            val effectivelyLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank()
+            val cloudAccent = when {
+                !isNetworkOnline -> NeonError
+                hasPermissionError -> NeonError
+                isSyncingCloud -> NeonWc
+                effectivelyLive -> NeonZostaje
+                signedInCloudAccount != null -> NeonWc
+                else -> NeonError
             }
-            // Real-Time Network, Cloud & Active Online Users Strip in Standalone Mode
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE")
-                val visibleOnlineCount = if (isTrulyOnline) activeUsersCount else 0
-                val presenceAccent = if (isTrulyOnline && visibleOnlineCount > 0) NeonZostaje else NeonError
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(presenceAccent.copy(alpha = 0.12f))
-                        .border(1.dp, presenceAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                        .clickable { showGateOnlineUsersDialog = true }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .testTag("gate_header_online_users_pill"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !hasPermissionError
+            val visibleOnlineCount = if (isTrulyOnline) activeUsersCount else 0
+            val presenceAccent = if (isTrulyOnline && visibleOnlineCount > 0) NeonZostaje else NeonError
+
+            @Composable
+            fun CloudSyncActionButton(modifier: Modifier = Modifier) {
+                OutlinedButton(
+                    onClick = {
+                        when {
+                            signedInCloudAccount.isNullOrBlank() || requiresGoogleConnectForSync -> triggerGoogleCloudConnect()
+                            hasPermissionError -> {
+                                hasPermissionError = false
+                                syncReconnectNonce++
+                                syncCloudNow(silentIfNotSignedIn = false)
+                            }
+                            else -> syncCloudNow(silentIfNotSignedIn = false)
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, cloudAccent.copy(alpha = 0.65f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = modifier
+                        .height(48.dp)
+                        .shimmerLoading(isLoading = isSyncingCloud)
+                        .testTag("gate_cloud_status_button")
                 ) {
-                    Icon(Icons.Filled.Group, contentDescription = "Użytkownicy online", tint = presenceAccent, modifier = Modifier.size(12.dp))
+                    if (effectivelyLive && !isSyncingCloud) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(NeonZostaje, CircleShape)
+                                .pulseLoading(isPulsing = true, minScale = 0.8f, maxScale = 1.3f, durationMillis = 900)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    } else {
+                        Icon(
+                            imageVector = when {
+                                isSyncingCloud -> Icons.Filled.Sync
+                                hasPermissionError -> Icons.Filled.CloudOff
+                                isNetworkOnline && signedInCloudAccount != null -> Icons.Filled.CloudDone
+                                else -> Icons.Filled.CloudOff
+                            },
+                            contentDescription = "Status synchronizacji KapiKluska Global",
+                            tint = cloudAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(
-                        text = if (isTrulyOnline) "ONLINE: $visibleOnlineCount" else "OFFLINE • 0",
-                        color = presenceAccent,
+                        text = when {
+                            isSyncingCloud -> "SYNC"
+                            !isNetworkOnline -> "OFFLINE"
+                            hasPermissionError -> "PONÓW"
+                            effectivelyLive -> "ONLINE"
+                            signedInCloudAccount != null -> "ŁĄCZENIE"
+                            else -> "OFFLINE"
+                        },
+                        color = cloudAccent,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 9.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
-                GateStatusBadge(
-                    text = when {
-                        !isNetworkOnline -> "BRAK SIECI (OFFLINE)"
-                        isTrulyOnline -> "FIRESTORE LIVE"
-                        signedInCloudAccount != null -> "ŁĄCZENIE CHMURY..."
-                        else -> "TRYB LOKALNY"
-                    },
-                    color = when {
-                        !isNetworkOnline -> NeonError
-                        isTrulyOnline -> NeonZostaje
-                        else -> NeonWc
-                    },
-                    isPulsing = isTrulyOnline
-                )
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompactPhoneHeader = maxWidth < 600.dp
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "KapiKluska Global",
+                                style = if (isCompactPhoneHeader) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                fontSize = if (isCompactPhoneHeader) 18.sp else 21.sp,
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$activeUser • ${gateRoleLabel(isAdmin, canManage, canReceive, canDispatch)} • CFS",
+                                color = NeonZostaje,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = if (isCompactPhoneHeader) 2 else 1,
+                                lineHeight = 13.sp,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!isCompactPhoneHeader) {
+                                CloudSyncActionButton()
+                            }
+                            if (onToggleAudio != null) {
+                                IconButton(
+                                    onClick = onToggleAudio,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, if (audioEnabled) NeonZostaje.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(12.dp))
+                                        .testTag("gate_audio_toggle_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (audioEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                        contentDescription = if (audioEnabled) "Wycisz głos TTS" else "Włącz głos TTS",
+                                        tint = if (audioEnabled) NeonZostaje else TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (isCompactPhoneHeader) {
+                                IconButton(
+                                    onClick = onOpenPrinterConfig,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, if (zebraIp.isNotBlank()) NeonB25.copy(alpha = 0.55f) else BorderDark, RoundedCornerShape(12.dp))
+                                        .testTag("gate_printer_config_button")
+                                ) {
+                                    Icon(Icons.Filled.Print, contentDescription = "Drukarka Zebra", tint = NeonB25, modifier = Modifier.size(18.dp))
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = onOpenPrinterConfig,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, BorderDark),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("gate_printer_config_button")
+                                ) {
+                                    Icon(Icons.Filled.Print, contentDescription = "Drukarka Zebra", tint = NeonB25, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (zebraIp.isNotBlank()) "ZEBRA" else "IP", color = NeonB25, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            IconButton(
+                                onClick = onLogout,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, NeonError.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .testTag("gate_logout_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Wyloguj", tint = NeonError, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    // Real-Time Network, Cloud & Active Online Users Strip in Standalone Mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(presenceAccent.copy(alpha = 0.12f))
+                                .border(1.dp, presenceAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .clickable { showGateOnlineUsersDialog = true }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .testTag("gate_header_online_users_pill"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Filled.Group, contentDescription = "Użytkownicy online", tint = presenceAccent, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = if (isTrulyOnline) "ONLINE: $visibleOnlineCount" else "OFFLINE • 0",
+                                color = presenceAccent,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            GateStatusBadge(
+                                text = when {
+                                    !isNetworkOnline -> "BRAK SIECI (OFFLINE)"
+                                    hasPermissionError -> "BRAK UPRAWNIEŃ"
+                                    isTrulyOnline -> "FIRESTORE LIVE"
+                                    signedInCloudAccount != null -> "ŁĄCZENIE CHMURY..."
+                                    else -> "TRYB LOKALNY"
+                                },
+                                color = when {
+                                    !isNetworkOnline -> NeonError
+                                    hasPermissionError -> NeonError
+                                    isTrulyOnline -> NeonZostaje
+                                    else -> NeonWc
+                                },
+                                isPulsing = isTrulyOnline
+                            )
+                        }
+                        if (isCompactPhoneHeader) {
+                            CloudSyncActionButton()
+                        }
+                    }
+                }
             }
         }
 
-        // 1-Tap Online Cloud Connect Banner whenever KapiKluska Global is running without Google Cloud session
+        // 1-Tap Online Cloud Connect Banner whenever KapiKluska Global is offline OR anonymous session hit permission error
         AnimatedVisibility(
-            visible = signedInCloudAccount.isNullOrBlank(),
+            visible = signedInCloudAccount.isNullOrBlank() || requiresGoogleConnectForSync,
             enter = expandVertically() + fadeIn(tween(180)),
             exit = shrinkVertically() + fadeOut(tween(140))
         ) {
@@ -818,13 +943,21 @@ fun GateScreen(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "TRYB LOKALNY — BRAK SYNCHRONIZACJI LIVE",
+                        text = if (requiresGoogleConnectForSync) {
+                            "WYMAGANE KONTO GOOGLE DO SYNCHRONIZACJI"
+                        } else {
+                            "TRYB LOKALNY — BRAK SYNCHRONIZACJI LIVE"
+                        },
                         color = NeonWc,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Połącz konto Google, aby włączyć chmurę KapiKluska Global w czasie rzeczywistym.",
+                        text = if (requiresGoogleConnectForSync) {
+                            "Sesja anonimowa nie ma dostępu do chmury. Połącz konto Google, aby wznowić LIVE."
+                        } else {
+                            "Połącz konto Google, aby włączyć chmurę KapiKluska Global w czasie rzeczywistym."
+                        },
                         color = TextSecondary,
                         fontSize = 10.5.sp,
                         maxLines = 2,
@@ -960,22 +1093,44 @@ fun GateScreen(
                         text = msgText,
                         color = if (isErr) NeonError else TextSecondary,
                         fontSize = 11.sp,
-                        maxLines = 2,
+                        maxLines = if (isErr) 3 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (isErrorMessage && (hasPermissionError || !lastCloudSyncError.isNullOrBlank()) && !signedInCloudAccount.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        enabled = !isSyncingCloud,
+                        onClick = {
+                            hasPermissionError = false
+                            syncReconnectNonce++
+                            syncCloudNow(silentIfNotSignedIn = false)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("gate_banner_retry_sync")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Ponów synchronizację", tint = NeonError, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("PONÓW", color = NeonError, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
                 if (!showStandaloneHeader) {
                     Spacer(Modifier.width(6.dp))
-                    val inlineLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank()
+                    val inlineLive = isNetworkOnline && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !signedInCloudAccount.isNullOrBlank() && !hasPermissionError
                     val inlineCount = if (inlineLive) activeUsersCount else 0
                     GateStatusBadge(
                         text = when {
                             !isNetworkOnline -> "OFFLINE • 0"
+                            hasPermissionError -> "BRAK UPRAWNIEŃ"
                             inlineLive -> "ONLINE • $inlineCount"
                             !signedInCloudAccount.isNullOrBlank() -> "ŁĄCZENIE • $inlineCount"
                             else -> "OFFLINE • 0"
                         },
-                        color = if (inlineLive) NeonZostaje else if (isNetworkOnline && !signedInCloudAccount.isNullOrBlank()) NeonWc else NeonError,
+                        color = if (inlineLive) NeonZostaje else if (isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && !hasPermissionError) NeonWc else NeonError,
                         isPulsing = inlineLive
                     )
                 }
@@ -2157,13 +2312,16 @@ fun GateScreen(
     }
 
     if (showGateOnlineUsersDialog) {
-        val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE")
+        val isTrulyOnline = isNetworkOnline && !signedInCloudAccount.isNullOrBlank() && (isRealtimeConnected || cloudConnectionStatus == "LIVE") && !hasPermissionError
+        val activeDbName = remember(context) {
+            runCatching { FirestoreDatabaseProvider.getActiveDatabaseName(context) }.getOrDefault("—")
+        }
         AlertDialog(
             onDismissRequest = { showGateOnlineUsersDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.Group, contentDescription = null, tint = if (isTrulyOnline) NeonZostaje else NeonError)
-                    Text("STATUS SIECI I AKTYWNI ONLINE", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("STATUS SIECI I DIAGNOSTYKA CHMURY", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                 }
             },
             text = {
@@ -2174,6 +2332,24 @@ fun GateScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
+                    Text(
+                        text = "Sesja Firebase: ${syncRepo.currentAuthDiagnosticLabel()}",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "Baza Firestore: $activeDbName",
+                        color = TextMuted,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp
+                    )
+                    if (!lastCloudSyncError.isNullOrBlank()) {
+                        Text(
+                            text = "Ostatni komunikat: $lastCloudSyncError",
+                            color = NeonError,
+                            fontSize = 10.5.sp
+                        )
+                    }
                     Text(
                         text = "Użytkowników online: ${if (isTrulyOnline) activeUsersCount else 0}",
                         color = NeonB25,
@@ -2203,6 +2379,25 @@ fun GateScreen(
                                 Text(if (agoSec <= 5L) "teraz" else "${agoSec}s temu", color = NeonZostaje, fontSize = 10.sp)
                             }
                         }
+                    }
+                }
+            },
+            dismissButton = {
+                if (syncRepo.isAnonymousSession() || !syncRepo.hasAuthenticatedSession()) {
+                    TextButton(onClick = {
+                        showGateOnlineUsersDialog = false
+                        triggerGoogleCloudConnect()
+                    }) {
+                        Text("POŁĄCZ GOOGLE", color = NeonZostaje, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    TextButton(onClick = {
+                        showGateOnlineUsersDialog = false
+                        hasPermissionError = false
+                        syncReconnectNonce++
+                        syncCloudNow(silentIfNotSignedIn = false)
+                    }) {
+                        Text("ODŚWIEŻ SYNC", color = NeonZostaje, fontWeight = FontWeight.Bold)
                     }
                 }
             },

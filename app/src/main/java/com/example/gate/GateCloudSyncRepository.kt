@@ -14,13 +14,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -34,6 +35,51 @@ import org.json.JSONObject
 import java.io.File
 
 private const val MAX_PHOTO_DOWNLOAD_BYTES = 5L * 1024L * 1024L
+private const val TOKEN_REFRESH_THROTTLE_MS = 5_000L
+
+internal data class GateErrorClassification(
+    val isPermissionDenied: Boolean,
+    val requiresGoogleSignIn: Boolean,
+    val userMessage: String
+)
+
+internal fun classifyGateFirestoreError(
+    isPermissionDenied: Boolean,
+    isAnonymous: Boolean,
+    googleEmail: String?,
+    source: String,
+    rawMessage: String?,
+    retryWaitSec: Long? = null
+): GateErrorClassification {
+    if (isPermissionDenied) {
+        val retrySuffix = retryWaitSec?.let { " Ponawiam za ${it}s." } ?: ""
+        return if (isAnonymous) {
+            GateErrorClassification(
+                isPermissionDenied = true,
+                requiresGoogleSignIn = true,
+                userMessage = "Brak uprawnień chmury ($source) dla sesji anonimowej — połącz konto Google lub kliknij PONÓW.$retrySuffix"
+            )
+        } else {
+            val who = googleEmail?.takeIf { it.isNotBlank() } ?: "aktywnej sesji"
+            GateErrorClassification(
+                isPermissionDenied = true,
+                requiresGoogleSignIn = false,
+                userMessage = "Brak uprawnień Firestore ($source) dla $who — sprawdź konto lub kliknij PONÓW.$retrySuffix"
+            )
+        }
+    }
+    val detail = rawMessage?.takeIf { it.isNotBlank() }?.take(80) ?: "błąd sieci"
+    val msg = if (retryWaitSec != null) {
+        "Nasłuch $source przerwany; ponawiam za ${retryWaitSec}s ($detail)."
+    } else {
+        "Błąd synchronizacji chmury ($source): $detail"
+    }
+    return GateErrorClassification(
+        isPermissionDenied = false,
+        requiresGoogleSignIn = false,
+        userMessage = msg
+    )
+}
 
 class GateCloudSyncRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -41,10 +87,29 @@ class GateCloudSyncRepository(context: Context) {
     private val firestore: FirebaseFirestore
         get() = com.example.data.FirestoreDatabaseProvider.getDatabase(appContext)
     private val storage: FirebaseStorage = FirebaseStorage.getInstance()
+    private val tokenRefreshMutex = Mutex()
+    @Volatile
+    private var lastTokenRefreshMs = 0L
 
     /** True for Google accounts and Firebase anonymous warehouse-device sessions. */
     fun hasAuthenticatedSession(): Boolean =
         auth.currentUser?.uid?.isNotBlank() == true
+
+    fun isAnonymousSession(): Boolean =
+        auth.currentUser?.isAnonymous == true
+
+    fun currentGoogleEmail(): String? =
+        auth.currentUser?.takeIf { !it.isAnonymous }?.email?.takeIf { it.isNotBlank() }
+
+    fun currentAuthDiagnosticLabel(): String {
+        val user = auth.currentUser ?: return "Brak sesji Firebase"
+        if (user.uid.isBlank()) return "Brak sesji Firebase"
+        return if (user.isAnonymous) {
+            "Sesja magazynowa (anonimowa • ${user.uid.take(6)})"
+        } else {
+            "Konto Google: ${user.email ?: user.displayName ?: user.uid}"
+        }
+    }
 
     private fun cloudIdentityLabel(user: com.google.firebase.auth.FirebaseUser?): String? {
         if (user == null || user.uid.isBlank()) return null
@@ -60,6 +125,35 @@ class GateCloudSyncRepository(context: Context) {
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    /**
+     * Forces a Firebase ID token refresh (throttled across concurrent listeners) and retries full sync.
+     */
+    suspend fun refreshSessionAndSync(store: GateStore): GateResult<String> {
+        refreshAuthTokenThrottled(force = true)
+        return syncNow(store)
+    }
+
+    private suspend fun refreshAuthTokenThrottled(force: Boolean = false): Boolean {
+        val user = auth.currentUser ?: return false
+        if (user.uid.isBlank()) return false
+        return tokenRefreshMutex.withLock {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastTokenRefreshMs < TOKEN_REFRESH_THROTTLE_MS) {
+                return@withLock false
+            }
+            try {
+                user.getIdToken(true).await()
+                lastTokenRefreshMs = System.currentTimeMillis()
+                true
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("GateCloudSync", "Nie udało się odświeżyć tokenu Firebase: ${e.message}")
+                false
+            }
+        }
     }
 
     /**
@@ -85,7 +179,15 @@ class GateCloudSyncRepository(context: Context) {
             throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, "PUSH_OUTBOX", "gate_*")
-            GateResult.Error(e.message ?: "Nie udało się wysłać zmian GATE do chmury.")
+            val firestoreEx = findFirestoreException(e)
+            val classified = classifyGateFirestoreError(
+                isPermissionDenied = firestoreEx?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                isAnonymous = isAnonymousSession(),
+                googleEmail = currentGoogleEmail(),
+                source = "outbox",
+                rawMessage = e.message
+            )
+            GateResult.Error(classified.userMessage)
         }
     }
 
@@ -121,55 +223,79 @@ class GateCloudSyncRepository(context: Context) {
         var cachedDispatchUnits: List<Triple<String, String, Long?>> = emptyList()
         var cachedPhotos: List<GatePhoto> = emptyList()
 
+        var lastDeliveries: List<GateDelivery>? = null
+        var lastDispatches: List<GateDispatch>? = null
+        var lastUnits: List<GateUnit>? = null
+        var lastDispatchUnits: List<Triple<String, String, Long?>>? = null
+        var lastPhotos: List<GatePhoto>? = null
+        var lastDrivers: List<GateDriver>? = null
+        var lastAudit: List<GateAuditEvent>? = null
+        var lastReopen: List<GateDispatchReopenEvent>? = null
+
         val deliveriesFlow = firestore.collection(COL_DELIVERIES).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDeliveries = snap.documents.mapNotNull(::docToDelivery)
-            mergeMutex.withLock {
-                store.mergeRemoteDeliveries(remoteDeliveries)
-                if (cachedUnits.isNotEmpty()) store.mergeRemoteUnits(cachedUnits)
-                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
-                if (cachedPhotos.isNotEmpty()) store.mergeRemotePhotos(cachedPhotos)
+            val changed = lastDeliveries == null || remoteDeliveries != lastDeliveries
+            val meaningfulChange = (lastDeliveries == null && remoteDeliveries.isNotEmpty()) ||
+                (lastDeliveries != null && remoteDeliveries != lastDeliveries)
+            if (changed) {
+                mergeMutex.withLock {
+                    store.mergeRemoteDeliveries(remoteDeliveries)
+                    lastDeliveries = remoteDeliveries
+                    if (cachedUnits.isNotEmpty()) store.mergeRemoteUnits(cachedUnits)
+                    if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+                    if (cachedPhotos.isNotEmpty()) store.mergeRemotePhotos(cachedPhotos)
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_DELIVERIES, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_DELIVERIES,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_DELIVERIES, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_DELIVERIES,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val dispatchesFlow = firestore.collection(COL_DISPATCHES).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDispatches = snap.documents.mapNotNull(::docToDispatch)
-            mergeMutex.withLock {
-                store.mergeRemoteDispatches(remoteDispatches)
-                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+            val changed = lastDispatches == null || remoteDispatches != lastDispatches
+            val meaningfulChange = (lastDispatches == null && remoteDispatches.isNotEmpty()) ||
+                (lastDispatches != null && remoteDispatches != lastDispatches)
+            if (changed) {
+                mergeMutex.withLock {
+                    store.mergeRemoteDispatches(remoteDispatches)
+                    lastDispatches = remoteDispatches
+                    if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_DISPATCHES, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_DISPATCHES,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_DISPATCHES, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_DISPATCHES,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val unitsFlow = firestore.collection(COL_UNITS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteUnits = snap.documents.mapNotNull(::docToUnit)
-            mergeMutex.withLock {
-                cachedUnits = remoteUnits
-                store.mergeRemoteUnits(remoteUnits)
-                if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+            val changed = lastUnits == null || remoteUnits != lastUnits
+            val meaningfulChange = (lastUnits == null && remoteUnits.isNotEmpty()) ||
+                (lastUnits != null && remoteUnits != lastUnits)
+            if (changed) {
+                mergeMutex.withLock {
+                    cachedUnits = remoteUnits
+                    store.mergeRemoteUnits(remoteUnits)
+                    lastUnits = remoteUnits
+                    if (cachedDispatchUnits.isNotEmpty()) store.mergeRemoteDispatchUnits(cachedDispatchUnits)
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_UNITS, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_UNITS,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_UNITS, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_UNITS,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val dispatchUnitsFlow = firestore.collection(COL_DISPATCH_UNITS).snapshots(MetadataChanges.INCLUDE).map { snap ->
@@ -179,84 +305,110 @@ class GateCloudSyncRepository(context: Context) {
                 val loadedAt = doc.getLong("loadedAt")
                 Triple(dId, uId, loadedAt)
             }
-            mergeMutex.withLock {
-                cachedDispatchUnits = remoteDispatchUnits
-                store.mergeRemoteDispatchUnits(remoteDispatchUnits)
+            val changed = lastDispatchUnits == null || remoteDispatchUnits != lastDispatchUnits
+            val meaningfulChange = (lastDispatchUnits == null && remoteDispatchUnits.isNotEmpty()) ||
+                (lastDispatchUnits != null && remoteDispatchUnits != lastDispatchUnits)
+            if (changed) {
+                mergeMutex.withLock {
+                    cachedDispatchUnits = remoteDispatchUnits
+                    store.mergeRemoteDispatchUnits(remoteDispatchUnits)
+                    lastDispatchUnits = remoteDispatchUnits
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_DISPATCH_UNITS, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_DISPATCH_UNITS,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_DISPATCH_UNITS, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_DISPATCH_UNITS,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val photosFlow = firestore.collection(COL_PHOTOS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remotePhotos = snap.documents.mapNotNull(::docToPhoto)
-            mergeMutex.withLock {
-                cachedPhotos = remotePhotos
-                store.mergeRemotePhotos(remotePhotos)
+            val changed = lastPhotos == null || remotePhotos != lastPhotos
+            val meaningfulChange = (lastPhotos == null && remotePhotos.isNotEmpty()) ||
+                (lastPhotos != null && remotePhotos != lastPhotos)
+            if (changed) {
+                mergeMutex.withLock {
+                    cachedPhotos = remotePhotos
+                    store.mergeRemotePhotos(remotePhotos)
+                    lastPhotos = remotePhotos
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_PHOTOS, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_PHOTOS,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_PHOTOS, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_PHOTOS,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val driversFlow = firestore.collection(COL_DRIVERS).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteDrivers = snap.documents.mapNotNull(::docToDriver)
-            mergeMutex.withLock {
-                store.mergeRemoteDrivers(remoteDrivers)
+            val changed = lastDrivers == null || remoteDrivers != lastDrivers
+            val meaningfulChange = (lastDrivers == null && remoteDrivers.isNotEmpty()) ||
+                (lastDrivers != null && remoteDrivers != lastDrivers)
+            if (changed) {
+                mergeMutex.withLock {
+                    store.mergeRemoteDrivers(remoteDrivers)
+                    lastDrivers = remoteDrivers
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_DRIVERS, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_DRIVERS,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_DRIVERS, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_DRIVERS,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val auditFlow = firestore.collection(COL_AUDIT).limit(200).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteAudit = snap.documents.mapNotNull(::docToAudit)
-            mergeMutex.withLock {
-                store.mergeRemoteAudit(remoteAudit)
+            val changed = lastAudit == null || remoteAudit != lastAudit
+            val meaningfulChange = (lastAudit == null && remoteAudit.isNotEmpty()) ||
+                (lastAudit != null && remoteAudit != lastAudit)
+            if (changed) {
+                mergeMutex.withLock {
+                    store.mergeRemoteAudit(remoteAudit)
+                    lastAudit = remoteAudit
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_AUDIT, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_AUDIT,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_AUDIT, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_AUDIT,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val reopenFlow = firestore.collection(COL_REOPEN).limit(100).snapshots(MetadataChanges.INCLUDE).map { snap ->
             val remoteReopen = snap.documents.mapNotNull(::docToReopen)
-            mergeMutex.withLock {
-                store.mergeRemoteReopenHistory(remoteReopen)
+            val changed = lastReopen == null || remoteReopen != lastReopen
+            val meaningfulChange = (lastReopen == null && remoteReopen.isNotEmpty()) ||
+                (lastReopen != null && remoteReopen != lastReopen)
+            if (changed) {
+                mergeMutex.withLock {
+                    store.mergeRemoteReopenHistory(remoteReopen)
+                    lastReopen = remoteReopen
+                }
             }
-            run {
-                val allSourcesHealthy = markServerHealth(COL_REOPEN, !snap.metadata.isFromCache)
-                GateRealtimeUpdate(
-                    isConnected = allSourcesHealthy,
-                    source = COL_REOPEN,
-                    errorMessage = null
-                )
-            }
+            val allSourcesHealthy = markServerHealth(COL_REOPEN, !snap.metadata.isFromCache)
+            GateRealtimeUpdate(
+                isConnected = allSourcesHealthy,
+                source = COL_REOPEN,
+                errorMessage = null,
+                dataChanged = meaningfulChange
+            )
         }
 
         val outboxRecoveryFlow = flow<GateRealtimeUpdate> {
             // Recover queued GATE writes even when one snapshot listener is still reconnecting.
             while (currentCoroutineContext().isActive) {
+                delay(20_000L)
                 val user = auth.currentUser
                 if (user != null && user.uid.isNotBlank()) {
                     try {
@@ -266,7 +418,8 @@ class GateCloudSyncRepository(context: Context) {
                                 GateRealtimeUpdate(
                                     isConnected = true,
                                     source = "outbox_recovery",
-                                    errorMessage = null
+                                    errorMessage = null,
+                                    dataChanged = true
                                 )
                             )
                         }
@@ -276,7 +429,6 @@ class GateCloudSyncRepository(context: Context) {
                         handleFirestoreError(error, "OUTBOX_RETRY", "gate_outbox")
                     }
                 }
-                delay(20_000L)
             }
         }
 
@@ -296,44 +448,70 @@ class GateCloudSyncRepository(context: Context) {
 
     /**
      * Reconnects a single GATE collection without cancelling sibling listeners.
-     * A normal completion is also treated as a dropped subscription.
+     * Refreshes Firebase Auth ID tokens once on PERMISSION_DENIED before backing off.
      */
     private fun Flow<GateRealtimeUpdate>.keepRealtimeListener(
         source: String,
         markDisconnected: suspend () -> Boolean
     ): Flow<GateRealtimeUpdate> = flow {
-        val retryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        val networkRetryDelaysMs = longArrayOf(2000L, 5000L, 10000L, 30000L)
+        val permissionRetryDelaysMs = longArrayOf(10000L, 30000L, 60000L, 120000L)
         var retryAttempt = 0
+        var tokenRefreshTriedAfterDeny = false
 
         while (currentCoroutineContext().isActive) {
             try {
                 this@keepRealtimeListener.collect { update ->
                     emit(update)
-                    if (update.isConnected) retryAttempt = 0
+                    if (update.isConnected) {
+                        retryAttempt = 0
+                        tokenRefreshTriedAfterDeny = false
+                    }
                 }
                 if (!currentCoroutineContext().isActive) break
 
                 val allSourcesHealthy = markDisconnected()
-                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                val waitMs = networkRetryDelaysMs[minOf(retryAttempt, networkRetryDelaysMs.lastIndex)]
                 retryAttempt++
                 emit(GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = "$source-reopen",
-                    errorMessage = "Nasłuch $source zakończył się; ponawiam za ${waitMs / 1000}s."
+                    errorMessage = "Nasłuch $source zakończył się; ponawiam za ${waitMs / 1000}s.",
+                    dataChanged = false
                 ))
                 delay(waitMs)
             } catch (throwable: Throwable) {
                 val firestoreEx = findFirestoreException(throwable)
                 if (throwable is CancellationException && firestoreEx == null) throw throwable
                 val handled = firestoreEx ?: (throwable as? Exception ?: Exception(throwable.message, throwable))
+                val isPermissionDenied = firestoreEx?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isPermissionDenied && !tokenRefreshTriedAfterDeny) {
+                    tokenRefreshTriedAfterDeny = true
+                    if (refreshAuthTokenThrottled(force = true)) {
+                        continue
+                    }
+                }
+
                 val allSourcesHealthy = markDisconnected()
-                val waitMs = retryDelaysMs[minOf(retryAttempt, retryDelaysMs.lastIndex)]
+                val schedule = if (isPermissionDenied) permissionRetryDelaysMs else networkRetryDelaysMs
+                val waitMs = schedule[minOf(retryAttempt, schedule.lastIndex)]
                 retryAttempt++
                 handleFirestoreError(handled, "REALTIME_LISTEN", source)
+                val classified = classifyGateFirestoreError(
+                    isPermissionDenied = isPermissionDenied,
+                    isAnonymous = isAnonymousSession(),
+                    googleEmail = currentGoogleEmail(),
+                    source = source,
+                    rawMessage = handled.localizedMessage,
+                    retryWaitSec = waitMs / 1000L
+                )
                 emit(GateRealtimeUpdate(
                     isConnected = allSourcesHealthy,
                     source = "$source-reconnect",
-                    errorMessage = "Nasłuch $source przerwany; ponawiam za ${waitMs / 1000}s (${handled.localizedMessage ?: "błąd sieci"})."
+                    errorMessage = classified.userMessage,
+                    dataChanged = false,
+                    isPermissionDenied = classified.isPermissionDenied,
+                    requiresGoogleSignIn = classified.requiresGoogleSignIn
                 ))
                 delay(waitMs)
             }
@@ -409,43 +587,40 @@ class GateCloudSyncRepository(context: Context) {
         try {
             val (pushedOps, uploadedPhotos, photoWarnings) = pushOutboxAndPhotosInternal(store, uid)
 
-            // 3. Pull remote state (parents before children so FK constraints always pass)
-            val deliveriesSnap = firestore.collection(COL_DELIVERIES).get().await()
-            val remoteDeliveries = deliveriesSnap.documents.mapNotNull(::docToDelivery)
-            store.mergeRemoteDeliveries(remoteDeliveries)
+            // 3. Fetch all 8 collections in parallel, then merge parents before children so FK constraints always pass
+            coroutineScope {
+                val deliveriesDeferred = async { firestore.collection(COL_DELIVERIES).get().await() }
+                val dispatchesDeferred = async { firestore.collection(COL_DISPATCHES).get().await() }
+                val unitsDeferred = async { firestore.collection(COL_UNITS).get().await() }
+                val dispatchUnitsDeferred = async { firestore.collection(COL_DISPATCH_UNITS).get().await() }
+                val photosDeferred = async { firestore.collection(COL_PHOTOS).get().await() }
+                val auditDeferred = async { firestore.collection(COL_AUDIT).limit(200).get().await() }
+                val reopenDeferred = async { firestore.collection(COL_REOPEN).limit(100).get().await() }
+                val driversDeferred = async { firestore.collection(COL_DRIVERS).get().await() }
 
-            val dispatchesSnap = firestore.collection(COL_DISPATCHES).get().await()
-            val remoteDispatches = dispatchesSnap.documents.mapNotNull(::docToDispatch)
-            store.mergeRemoteDispatches(remoteDispatches)
+                val remoteDeliveries = deliveriesDeferred.await().documents.mapNotNull(::docToDelivery)
+                val remoteDispatches = dispatchesDeferred.await().documents.mapNotNull(::docToDispatch)
+                val remoteUnits = unitsDeferred.await().documents.mapNotNull(::docToUnit)
+                val remoteDispatchUnits = dispatchUnitsDeferred.await().documents.mapNotNull { doc ->
+                    val dId = doc.getString("dispatchId") ?: return@mapNotNull null
+                    val uId = doc.getString("unitId") ?: return@mapNotNull null
+                    val loadedAt = doc.getLong("loadedAt")
+                    Triple(dId, uId, loadedAt)
+                }
+                val remotePhotos = photosDeferred.await().documents.mapNotNull(::docToPhoto)
+                val remoteAudit = auditDeferred.await().documents.mapNotNull(::docToAudit)
+                val remoteReopen = reopenDeferred.await().documents.mapNotNull(::docToReopen)
+                val remoteDrivers = driversDeferred.await().documents.mapNotNull(::docToDriver)
 
-            val unitsSnap = firestore.collection(COL_UNITS).get().await()
-            val remoteUnits = unitsSnap.documents.mapNotNull(::docToUnit)
-            store.mergeRemoteUnits(remoteUnits)
-
-            val dispatchUnitsSnap = firestore.collection(COL_DISPATCH_UNITS).get().await()
-            val remoteDispatchUnits = dispatchUnitsSnap.documents.mapNotNull { doc ->
-                val dId = doc.getString("dispatchId") ?: return@mapNotNull null
-                val uId = doc.getString("unitId") ?: return@mapNotNull null
-                val loadedAt = doc.getLong("loadedAt")
-                Triple(dId, uId, loadedAt)
+                store.mergeRemoteDeliveries(remoteDeliveries)
+                store.mergeRemoteDispatches(remoteDispatches)
+                store.mergeRemoteUnits(remoteUnits)
+                store.mergeRemoteDispatchUnits(remoteDispatchUnits)
+                store.mergeRemotePhotos(remotePhotos)
+                store.mergeRemoteAudit(remoteAudit)
+                store.mergeRemoteReopenHistory(remoteReopen)
+                store.mergeRemoteDrivers(remoteDrivers)
             }
-            store.mergeRemoteDispatchUnits(remoteDispatchUnits)
-
-            val photosSnap = firestore.collection(COL_PHOTOS).get().await()
-            val remotePhotos = photosSnap.documents.mapNotNull(::docToPhoto)
-            store.mergeRemotePhotos(remotePhotos)
-
-            val auditSnap = firestore.collection(COL_AUDIT).limit(200).get().await()
-            val remoteAudit = auditSnap.documents.mapNotNull(::docToAudit)
-            store.mergeRemoteAudit(remoteAudit)
-
-            val reopenSnap = firestore.collection(COL_REOPEN).limit(100).get().await()
-            val remoteReopen = reopenSnap.documents.mapNotNull(::docToReopen)
-            store.mergeRemoteReopenHistory(remoteReopen)
-
-            val driversSnap = firestore.collection(COL_DRIVERS).get().await()
-            val remoteDrivers = driversSnap.documents.mapNotNull(::docToDriver)
-            store.mergeRemoteDrivers(remoteDrivers)
 
             val summaryMsg = buildString {
                 append("Synchronizacja zakończona (wysłano: $pushedOps")
@@ -458,7 +633,15 @@ class GateCloudSyncRepository(context: Context) {
             throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, "SYNC", "gate_*")
-            GateResult.Error(e.message ?: "Nie udało się zsynchronizować danych GATE.")
+            val firestoreEx = findFirestoreException(e)
+            val classified = classifyGateFirestoreError(
+                isPermissionDenied = firestoreEx?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                isAnonymous = isAnonymousSession(),
+                googleEmail = currentGoogleEmail(),
+                source = "gate_*",
+                rawMessage = e.message
+            )
+            GateResult.Error(classified.userMessage)
         }
     }
 

@@ -123,8 +123,9 @@ class MainActivity : ComponentActivity() {
                                     appViewModel.openPrintEditorForGateDispatch(dispatch, dispatchUnits)
                                 },
                                 onCloudAccountConnected = { email ->
-                                    if (!email.isNullOrBlank()) {
-                                        appViewModel.setUserEmail(email)
+                                    val trimmed = email?.trim().orEmpty()
+                                    if (trimmed.contains("@")) {
+                                        appViewModel.setUserEmail(trimmed)
                                     }
                                 }
                             )

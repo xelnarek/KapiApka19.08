@@ -445,20 +445,25 @@ data class GateOutboxItem(
 data class GateCloudSyncSummary(
     val isSignedIn: Boolean = false,
     val signedInEmail: String? = null,
+    val isAnonymousSession: Boolean = false,
     val pendingOperations: Int = 0,
     val pendingPhotos: Int = 0,
     val isSyncing: Boolean = false,
     val isRealtimeActive: Boolean = false,
     val lastRealtimeEventAt: Long? = null,
     val lastSyncedAt: Long? = null,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val hasPermissionError: Boolean = false
 )
 
 data class GateRealtimeUpdate(
     val isConnected: Boolean,
     val source: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val dataChanged: Boolean = true,
+    val isPermissionDenied: Boolean = false,
+    val requiresGoogleSignIn: Boolean = false
 )
 
 private const val SLA_GRACE_MINUTES = 5L
