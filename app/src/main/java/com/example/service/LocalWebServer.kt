@@ -27,7 +27,13 @@ class LocalWebServer(
     private val onUpdateStatus: ((id: String, status: String, dest: String) -> Unit)? = null,
     private val onDeletePackage: ((id: String) -> Unit)? = null,
     private val onAddPackage: ((awb: String, colli: Int, weight: Double, dest: String, status: String) -> Unit)? = null,
-    private val onStateChanged: ((running: Boolean, boundPort: Int) -> Unit)? = null
+    private val onStateChanged: ((running: Boolean, boundPort: Int) -> Unit)? = null,
+    private val gateStateJsonProvider: (() -> String)? = null,
+    private val gatePhotoBytesProvider: ((photoId: String) -> ByteArray?)? = null,
+    private val gateCsvProvider: (() -> String)? = null,
+    private val onGateAction: ((action: String, payloadJson: String) -> Pair<Int, String>)? = null,
+    private val t1StateJsonProvider: (() -> String)? = null,
+    private val onT1Action: ((action: String, payloadJson: String) -> Pair<Int, String>)? = null
 ) {
     private val tag = "LocalWebServer"
     private val lock = Any()
@@ -172,7 +178,9 @@ class LocalWebServer(
                 val parts = firstLine.split(" ")
                 if (parts.size < 2) return
                 val method = parts[0]
-                val path = parts[1].split("?")[0]
+                val rawTarget = parts[1]
+                val path = rawTarget.substringBefore("?")
+                val rawQuery = rawTarget.substringAfter("?", "")
 
                 var contentLength = 0
                 var line = readAsciiLine(input)
@@ -275,6 +283,46 @@ class LocalWebServer(
                             sendResponse(output, "application/json; charset=utf-8", """{"status":"ok"}""".toByteArray(StandardCharsets.UTF_8))
                             return
                         }
+                        "/api/gate/action" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                            val action = json?.optString("action").orEmpty()
+                            val payloadObj = json?.optJSONObject("payload")?.toString() ?: body.ifBlank { "{}" }
+                            val result = onGateAction?.invoke(action, payloadObj)
+                                ?: (503 to """{"ok":false,"message":"Moduł Gate nie jest podpięty do serwera."}""")
+                            val statusText = when (result.first) {
+                                200 -> "200 OK"
+                                404 -> "404 Not Found"
+                                503 -> "503 Service Unavailable"
+                                else -> "400 Bad Request"
+                            }
+                            sendResponse(
+                                output,
+                                "application/json; charset=utf-8",
+                                result.second.toByteArray(StandardCharsets.UTF_8),
+                                statusCode = statusText
+                            )
+                            return
+                        }
+                        "/api/t1/action" -> {
+                            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                            val action = json?.optString("action").orEmpty()
+                            val payloadObj = json?.optJSONObject("payload")?.toString() ?: body.ifBlank { "{}" }
+                            val result = onT1Action?.invoke(action, payloadObj)
+                                ?: (503 to """{"ok":false,"message":"Moduł T1/MRN nie jest podpięty do serwera."}""")
+                            val statusText = when (result.first) {
+                                200 -> "200 OK"
+                                404 -> "404 Not Found"
+                                503 -> "503 Service Unavailable"
+                                else -> "400 Bad Request"
+                            }
+                            sendResponse(
+                                output,
+                                "application/json; charset=utf-8",
+                                result.second.toByteArray(StandardCharsets.UTF_8),
+                                statusCode = statusText
+                            )
+                            return
+                        }
                     }
                 }
 
@@ -291,8 +339,39 @@ class LocalWebServer(
                         val json = logsJsonProvider()
                         sendResponse(output, "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
                     }
+                    "/api/gate/state" -> {
+                        val json = gateStateJsonProvider?.invoke() ?: """{"deliveries":[],"units":[],"dispatches":[],"drivers":[],"photos":[],"audit":[],"reopenHistory":[]}"""
+                        sendResponse(output, "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
+                    }
+                    "/api/gate/photo" -> {
+                        val photoId = parseQueryParam(rawQuery, "id").orEmpty()
+                        val bytes = if (photoId.isNotBlank()) gatePhotoBytesProvider?.invoke(photoId) else null
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            sendResponse(output, "image/jpeg", bytes)
+                        } else {
+                            sendResponse(
+                                output,
+                                "application/json; charset=utf-8",
+                                """{"ok":false,"message":"Zdjęcie niedostępne"}""".toByteArray(StandardCharsets.UTF_8),
+                                statusCode = "404 Not Found"
+                            )
+                        }
+                    }
+                    "/api/gate/export.csv" -> {
+                        val csv = gateCsvProvider?.invoke() ?: ""
+                        sendResponse(
+                            output,
+                            "text/csv; charset=utf-8",
+                            csv.toByteArray(StandardCharsets.UTF_8),
+                            extraHeaders = "Content-Disposition: attachment; filename=\"KapiKluska_Gate_CFS.csv\"\r\n"
+                        )
+                    }
+                    "/api/t1" -> {
+                        val json = t1StateJsonProvider?.invoke() ?: """{"records":[],"syncState":"OFFLINE","pendingCount":0}"""
+                        sendResponse(output, "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
+                    }
                     "/api/status" -> {
-                        val status = """{"status":"ok","app":"KapiKluska WMS Control Tower","port":$activePort}"""
+                        val status = """{"status":"ok","app":"KapiKluska WMS Control Tower","port":$activePort,"gateSupported":true,"t1Supported":true}"""
                         sendResponse(output, "application/json; charset=utf-8", status.toByteArray(StandardCharsets.UTF_8))
                     }
                     "/audyt.pdf", "/api/audyt.pdf", "/audit.pdf" -> {
@@ -404,5 +483,19 @@ class LocalWebServer(
             b = input.read()
         }
         return baos.toString(StandardCharsets.UTF_8.name())
+    }
+
+    private fun parseQueryParam(query: String, key: String): String? {
+        if (query.isBlank()) return null
+        return query.split("&").firstNotNullOfOrNull { pair ->
+            val idx = pair.indexOf('=')
+            val rawKey = if (idx >= 0) pair.substring(0, idx) else pair
+            if (rawKey == key) {
+                val rawVal = if (idx >= 0) pair.substring(idx + 1) else ""
+                runCatching { java.net.URLDecoder.decode(rawVal, "UTF-8") }.getOrDefault(rawVal)
+            } else {
+                null
+            }
+        }
     }
 }

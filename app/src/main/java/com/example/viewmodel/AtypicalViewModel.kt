@@ -410,12 +410,16 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
             .getOrDefault(emptyList())
     }
 
-    override fun onCleared() {
-        super.onCleared()
+    internal fun dispose() {
         if (networkCallbackRegistered) {
             runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        dispose()
     }
 
     companion object {

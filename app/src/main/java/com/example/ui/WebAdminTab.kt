@@ -199,6 +199,36 @@ class WebAppBridge(
 
     @JavascriptInterface
     fun isNativeBridge(): Boolean = true
+
+    @JavascriptInterface
+    fun getGateStateJson(): String = viewModel.getGateStateJson()
+
+    @JavascriptInterface
+    fun getGatePhotoDataUrl(photoId: String): String = viewModel.getGatePhotoDataUrl(photoId)
+
+    @JavascriptInterface
+    fun getGateCsv(): String = viewModel.getGateCsv()
+
+    @JavascriptInterface
+    fun performGateAction(action: String, payloadJson: String): String {
+        val (_, json) = viewModel.executeGateActionJson(action, payloadJson)
+        return json
+    }
+
+    @JavascriptInterface
+    fun getT1StateJson(): String = viewModel.getT1StateJson()
+
+    @JavascriptInterface
+    fun performT1Action(action: String, payloadJson: String): String {
+        val (_, json) = viewModel.executeT1ActionJson(action, payloadJson)
+        return json
+    }
+
+    @JavascriptInterface
+    fun exportGateCsv() {
+        val csv = viewModel.getGateCsv()
+        exportCsv(csv, "Gate_CFS_${System.currentTimeMillis()}.csv")
+    }
 }
 
 fun getDeviceLocalIp(): String {

@@ -91,8 +91,10 @@ private data class T1GroupUi(
 )
 
 @Composable
-fun AtypicalTab(appViewModel: AppViewModel) {
-    val t1ViewModel: AtypicalViewModel = viewModel()
+fun AtypicalTab(
+    appViewModel: AppViewModel,
+    t1ViewModel: AtypicalViewModel = appViewModel.atypicalViewModel
+) {
     val records by t1ViewModel.records.collectAsState()
     val pendingCount by t1ViewModel.pendingCount.collectAsState()
     val isSyncing by t1ViewModel.isSyncing.collectAsState()

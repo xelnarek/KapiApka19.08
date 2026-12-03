@@ -537,6 +537,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val isLocalWebServerRunning = MutableStateFlow(false)
     private var localWebServer: com.example.service.LocalWebServer? = null
 
+    // Shared T1/MRN & Gate CFS Web Control Tower Facade
+    val atypicalViewModel = AtypicalViewModel(application)
+    val gateWebRevision = MutableStateFlow(0L)
+    private val gateStore = com.example.gate.GateStore(application)
+    private val gateCloudSyncRepo by lazy { com.example.gate.GateCloudSyncRepository(application) }
+    private val gateWebFacade by lazy {
+        com.example.gate.GateWebFacade(
+            context = getApplication(),
+            store = gateStore,
+            syncRepository = gateCloudSyncRepo,
+            operatorNameProvider = { activeUser.value },
+            onAfterGateMutation = { action, details -> notifyGateWebMutation(action, details) }
+        )
+    }
+
     // OCR Multi-Stage Parser Debug Report
     val lastOcrDebugReport = MutableStateFlow<com.example.data.OcrParsingDebugReport?>(null)
     val isOcrDebugDialogOpen = MutableStateFlow(false)
@@ -3303,7 +3318,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (running && !wasRunning) {
                             addAuditLog("WEB_SERVER", "Uruchomiono lokalny serwer HTTP na porcie $boundPort")
                         }
-                    }
+                    },
+                    gateStateJsonProvider = { getGateStateJson() },
+                    gatePhotoBytesProvider = { photoId -> gateWebFacade.resolvePhotoBytes(photoId) },
+                    gateCsvProvider = { getGateCsv() },
+                    onGateAction = { action, payloadJson -> executeGateActionJson(action, payloadJson) },
+                    t1StateJsonProvider = { getT1StateJson() },
+                    onT1Action = { action, payloadJson -> executeT1ActionJson(action, payloadJson) }
                 )
             }
             localWebServer?.start()
@@ -3315,6 +3336,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLocalWebServer() {
         localWebServer?.stop()
         isLocalWebServerRunning.value = false
+    }
+
+    fun getGateStateJson(): String = gateWebFacade.buildGateStateJson()
+
+    fun getGatePhotoDataUrl(photoId: String): String = gateWebFacade.getPhotoDataUrl(photoId)
+
+    fun getGateCsv(): String = gateWebFacade.buildGateCsv()
+
+    fun executeGateActionJson(action: String, payloadJson: String): Pair<Int, String> {
+        val payload = runCatching { JSONObject(payloadJson.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+        val result = gateWebFacade.executeGateAction(action, payload)
+        return result.httpStatus to result.toJsonString()
+    }
+
+    fun getT1StateJson(): String = com.example.gate.GateWebFacade.buildT1StateJson(atypicalViewModel)
+
+    fun executeT1ActionJson(action: String, payloadJson: String): Pair<Int, String> {
+        val payload = runCatching { JSONObject(payloadJson.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+        val result = com.example.gate.GateWebFacade.executeT1Action(
+            t1ViewModel = atypicalViewModel,
+            action = action,
+            payload = payload,
+            defaultOperator = activeUser.value,
+            onAfterMutation = { act, details ->
+                addAuditLog(act, details, "Control Tower Web")
+            }
+        )
+        return result.httpStatus to result.toJsonString()
+    }
+
+    private fun notifyGateWebMutation(action: String, details: String) {
+        gateWebRevision.value = gateWebRevision.value + 1L
+        addAuditLog(action, details, "Control Tower Web (Gate CFS)")
+        if (isCloudOnline.value) {
+            viewModelScope.launch(Dispatchers.IO) {
+                if (gateCloudSyncRepo.hasAuthenticatedSession()) {
+                    gateCloudSyncRepo.flushOutboxAndPhotos(gateStore)
+                    gateWebRevision.value = gateWebRevision.value + 1L
+                }
+            }
+        }
     }
 
     fun getPackagesJson(): String {
@@ -4296,6 +4358,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         ttsHelper.shutdown()
         stopLocalWebServer()
+        atypicalViewModel.dispose()
+        runCatching { gateStore.close() }
         if (connectivityCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
             connectivityCallbackRegistered = false
