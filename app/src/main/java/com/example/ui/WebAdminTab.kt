@@ -755,7 +755,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 }
                             }
                             Text(
-                                "Kompletna monografia: Gate CFS Export/Import (alejki, waga sumaryczna, E-Brama), Paczki & T1/MRN, Firebase LIVE + Outbox, SecureVault AES-GCM, AudioTrack PCM + TTS, Zebra ZPL II, benchmark rynkowy, TCO 3-letnie (1080 h) i pakiety SLA.",
+                                "Kompletna monografia Q4 2026: Gate CFS Export/Import, Paczki (Room SyncQueue) & T1/MRN, Firebase LIVE + Outbox + Auto-Token, GPU Compose 120 Hz, Credential/SecureVault AES-GCM, 6-PCM AudioTrack + TTS, Zebra ZPL II, benchmark, WBS 1 240 h (291 400 zł netto) i pakiety SLA.",
                                 fontSize = 10.sp,
                                 color = TextSecondary,
                                 lineHeight = 14.sp

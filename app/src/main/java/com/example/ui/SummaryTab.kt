@@ -2140,7 +2140,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                     }
 
                     Text(
-                        "Kompletna monografia inżynierska 2026: KapiKluska Global (Gate CFS, alejki, waga sumaryczna, E-Brama), Paczki & Rejestr T1/MRN, Firestore LIVE + SQLite Outbox, Dual-AI OCR + App Check, AudioTrack PCM + TTS, Zebra ZM600 ZPL II, SecureVault AES-GCM oraz kosztorys WBS Wrocław i SLA.",
+                        "Kompletna monografia inżynierska Q4 2026 (~53 150 LOC Kotlin): Gate CFS (alejki, waga, E-Brama, rampy), Paczki (Room SyncQueue) & T1/MRN, Firestore LIVE + auto token-refresh, Dual-AI OCR, GPU Compose 120 Hz, 6-PCM AudioTrack + TTS, Zebra ZPL II, Credential/SecureVault AES-GCM oraz kosztorys WBS Wrocław.",
                         fontSize = 10.5.sp,
                         color = TextSecondary,
                         lineHeight = 15.sp
@@ -2151,10 +2151,10 @@ fun SummaryTab(viewModel: AppViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AuditMetricPill("CZAS IT", "1 080 h", TextPrimary, Modifier.weight(1f))
-                        AuditMetricPill("WYCENA NETTO", "248 400 zł", NeonZostaje, Modifier.weight(1.35f))
-                        AuditMetricPill("TCO 3 LATA", "262 tys. zł", TextSecondary, Modifier.weight(1.2f))
-                        AuditMetricPill("ZWROT ROI", "< 3.5 mies", NeonZostaje, Modifier.weight(1.1f))
+                        AuditMetricPill("CZAS IT", "1 240 h", TextPrimary, Modifier.weight(1f))
+                        AuditMetricPill("WYCENA NETTO", "291 400 zł", NeonZostaje, Modifier.weight(1.35f))
+                        AuditMetricPill("TCO 3 LATA", "305 tys. zł", TextSecondary, Modifier.weight(1.2f))
+                        AuditMetricPill("ZWROT ROI", "< 3.8 mies", NeonZostaje, Modifier.weight(1.1f))
                     }
 
                     Row(

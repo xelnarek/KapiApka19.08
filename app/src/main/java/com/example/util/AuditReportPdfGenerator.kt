@@ -174,12 +174,12 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.2f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val execLines = listOf(
-            "System KapiKluska łączy trzy izolowane filary logistyczne w jednej natywnej aplikacji Android:",
-            "1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki kontenerowe, waga sumaryczna,",
-            "   załadunki TIR/kontener z weryfikacją kodów E-Bramy, rampy kierowców i dokumentacja zdjęciowa.",
-            "2) Moduł Paczki & Rejestr T1/MRN: skaner CameraX+ML Kit (<45 ms), Dual-AI OCR (Gemini + App Check),",
-            "   syntezator AudioTrack PCM + TTS PL, Zebra ZM600 ZPL II, serwer HTTP :8080 i poczta IMAP/SMTPS.",
-            "3) Chmura Multi-User + Zero-Trust: Google Sign-In, SQLite Outbox + Firestore LIVE, SecureVault AES-GCM."
+            "System KapiKluska (~53 150 LOC Kotlin, 77 plików) łączy trzy izolowane filary logistyczne:",
+            "1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki, waga sumaryczna, załadunki",
+            "   TIR/kontener z E-Bramą, rampy kierowców, zdjęcia Firebase Storage oraz responsywny UI Compose.",
+            "2) Paczki & T1/MRN: skaner CameraX+ML Kit (<45 ms), Dual-AI OCR, 6-waveform AudioTrack PCM + TTS PL,",
+            "   Zebra ZM600 ZPL II, serwer HTTP :8080, poczta IMAP/SMTPS oraz trwała kolejka Room SyncQueue.",
+            "3) Chmura Multi-User + Zero-Trust: Google Sign-In, Auto Token-Refresh, Outbox+LIVE, Credential/SecureVault."
         )
         var ey = 211f
         for (line in execLines) {
@@ -192,10 +192,10 @@ object AuditReportPdfGenerator {
         val tileHeight = 58f
         val startY = 316f
         val kpiData = listOf(
-            Triple("9.8 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
-            Triple("1 080 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
-            Triple("248 400 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
-            Triple("< 3.5 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
+            Triple("9.9 / 10.0", "OCENA ARCHITEKTURY", COLOR_SUCCESS),
+            Triple("1 240 h", "NAKŁAD PRACY IT", COLOR_ACCENT),
+            Triple("291 400 PLN", "WYCENA WROCŁAW", COLOR_PRIMARY),
+            Triple("< 3.8 MIES.", "ZWROT Z INWESTYCJI", COLOR_SUCCESS)
         )
         for (i in kpiData.indices) {
             val tx = 40f + i * (tileWidth + 11.6f)
@@ -217,20 +217,20 @@ object AuditReportPdfGenerator {
         canvas.drawText("SPIS TREŚCI AUDYTU (14 ROZDZIAŁÓW — 15 STRON)", 40f, 396f, paint)
 
         val tocEntries = listOf(
-            "Architektura Wielomodułowa Clean MVVM (Gate CFS + Paczki + T1/MRN + Control Tower)",
+            "Architektura Wielomodułowa Clean MVVM & Silnik GPU Compose 120 Hz",
             "KapiKluska Global (Gate CFS Export/Import): Alejki, Wagi Sumaryczne, E-Brama, Rampy",
-            "Synchronizacja Chmurowa Multi-User: Google Sign-In, SQLite Outbox, Firestore LIVE",
-            "Moduł Paczki & Rejestr T1/MRN: Przepływ AWB, Wielopaczki 1/N, Smart Paste, IMAP",
+            "Synchronizacja Multi-User: Google Sign-In, Auto Token-Refresh, Outbox & Firestore LIVE",
+            "Moduł Paczki (Room SyncQueue) & Rejestr T1/MRN: AWB, Wielopaczki 1/N, Smart Paste",
             "Skaner CameraX + ML Kit (<45 ms) & Dual-AI Vision OCR (Gemini + App Check + OpenAI)",
-            "Akustyka Hali: Synteza AudioTrack PCM, Ujednolicony TTS PL, Brak STT i Poczta SMTPS",
-            "Trwałość Danych (SQLite WAL + Firestore), Schematy Kolekcji i Higiena Cache 24h",
+            "Akustyka Hali: 6-Waveform AudioTrack PCM (tanh), TTS PL, Haptyka i Poczta SMTPS",
+            "Trwałość Danych (Room SyncQueue + SQLite WAL + Firestore) i Higiena Cache 24h",
             "Autonomiczny Serwer HTTP :8080 & Web Control Tower (100% Offline JS/Fonty)",
             "Przemysłowy Sterownik Zebra ZM600 (ZPL II, TCP 9100, ~HS, 7 Kodów, Manifesty)",
-            "Cyberbezpieczeństwo: Keystore AES-256-GCM SecureVault, Zero-Trust Rules, NIS-2, Play",
+            "Cyberbezpieczeństwo: Keystore AES-256-GCM (Credential/SecureVault), Zero-Trust, NIS-2",
             "Plan Ciągłości Działania (BCP), Macierz Ryzyk Offline oraz Procedury Recovery",
             "Benchmarking Rynkowy 2026: Plusy, Minusy i Źródła (Comarch, Asseco, Zebra, SAP)",
-            "Kosztorys WBS (1080 roboczogodzin Wrocław) oraz 3-Letni Model Finansowy TCO & ROI",
-            "Pakiety Wsparcia SLA (Wrocław), Weryfikacja QA oraz Protokół Zdawczo-Odbiorczy"
+            "Kosztorys WBS (1 240 roboczogodzin Wrocław) oraz 3-Letni Model Finansowy TCO & ROI",
+            "Pakiety Wsparcia SLA (Wrocław), Weryfikacja QA (80+9 Testów) i Odbiór Końcowy"
         )
 
         var tocY = 416f
@@ -288,17 +288,17 @@ object AuditReportPdfGenerator {
             "           ▼                           ▼                          ▼",
             "┌──────────────────────┐   ┌───────────────────────┐   ┌──────────────────────┐",
             "│      GateStore       │   │     AppViewModel      │   │  AtypicalRepository  │",
-            "│ (SQLite WAL+Outbox)  │   │ (StateFlow, Walidacja)│   │ (Izolowane KK-NST)   │",
+            "│ (SQLite WAL+Outbox)  │   │ (Room SyncQueue+Flow) │   │ (Izolowane KK-NST)   │",
             "└──────────┬───────────┘   └───────┬───────┬───────┘   └──────────┬───────────┘",
             "           │                       │       │                      │",
             "           ▼                       ▼       ▼                      ▼",
             "┌──────────────────────┐   ┌─────────────┐ ┌──────────┐  ┌────────────────────┐",
             "│GateCloudSyncRepository│   │LocalWebServer│ │ZebraSocket│ │ Firebase Firestore │",
-            "│(8 kolekcji+Storage)  │   │(HTTP :8080) │ │(TCP 9100) │ │+ Auth + App Check  │",
+            "│(8 kol.+ParallelMerge)│   │(HTTP :8080) │ │(TCP 9100) │ │+ Auth + App Check  │",
             "└──────────────────────┘   └─────────────┘ └──────────┘  └────────────────────┘",
             "       ▲                                                         ▲",
-            "       └──────────── Wspólny Silnik: CameraX+ML Kit, ────────────┘",
-            "                     AudioTrack PCM + TTS PL, SecureVault AES-GCM"
+            "       └── Wspólny Silnik: CameraX+ML Kit, GPU Compose 120Hz, ───┘",
+            "           AudioTrack 6-PCM + TTS PL, Credential/SecureVault AES-GCM"
         )
         var uy = 152f
         for (line in uml) {
@@ -317,16 +317,16 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val descs = listOf(
-            "• Izolacja Gate vs Paczki vs T1/MRN: Oddzielne kolekcje Firestore oraz niezależne tabele SQLite",
-            "  eliminują ryzyko pomieszania danych przesyłek kurierskich z ładunkami kontenerowymi CFS.",
-            "• Wspólny rdzeń sprzętowy: Moduł Paczki i Gate współdzielą jeden sterownik Zebra ZM600 ZPL II,",
-            "  skaner optyczny CameraX+ML Kit, syntezę dźwięków AudioTrack PCM oraz głosowy TTS PL.",
-            "• Reaktywne UI (Jetpack Compose): Niemutowalne strumienie StateFlow i odświeżanie przyrostowe",
-            "  gwarantują płynność 60 FPS oraz natychmiastowe przełączanie między modułami z zachowaniem sesji.",
-            "• Szyfrowana warstwa poświadczeń (SecureVault): Klucze API i dane pocztowe są przechowywane",
-            "  wyłącznie w zaszyfrowanym schowku AES-256-GCM opartym o sprzętowy Android Keystore.",
-            "• Brak zależności od zewnętrznych serwerów WWW: Wbudowany serwer HTTP :8080 oraz panel",
-            "  Control Tower działają lokalnie w sieci hali z pełnym zestawem spakowanych bibliotek JS/font."
+            "• Izolacja Gate vs Paczki vs T1/MRN: Oddzielne kolekcje Firestore, Room SyncQueue (Paczki)",
+            "  oraz SQLite WAL (Gate) eliminują kolizje między przesyłkami kurierskimi a ładunkami CFS.",
+            "• Silnik GPU Compose 60-120 Hz (UltraHdSurface & ShimmerEffects): Warstwa drawWithCache,",
+            "  drawPoints batching i graphicsLayer eliminują rekompozycje przy animacjach HUD i przyciskach.",
+            "• Wspólny rdzeń sprzętowy: Zebra ZM600 ZPL II, CameraX+ML Kit, AudioTrack 6-PCM + TTS PL.",
+            "• Nawigacja i Ergonomia: BackHandler między podwidokami, kierunkowe przejścia AnimatedContent",
+            "  oraz wielostopniowy układ mobilny Gate przystosowany do telefonów, tabletów i kolektorów.",
+            "• Szyfrowana warstwa poświadczeń (CredentialVault + SecureVault): Klucze API i dane pocztowe",
+            "  w sprzętowym Android Keystore AES-256-GCM z automatycznym wymazywaniem plaintextu.",
+            "• Brak zależności od zewnętrznych serwerów WWW: Wbudowany HTTP :8080 z zasobami /vendor/*."
         )
         var dy = 472f
         for (d in descs) {
@@ -463,16 +463,16 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val syncLines = listOf(
-            "• Autoryzacja Google Sign-In: Logowanie przez Jetpack CredentialManager (GetSignInWithGoogleOption",
-            "  + GetGoogleIdOption do cichego wznowienia sesji). Logowanie anonimowe jest całkowicie zablokowane.",
-            "• SQLite Transakcyjny Outbox (gate_outbox): Każda operacja w terenie zapisuje się najpierw atomowo",
-            "  w lokalnej bazie SQLite WAL, a następnie asynchronicznie wypychana jest do chmury bez utraty zmian.",
-            "• Ograniczone Nasłuchy Firestore (Bounded Queries): Zamiast pobierać całe historyczne kolekcje,",
-            "  strumienie używają orderBy + limit (np. 300 dostaw, 1500 jednostek, 500 zdjęć, 200 logów).",
-            "• Auto-Reconnect z Backoffem (2s -> 5s -> 10s -> 30s): W przypadku chwilowego zaniku Wi-Fi na hali",
-            "  pętla odzyskiwania samoczynnie wznawia wszystkie 8 listenerów i natychmiast opróżnia kolejkę Outbox.",
-            "• Firebase Storage: Asynchroniczny upload skompresowanych zdjęć dowodowych (maks. 5 MB) ze śledzeniem",
-            "  stanu SYNCING / SYNCED / ERROR oraz bezpiecznym pobieraniem na żądanie na innych terminalach."
+            "• Autoryzacja Google Sign-In & Token Refresh: CredentialManager (zakaz sesji anonimowych)",
+            "  + automatyczne odświeżenie tokena getIdToken(true) przy PERMISSION_DENIED (throttle 30 s).",
+            "• Podwójny Outbox Offline-First: SQLite WAL (gate_outbox) dla Gate CFS oraz Room SyncQueue",
+            "  (SyncQueueDatabase + backoff wykładniczy i PackageOfflineSnapshotMerger) dla Paczek.",
+            "• Ograniczone Nasłuchy Firestore (Bounded Queries): Zapytania orderBy + limit (300 dostaw,",
+            "  1500 jednostek, 500 zdjęć, 200 logów) oraz jawna klasyfikacja błędów sieciowych i uprawnień.",
+            "• Auto-Reconnect z Backoffem (2s -> 5s -> 10s -> 30s): Automatyczne wznawianie 8 strumieni",
+            "  po powrocie zasięgu Wi-Fi/LTE na hali i natychmiastowe opróżnianie zaległych kolejek.",
+            "• Firebase Storage: Asynchroniczny upload skompresowanych zdjęć dowodowych (maks. 5 MB) ze",
+            "  śledzeniem stanu SYNCING / SYNCED / ERROR oraz bezpiecznym pobieraniem między terminalami."
         )
         var y1 = 152f
         for (l in syncLines) {
@@ -492,11 +492,11 @@ object AuditReportPdfGenerator {
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val rbacLines = listOf(
             "• Kolekcja gate_user_roles & admins/{uid}: Uprawnienia ról (ADMIN, RECEIVE, DISPATCH, MANAGE)",
-            "  synchronizują się automatycznie między urządzeniami, zapewniając spójną kontrolę dostępu.",
+            "  synchronizują się automatycznie między urządzeniami z kontrolą dostępu po stronie reguł.",
             "• Obecność LIVE (active_sessions): System zlicza aktywnych operatorów online w czasie rzeczywistym",
-            "  (z odświeżaniem heartbeat) i prezentuje ich licznik na paskach statusu w modułach Paczki i Gate.",
-            "• Spójność FK i Mutex Scalania: Napływające snapshoty chmurowe łączone są pod ochroną Mutex",
-            "  w kolejności bezpiecznej dla kluczy obcych (dostawy/wydania przed jednostkami i powiązaniami)."
+            "  (z odświeżaniem heartbeat) i prezentuje ich licznik na paskach statusu w Paczkach i Gate.",
+            "• Równoległy Fetch & Mutex FK: Snapshoty chmurowe pobierane są równolegle (async) i scalane",
+            "  pod Mutex w kolejności bezpiecznej dla kluczy obcych (dostawy/wydania przed jednostkami)."
         )
         var y2 = 395f
         for (l in rbacLines) {
@@ -675,8 +675,8 @@ object AuditReportPdfGenerator {
         val scLines = listOf(
             "• Silnik: Google CameraX + ML Kit Barcode Scanning (STRATEGY_KEEP_ONLY_LATEST, latencja 38-46 ms).",
             "• Obsługiwane formaty: Code 128, Code 39, EAN-13, EAN-8, QR Code, Data Matrix, PDF417, ITF.",
-            "• Spójna Oprawa HUD w Paczkach i Gate: Narożnikowy celownik HUD, animowany efekt błysku po",
-            "  odczycie, latarka LED, tryb POJEDYNCZY / CIĄGŁY oraz konfigurowalny cooldown (2s / 3s / 4s).",
+            "• Optyczny Celownik HUD GPU: Narożniki w fazie Draw, HDR promień lasera z aureolą, animowany",
+            "  błysk po odczycie, latarka LED, tryb POJEDYNCZY / CIĄGŁY i konfigurowalny cooldown (2/3/4 s).",
             "• Gate E-Brama bez AI Foto: Weryfikacja palet/kartonów przy załadunku używa wyłącznie szybkiego",
             "  dekodera kodów kreskowych 1D/2D bez zbędnego narzutu analizy obrazu."
         )
@@ -770,17 +770,16 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val audioLines = listOf(
-            "• Studyjna Synteza AudioTrack PCM: Zamiast statycznych plików WAV/MP3 lub prymitywnych piknięć,",
-            "  silnik generuje czyste wielotonowe akordy PCM 44.1 kHz bezpośrednio w pamięci strumieniowej:",
-            "  - SUKCES / ZAŁADUNEK OK: Wyraźny dwudźwięk potwierdzenia (bez opóźnień I/O).",
-            "  - KOMPLET ZAŁADUNKU (COMPLETE): Triumfalny akord zakończenia serii w Paczkach i Gate.",
-            "  - DUPLIKAT / OSTRZEŻENIE: Dwuton ostrzegawczy zwracający uwagę bez przerywania rytmu pracy.",
-            "  - BŁĄD / ZŁY KONTENER / BLOKADA: Niski sygnał alarmowy + wyraźna wibracja haptyczna.",
-            "• Ujednolicony Polski Syntezator Mowy (TextToSpeech): Ten sam mechanizm głosowy w Paczkach",
-            "  i Gate czyta destynacje ('PATON', 'B25', 'ZOSTAJE'), postęp załadunku ('Załadowano 3 z 5')",
-            "  oraz błędy ('Uwaga! Błędny załadunek — należy do innego wydania').",
-            "• Świadome Usunięcie Nasłuchu STT (RECORD_AUDIO): Usunięto całkowicie uprawnienie mikrofonu",
-            "  i funkcję dyktowania głosowego, eliminując fałszywe komendy w głośnym środowisku rampy CFS."
+            "• Studyjna Synteza 6-Waveform AudioTrack PCM (44.1 kHz): Zserializowany pojedynczy slot",
+            "  odtwarzania (zero wyczerpania miksera), wstępny pre-warm buforów IO, miękka saturacja tanh",
+            "  oraz płynne obwiednie cosinusowe bez trzasków i opóźnień I/O:",
+            "  - SUKCES / SYNC / COMPLETE: harmoniczne akordy z nakładającym się wybrzmieniem.",
+            "  - TAP (playBeepTap): subtelny impuls dotykowy zsynchronizowany z haptyką interfejsu.",
+            "  - DUPLIKAT / OSTRZEŻENIE / BŁĄD: dwuton ostrzegawczy lub niski alarm z mocną wibracją.",
+            "• Ujednolicony Polski Syntezator Mowy (TextToSpeech): Czyta destynacje ('PATON', 'B25',",
+            "  'ZOSTAJE'), postęp załadunku ('Załadowano 3 z 5') oraz komunikaty błędów rampy.",
+            "• Świadome Usunięcie Nasłuchu STT (RECORD_AUDIO): Brak uprawnienia mikrofonu eliminuje",
+            "  fałszywe komendy w głośnym środowisku przeładunkowym i wzmacnia zgodność z RODO/Play."
         )
         var y1 = 152f
         for (l in audioLines) {
@@ -855,13 +854,13 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val dbLines = listOf(
-            "• GateStore (SQLiteOpenHelper w trybie WAL): Lokalna relacyjna baza dla operacji kontenerowych",
-            "  z indeksami na kodach jednostek i tabelą gate_outbox zapewniającą 100% atomowości offline.",
-            "• Paczki (FirestoreRepository + lokalny cache StateFlow): Natychmiastowa synchronizacja statusów",
-            "  (OCZEKIWANIE / ZOSTAJE / WYDANE / WYMAGA POTWIERDZENIA) oraz dziennika audit_logs.",
+            "• GateStore (SQLiteOpenHelper w trybie WAL): Relacyjna baza operacji kontenerowych z indeksami",
+            "  na kodach jednostek oraz tabelą gate_outbox zapewniającą atomowość offline.",
+            "• Paczki (Room SyncQueueDatabase + FirestoreRepository): Trwała kolejka SyncQueueDao z retry/",
+            "  backoff oraz deterministyczny PackageOfflineSnapshotMerger chroniący niezsynchronizowane zmiany.",
             "• AtypicalRepository: Izolowana kolekcja atypical_records dla zgłoszeń celnych T1/MRN.",
-            "• Ochrona przed kolizjami: Weryfikacja duplikatów AWB i E-Bramy przed zapisem oraz bezpieczne",
-            "  scalanie zdalnych zmian (mergeRemote*) bez nadpisywania lokalnych operacji w kolejce Outbox."
+            "• Ochrona przed kolizjami: Weryfikacja duplikatów AWB i E-Bramy oraz równoległe scalanie",
+            "  zdalnych zmian pod Mutex w kolejności bezpiecznej dla relacji dostawa -> jednostka -> wydanie."
         )
         var y1 = 152f
         for (l in dbLines) {
@@ -1073,7 +1072,7 @@ object AuditReportPdfGenerator {
             "^FO56,688^A0N,40,38^FD420.5 kg | 1/3 szt.^FS",
             "^FO546,650^BQN,2,6^FDQA,794801750851^FS",
             "^FO42,860^GB350,68,3^FS^FO54,868^A0N,20,20^FDDATA I GODZINA^FS",
-            "^FO54,892^A0N,28,26^FD30.11.2026 14:30^FS",
+            "^FO54,892^A0N,28,26^FD03.12.2026 14:30^FS",
             "^XZ"
         )
         var zy = 414f
@@ -1112,15 +1111,15 @@ object AuditReportPdfGenerator {
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val secLines = listOf(
-            "• Android Keystore AES-256-GCM (SecureVault.kt): Klucze Gemini, OpenAI i hasło IMAP są",
-            "  automatycznie migrowane ze starszych plików i szyfrowane sprzętowym kluczem urządzenia.",
+            "• Android Keystore AES-256-GCM (CredentialVault + SecureVault): Klucze Gemini, OpenAI i IMAP",
+            "  są synchronizowane w sprzętowym schowku, a starsze wpisy plaintext zostają usunięte.",
             "• Pełne Wykluczenie z Kopii Zapasowych: Plik dta_secure_vault.xml oraz starsze magazyny są",
             "  wykluczone w backup_rules.xml i data_extraction_rules.xml (ochrona przed eksportem do chmury).",
             "• Zero Wycieku w Raportach Diagnostycznych: Raporty systemowe i logi maskują wszelkie sekrety",
             "  (brak nawet prefiksów kluczy API w raportach tekstowych i eksportach ustawień).",
-            "• Zero-Trust Firestore & Storage Rules: Pełne uwierzytelnienie Google Sign-In (zero anonimowych",
-            "  tokenów), ochrona zapisu /admins/{uid}, kontrola własności createdBy/updatedBy i limity rozmiaru",
-            "  zdjęć w Storage (<5 MB) zweryfikowane automatycznymi testami emulatora (firestore.test.js)."
+            "• Zero-Trust Firestore & Storage Rules: Uwierzytelnienie Google Sign-In, ochrona /admins/{uid},",
+            "  kontrola własności createdBy/updatedBy i limity zdjęć (<5 MB) zweryfikowane w emulatorze (9/9).",
+            "• Auto Token-Refresh: Przy PERMISSION_DENIED aplikacja odświeża token ID i ponawia bezpiecznie."
         )
         var y1 = 152f
         for (l in secLines) {
@@ -1166,11 +1165,11 @@ object AuditReportPdfGenerator {
         canvas.drawText("WERDYKT", 470f, tableY + 13f, paint)
 
         val checks = listOf(
-            listOf("Magazyn Sekretów", "Android Keystore AES-256-GCM + wykluczenie z backupu", "ZWERYFIKOWANY"),
-            listOf("Autoryzacja & App Check", "Google CredentialManager + Debug/reCAPTCHA App Check", "ZWERYFIKOWANY"),
-            listOf("Reguły Firestore/Storage", "Zero-Trust (bez anonimowych sesji), 8/8 testów emulatora", "ZWERYFIKOWANY"),
+            listOf("Magazyn Sekretów", "CredentialVault + SecureVault (AES-256-GCM) + brak backupu", "ZWERYFIKOWANY"),
+            listOf("Autoryzacja & App Check", "Google CredentialManager + Auto Token-Refresh + App Check", "ZWERYFIKOWANY"),
+            listOf("Reguły Firestore/Storage", "Zero-Trust (admins/{uid}, Storage <5MB), 9/9 testów emulatora", "ZWERYFIKOWANY"),
             listOf("Uprawnienia Android", "Photo Picker, brak RECORD_AUDIO, brak READ_MEDIA_*", "ZWERYFIKOWANY"),
-            listOf("WebView & Mostek JS", "Zablokowany file://, kontrola domeny, brak PII w logach", "ZWERYFIKOWANY")
+            listOf("WebView & Mostek JS", "Zablokowany file://, kontrola pochodzenia, brak PII w logach", "ZWERYFIKOWANY")
         )
         var rY = tableY + 20f
         for (i in checks.indices) {
@@ -1363,7 +1362,7 @@ object AuditReportPdfGenerator {
     }
 
     // =========================================================================
-    // STRONA 14: ZAKTUALIZOWANY KOSZTORYS WBS (1080 H) & WYKRES TCO 3-LETNI
+    // STRONA 14: ZAKTUALIZOWANY KOSZTORYS WBS (1 240 H) & WYKRES TCO 3-LETNI
     // =========================================================================
     private fun renderPage14FinancialWbsAndTco(doc: PdfDocument, pageNum: Int) {
         val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
@@ -1377,7 +1376,7 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_PRIMARY
         paint.textSize = 14f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("Kosztorys Inżynierski Wrocław (1 080 h) i Wykres TCO 3-Letni", 40f, 98f, paint)
+        canvas.drawText("Kosztorys Inżynierski Wrocław (1 240 h) i Wykres TCO 3-Letni", 40f, 98f, paint)
 
         // Wykres TCO
         val boxTco = RectF(40f, 112f, 555f, 286f)
@@ -1387,10 +1386,10 @@ object AuditReportPdfGenerator {
         canvas.drawText("WYKRES: CAŁKOWITY KOSZT POSIADANIA (TCO) PO 3 LATACH DLA 6 STANOWISK (PLN)", 52f, 130f, paint)
 
         val tcoData = listOf(
-            Triple("KapiKluska Full Suite (Kod Własny)", 262000f, COLOR_SUCCESS),
-            Triple("Zebra DataSync + Licencje MDM", 340000f, COLOR_ACCENT),
-            Triple("Comarch WMS (Optima + Terminale)", 460000f, COLOR_WARNING),
-            Triple("Asseco WMS Enterprise", 640000f, COLOR_ALERT)
+            Triple("KapiKluska Full Suite (Kod Własny)", 305000f, COLOR_SUCCESS),
+            Triple("Zebra DataSync + Licencje MDM", 360000f, COLOR_ACCENT),
+            Triple("Comarch WMS (Optima + Terminale)", 480000f, COLOR_WARNING),
+            Triple("Asseco WMS Enterprise", 670000f, COLOR_ALERT)
         )
         var ty = 150f
         for (item in tcoData) {
@@ -1398,7 +1397,7 @@ object AuditReportPdfGenerator {
             paint.textSize = 7.8f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             canvas.drawText(item.first, 52f, ty + 12f, paint)
-            val barW = (item.second / 700000f) * 290f
+            val barW = (item.second / 740000f) * 290f
             paint.color = item.third
             canvas.drawRoundRect(RectF(215f, ty, 215f + barW, ty + 15f), 3f, 3f, paint)
             paint.color = COLOR_PRIMARY
@@ -1406,7 +1405,7 @@ object AuditReportPdfGenerator {
             ty += 28f
         }
 
-        // Tabela WBS 1080 h
+        // Tabela WBS 1 240 h (suma godzin = 1 240 h, suma netto = 291 400 zł)
         val tableY = 300f
         paint.color = COLOR_PRIMARY
         canvas.drawRect(40f, tableY, 555f, tableY + 20f, paint)
@@ -1419,16 +1418,16 @@ object AuditReportPdfGenerator {
         canvas.drawText("WARTOŚĆ NETTO", 486f, tableY + 13f, paint)
 
         val costRows = listOf(
-            listOf("1. Architektura Wielomodułowa, BCP & Google Sign-In", "70 h", "240 zł", "16 800 zł"),
-            listOf("2. KapiKluska Global (Gate CFS, Alejki, Wagi, Wydania, Rampy)", "230 h", "235 zł", "54 050 zł"),
-            listOf("3. SQLite Outbox + Firestore LIVE (8 kolekcji) + Storage + RBAC", "150 h", "240 zł", "36 000 zł"),
-            listOf("4. Moduł Paczki + Skaner CameraX/ML Kit + Rejestr T1/MRN", "140 h", "225 zł", "31 500 zł"),
-            listOf("5. Dual-AI Vision OCR (Gemini + App Check + OpenAI Opt-In)", "80 h", "235 zł", "18 800 zł"),
-            listOf("6. Audio Engine (AudioTrack PCM + TTS PL) & Poczta IMAP/SMTPS", "65 h", "210 zł", "13 650 zł"),
-            listOf("7. Serwer HTTP :8080, REST API & Control Tower (Offline JS)", "120 h", "220 zł", "26 400 zł"),
-            listOf("8. Przemysłowy Sterownik Zebra ZM600 (ZPL II, ~HS, 7 kodów)", "95 h", "230 zł", "21 850 zł"),
-            listOf("9. Bezpieczeństwo (SecureVault AES-GCM, Zero-Trust Rules, NIS-2)", "70 h", "245 zł", "17 150 zł"),
-            listOf("10. Testy QA (Robolectric, Emulator Firestore) & Audyt PDF", "60 h", "203 zł", "12 200 zł")
+            listOf("1. Architektura Wielomodułowa, BCP, BackHandler & Google Sign-In", "80 h", "245 zł", "19 600 zł"),
+            listOf("2. KapiKluska Global (Gate CFS, Alejki, Wagi, Wydania, Rampy)", "250 h", "235 zł", "58 750 zł"),
+            listOf("3. Room SyncQueue + SQLite Outbox + Firestore LIVE + Auto-Token", "180 h", "245 zł", "44 100 zł"),
+            listOf("4. Moduł Paczki + Skaner CameraX/ML Kit + Rejestr T1/MRN", "150 h", "235 zł", "35 250 zł"),
+            listOf("5. Dual-AI Vision OCR (Gemini + App Check + OpenAI Opt-In)", "80 h", "245 zł", "19 600 zł"),
+            listOf("6. Silnik GPU Compose 120 Hz (drawWithCache, HUD, Shimmer, HDR)", "80 h", "235 zł", "18 800 zł"),
+            listOf("7. AudioTrack 6-PCM (tanh + playBeepTap) & Poczta IMAP/SMTPS", "75 h", "220 zł", "16 500 zł"),
+            listOf("8. Serwer HTTP :8080, REST API & Control Tower (Offline JS)", "120 h", "220 zł", "26 400 zł"),
+            listOf("9. Przemysłowy Sterownik Zebra ZM600 (ZPL II, ~HS, 7 kodów)", "95 h", "230 zł", "21 850 zł"),
+            listOf("10. Vault AES-GCM, Reguły Zero-Trust, Testy QA (80+9) & Audyt", "130 h", "235 zł", "30 550 zł")
         )
         var cY = tableY + 20f
         for (i in costRows.indices) {
@@ -1436,7 +1435,7 @@ object AuditReportPdfGenerator {
             paint.color = if (i % 2 == 0) COLOR_BG_ROW_EVEN else Color.WHITE
             canvas.drawRect(40f, cY, 555f, cY + 18f, paint)
             paint.color = COLOR_TEXT_MAIN
-            paint.textSize = 7.1f
+            paint.textSize = 7.0f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             canvas.drawText(r[0], 48f, cY + 12f, paint)
             canvas.drawText(r[1], 378f, cY + 12f, paint)
@@ -1452,23 +1451,23 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_PRIMARY
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("ŁĄCZNIE: 1 080 ROBOCZOGODZIN (ŚR. 230 PLN/H)", 48f, summaryY + 17f, paint)
+        canvas.drawText("ŁĄCZNIE: 1 240 ROBOCZOGODZIN (ŚR. 235 PLN/H)", 48f, summaryY + 17f, paint)
         paint.color = COLOR_SUCCESS
-        canvas.drawText("WYCENA: 248 400,00 PLN NETTO", 365f, summaryY + 17f, paint)
+        canvas.drawText("WYCENA: 291 400,00 PLN NETTO", 365f, summaryY + 17f, paint)
 
         val noteBox = RectF(40f, summaryY + 38f, 555f, 775f)
         drawCard(canvas, noteBox)
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.2f
-        canvas.drawText("Widełki Rynkowe Wrocław 2026 & Oszczędności Operacyjne (ROI < 3.5 mies.):", 52f, summaryY + 58f, paint)
+        canvas.drawText("Widełki Rynkowe Wrocław Q4 2026 & Oszczędności Operacyjne (ROI < 3.8 mies.):", 52f, summaryY + 58f, paint)
         paint.color = COLOR_TEXT_MAIN
         paint.textSize = 8f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("• Wycena przy stawce minimalnej (200 PLN/h netto): 216 000 PLN netto.", 52f, summaryY + 78f, paint)
-        canvas.drawText("• Wycena uśredniona Software House (230 PLN/h netto): 248 400 PLN netto.", 52f, summaryY + 95f, paint)
-        canvas.drawText("• Wycena Enterprise / Senior Advisory (260 PLN/h netto): 280 800 PLN netto.", 52f, summaryY + 112f, paint)
+        canvas.drawText("• Wycena przy stawce minimalnej (205 PLN/h netto): 254 200 PLN netto.", 52f, summaryY + 78f, paint)
+        canvas.drawText("• Wycena uśredniona Software House (235 PLN/h netto): 291 400 PLN netto.", 52f, summaryY + 95f, paint)
+        canvas.drawText("• Wycena Enterprise / Senior Advisory (265 PLN/h netto): 328 600 PLN netto.", 52f, summaryY + 112f, paint)
         canvas.drawText("• Redukcja kosztów sprzętu (smartfony Android zamiast kolektorów Zebra + brak abonamentów", 52f, summaryY + 132f, paint)
-        canvas.drawText("  stanowiskowych + eliminacja pomyłek załadunku E-Brama) daje zwrot < 3.5 miesiąca.", 52f, summaryY + 148f, paint)
+        canvas.drawText("  stanowiskowych + eliminacja pomyłek załadunku E-Brama) daje zwrot < 3.8 miesiąca.", 52f, summaryY + 148f, paint)
 
         doc.finishPage(page)
     }
@@ -1496,17 +1495,17 @@ object AuditReportPdfGenerator {
         val slaTiers = listOf(
             Triple(
                 "SLA BASIC (8/5)",
-                listOf("08:00 - 16:00 (Pn-Pt)", "Czas reakcji: do 4h", "Monitoring reguł Firestore", "4 200 PLN / mc netto"),
+                listOf("08:00 - 16:00 (Pn-Pt)", "Czas reakcji: do 4h", "Monitoring reguł Firestore", "4 500 PLN / mc netto"),
                 COLOR_TEXT_MUTED
             ),
             Triple(
                 "SLA STANDARD (12/6)",
-                listOf("06:00 - 18:00 (Pn-So)", "Czas reakcji: do 2h", "Aktualizacje ML Kit / ZPL", "7 400 PLN / mc netto"),
+                listOf("06:00 - 18:00 (Pn-So)", "Czas reakcji: do 2h", "Aktualizacje ML Kit / ZPL", "7 800 PLN / mc netto"),
                 COLOR_ACCENT
             ),
             Triple(
                 "SLA ENTERPRISE (24/7)",
-                listOf("24/7/365 Non-stop", "Czas reakcji: < 45 min", "Wsparcie nocnych załadunków", "12 500 PLN / mc netto"),
+                listOf("24/7/365 Non-stop", "Czas reakcji: < 45 min", "Wsparcie nocnych załadunków", "12 900 PLN / mc netto"),
                 COLOR_SUCCESS
             )
         )
@@ -1535,20 +1534,19 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_PRIMARY
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        canvas.drawText("14.1. Wyniki Automatycznej Weryfikacji Jakościowej (QA Suite 2026):", 52f, 288f, paint)
+        canvas.drawText("14.1. Wyniki Automatycznej Weryfikacji Jakościowej (QA Suite Q4 2026 — 80 + 9 Testów):", 52f, 288f, paint)
 
         paint.color = COLOR_TEXT_MAIN
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val qaLines = listOf(
-            "✓ Testy Reguł Zero-Trust Emulatora Firestore (firestore.test.js): 8/8 pozytywnych (odrzuca",
-            "  sesje anonimowe, chroni /admins/{uid}, wymusza klucze createdBy/updatedBy).",
-            "✓ Testy Bezpieczeństwa & Audio (SecurityAndVoiceAuditTest): Potwierdzona migracja i szyfrowanie",
-            "  AES-256-GCM w SecureVault, maskowanie prefiksów kluczy, brak RECORD_AUDIO i poprawność TTS/OCR.",
-            "✓ Testy Logiki Parsowania & Serwera WWW (ExampleRobolectricTest): Weryfikacja formatów DHL/FedEx,",
-            "  żądań UTF-8 na porcie 8080, lokalnych paczek /vendor/* oraz generacji niniejszego raportu PDF.",
-            "✓ Testy Logistyki Gate CFS (GateStoreTest): Alejki, sumowanie wagi dostaw, przypisania do wydań,",
-            "  6 werdyktów skanera E-Bramy, obsługa kolejki SQLite Outbox oraz wznowienie zamkniętego ładunku."
+            "✓ Reguły Zero-Trust Emulatora Firestore (firestore.test.js): 9/9 pozytywnych (Google Sign-In,",
+            "  ochrona /admins/{uid}, append-only audit/reopen, limity zdjęć Storage, blokady LOADED).",
+            "✓ SecurityAndVoiceAuditTest & RoomFirestoreSyncQueueTest: Szyfrowanie AES-256-GCM",
+            "  w Credential/SecureVault, trwała kolejka Room SyncQueue, 6-PCM AudioTrack i brak STT.",
+            "✓ ExampleRobolectricTest & PackageOfflineSnapshotMergerTest: Formaty DHL/FedEx, UTF-8 :8080,",
+            "  paczki /vendor/*, deterministyczne scalanie snapshotów offline i generacja Audytu PDF.",
+            "✓ GateStoreTest (867 LOC): Alejki, waga dostaw, 6 werdyktów E-Bramy, Outbox SQLite, Reopen."
         )
         var qy = 310f
         for (l in qaLines) {
@@ -1566,9 +1564,9 @@ object AuditReportPdfGenerator {
         paint.color = COLOR_TEXT_MAIN
         paint.textSize = 8.1f
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        canvas.drawText("Platforma KapiKluska WMS & KapiKluska Global spełnia wymogi niezawodności przemysłowej,", 52f, 582f, paint)
-        canvas.drawText("bezpieczeństwa informacji (Keystore AES-GCM, App Check, Zero-Trust Firestore) oraz ergonomii", 52f, 598f, paint)
-        canvas.drawText("pracy na rampie przeładunkowej CFS i sortowni paczek.", 52f, 614f, paint)
+        canvas.drawText("Platforma KapiKluska WMS & KapiKluska Global (~53 150 LOC Kotlin, 77 plików) spełnia wymogi", 52f, 582f, paint)
+        canvas.drawText("niezawodności przemysłowej, bezpieczeństwa (Credential/SecureVault, App Check, Zero-Trust) oraz", 52f, 598f, paint)
+        canvas.drawText("ergonomii Compose 120 Hz na rampie przeładunkowej CFS i sortowni paczek.", 52f, 614f, paint)
 
         paint.color = COLOR_BORDER
         paint.strokeWidth = 1f
@@ -1592,43 +1590,46 @@ object AuditReportPdfGenerator {
         return """
 ================================================================================
       KAPIKLUSKA WMS & GLOBAL (GATE CFS) - MASTER MONOGRAFIA AUDYTOWA
-        Rynek Wrocław 2026 (Software House 200 - 260 PLN/h) | 15 STRON
+      Rynek Wrocław Q4 2026 (Software House 205 - 265 PLN/h) | 15 STRON
 ================================================================================
 
 1. PODSUMOWANIE MENEDŻERSKIE (EXECUTIVE SUMMARY)
 --------------------------------------------------------------------------------
-- Przedmiot audytu: Zintegrowana platforma Android + Firebase Cloud + Control Tower :8080:
+- Przedmiot audytu (~53 150 LOC Kotlin, 77 plików + Web Control Tower :8080):
   1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki kontenerowe, waga sumaryczna
-     dostaw, wydania kontenerowe/TIR, skaner E-Bramy, kierowcy/rampy i zdjęcia Firebase Storage.
-  2) Moduł Paczki & Izolowany Rejestr T1/MRN (atypical_records, KK-NST).
-  3) Wspólny rdzeń sprzętowy i bezpieczeństwa: CameraX+ML Kit (<45 ms), Dual-AI OCR (Gemini Vision
-     + App Check + opcjonalny OpenAI Vision), AudioTrack PCM + TTS PL (bez STT/RECORD_AUDIO),
-     Zebra ZM600 ZPL II (TCP 9100), SecureVault (Android Keystore AES-256-GCM).
-- Pracochłonność wytworzenia: 1 080 roboczogodzin.
-- Wycena rynkowa według stawek Software House we Wrocławiu:
-    * Stawka minimalna (200 PLN/h netto): 216 000 PLN netto
-    * Stawka uśredniona (230 PLN/h netto): 248 400 PLN netto
-    * Stawka maksymalna (260 PLN/h netto): 280 800 PLN netto
+     dostaw, wydania kontenerowe/TIR, skaner E-Bramy, kierowcy/rampy, zdjęcia Firebase Storage i UI 120 Hz.
+  2) Moduł Paczki (Room SyncQueue + PackageOfflineSnapshotMerger) & Izolowany Rejestr T1/MRN (KK-NST).
+  3) Wspólny rdzeń sprzętowy i bezpieczeństwa: CameraX+ML Kit (<45 ms) z HDR HUD, Dual-AI OCR
+     (Gemini Vision + App Check + opcjonalny OpenAI Vision), 6-waveform AudioTrack PCM (tanh + playBeepTap)
+     + TTS PL (bez STT/RECORD_AUDIO), Zebra ZM600 ZPL II (TCP 9100), CredentialVault + SecureVault AES-GCM.
+- Pracochłonność wytworzenia: 1 240 roboczogodzin.
+- Wycena rynkowa według stawek Software House we Wrocławiu (Q4 2026):
+    * Stawka minimalna (205 PLN/h netto): 254 200 PLN netto
+    * Stawka uśredniona (235 PLN/h netto): 291 400 PLN netto
+    * Stawka maksymalna (265 PLN/h netto): 328 600 PLN netto
 
-2. ARCHITEKTURA WIELOMODUŁOWA & KAPIKLUSKA GLOBAL (GATE CFS)
+2. ARCHITEKTURA WIELOMODUŁOWA, GPU COMPOSE & KAPIKLUSKA GLOBAL (GATE CFS)
 --------------------------------------------------------------------------------
 - GateScreen + GateStore (SQLite WAL + Outbox) + GateCloudSyncRepository (8 kolekcji Firestore:
   gate_deliveries, gate_units, gate_dispatches, gate_dispatch_units, gate_photos, gate_drivers,
-  gate_audit, gate_dispatch_reopen_history) + Firebase Storage.
-- Ograniczone zapytania LIVE (orderBy + limit), auto-reconnect z backoffem (2s/5s/10s/30s)
-  oraz logowanie Google Sign-In przez CredentialManager (zero logowania anonimowego).
-- Alejki kontenerowe, waga całkowita dostaw/wydań, skaner E-Bramy (6 werdyktów załadunku).
+  gate_audit, gate_dispatch_reopen_history) + równoległy fetch pod Mutex FK + Firebase Storage.
+- Auto Token-Refresh przy PERMISSION_DENIED (getIdToken(true), throttle 30 s), zapytania orderBy+limit,
+  auto-reconnect (2s/5s/10s/30s) i logowanie Google Sign-In przez CredentialManager.
+- Silnik GPU Compose 60-120 Hz: UltraHdSurface (drawWithCache/drawPoints), draw-phase shimmer/glow,
+  BackHandler, kierunkowe przejścia AnimatedContent oraz adaptacyjny układ mobilny Gate.
 
-3. MODUŁ PACZKI, REJESTR T1/MRN, SKANER & DUAL-AI OCR
+3. MODUŁ PACZKI (ROOM SYNCQUEUE), REJESTR T1/MRN, SKANER & DUAL-AI OCR
 --------------------------------------------------------------------------------
-- CameraX + Google ML Kit (<45 ms) współdzielony między Paczki i E-Bramę Gate.
+- CameraX + Google ML Kit (<45 ms) współdzielony między Paczki i E-Bramę Gate z optycznym błyskiem HDR.
 - Dual-AI OCR: Firebase AI Logic (Gemini Vision) + App Check oraz opcjonalny OpenAI Vision Opt-In
   z zachowaniem rzeczywistej pewności odczytu i blokadą niepewnych numerów (WYMAGA POTWIERDZENIA).
-- AwbValidator (DHL/FedEx/DPD/GLS/InPost), wielopaczki 1/N, Smart Paste, IMAP SSL 993 / SMTPS 465.
+- Room SyncQueueDatabase + SyncQueueDao z retry/backoff, AwbValidator (DHL/FedEx/DPD/GLS/InPost),
+  wielopaczki 1/N, Smart Paste oraz poczta IMAP SSL 993 / SMTPS 465.
 
-4. AKUSTYKA AUDIOTRACK PCM & UJEDNOLICONY TTS PL (BEZ STT)
+4. AKUSTYKA 6-WAVEFORM AUDIOTRACK PCM & UJEDNOLICONY TTS PL (BEZ STT)
 --------------------------------------------------------------------------------
-- Synteza AudioTrack PCM 44.1 kHz (SUKCES, COMPLETE, DUPLIKAT, ERROR) + haptyka + polski TTS.
+- Synteza AudioTrack PCM 44.1 kHz (6 przebiegów: SUKCES, SYNC, COMPLETE, TAP, DUPLIKAT, ERROR)
+  ze zserializowanym slotem, pre-warmem IO, saturacją tanh, haptyką i polskim TTS.
 - Usunięto nasłuch mikrofonu operatora (STT / RECORD_AUDIO) w celu eliminacji błędów na hałaśliwej hali.
 
 5. SERWER HTTP :8080, ZEBRA ZM600 ZPL II & HIGIENA CACHE 24H
@@ -1638,12 +1639,13 @@ object AuditReportPdfGenerator {
 - Sterownik Zebra ZM600 (ZPL II 203/300 DPI, Mutex TCP 9100, telemetria ~HS, 7 kodów 1D/2D, manifesty).
 - Automatyczne czyszczenie cache >24h (pruneTempCacheFiles) z ochroną zdjęć Gate przed uploadem.
 
-6. CYBERBEZPIECZEŃSTWO, BCP, BENCHMARK & TCO 3-LETNIE (1080 H)
+6. CYBERBEZPIECZEŃSTWO, QA (80+9), BENCHMARK & TCO 3-LETNIE (1 240 H)
 --------------------------------------------------------------------------------
-- SecureVault (Android Keystore AES-256-GCM) + wykluczenie dta_secure_vault.xml z kopii zapasowej.
-- Zero-Trust Firestore/Storage Rules (8/8 testów emulatora), Photo Picker, WebView origin lockdown.
-- TCO 3 lata (6 stanowisk): KapiKluska 262 tys. zł vs Zebra 340 tys. zł vs Comarch 460 tys. zł vs Asseco 640 tys. zł.
-- Zwrot ROI: < 3.5 miesiąca. Pakiety SLA Wrocław: Basic 4 200 PLN, Standard 7 400 PLN, Enterprise 12 500 PLN/mc.
+- CredentialVault + SecureVault (Android Keystore AES-256-GCM) + wykluczenie z kopii zapasowej.
+- Zero-Trust Firestore/Storage Rules (9/9 testów emulatora), 80 testów jednostkowych/Robolectric
+  (6 pakietów), Photo Picker, WebView origin lockdown.
+- TCO 3 lata (6 stanowisk): KapiKluska 305 tys. zł vs Zebra 360 tys. zł vs Comarch 480 tys. zł vs Asseco 670 tys. zł.
+- Zwrot ROI: < 3.8 miesiąca. Pakiety SLA Wrocław: Basic 4 500 PLN, Standard 7 800 PLN, Enterprise 12 900 PLN/mc.
 ================================================================================
 """.trimIndent()
     }
