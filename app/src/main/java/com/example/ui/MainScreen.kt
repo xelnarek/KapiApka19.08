@@ -238,19 +238,9 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val onlineUsersList by viewModel.onlineUsersList.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
-    // Ensure one-time Google Cloud auth is restored automatically for all local operators in PACZKI too
+    // Ensure silent device session is active for PACZKI sync
     LaunchedEffect(Unit) {
-        if (cloudConnectionStatus == "AUTH_REQUIRED") {
-            attemptSilentGoogleSignIn(
-                context = context,
-                onSuccess = { _, email ->
-                    if (!email.isNullOrBlank()) {
-                        viewModel.setUserEmail(email)
-                    }
-                },
-                onUnauthenticated = { /* User can connect via header pill or Summary tab */ }
-            )
-        }
+        com.example.data.DeviceAuthManager.ensureDeviceSession(context)
     }
 
     val items = listOf(

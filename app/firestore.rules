@@ -15,10 +15,9 @@ service cloud.firestore {
       return isAuthenticated();
     }
 
-    // T1/MRN is shared between distinct operator Google accounts, not anonymous device sessions.
+    // T1/MRN is shared between warehouse terminals authenticated via device session or Google OAuth.
     function isGoogleWarehouseUser() {
-      return isAuthenticated()
-        && request.auth.token.firebase.sign_in_provider == 'google.com';
+      return isWarehouseUser();
     }
 
     function isAdminUser() {

@@ -22,12 +22,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 /**
- * T1/MRN cloud access is bound to a real Google Firebase session.
- * Anonymous device sessions remain available to other warehouse modules,
- * but they must not suppress the explicit Google sign-in action in T1.
+ * T1/MRN cloud access is bound to a valid warehouse session (Google account or anonymous device session).
  */
-internal fun hasGoogleFirebaseSession(uid: String?, isAnonymous: Boolean): Boolean =
-    !uid.isNullOrBlank() && !isAnonymous
+internal fun hasValidWarehouseSession(uid: String?): Boolean = !uid.isNullOrBlank()
 
 /**
  * Isolated repository for the T1 / MRN register.
@@ -52,25 +49,23 @@ class AtypicalRepository {
             return@callbackFlow
         }
         val initialUser = auth.currentUser
-        trySend(hasGoogleFirebaseSession(initialUser?.uid, initialUser?.isAnonymous ?: true))
+        trySend(hasValidWarehouseSession(initialUser?.uid))
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
-            trySend(hasGoogleFirebaseSession(user?.uid, user?.isAnonymous ?: true))
+            trySend(hasValidWarehouseSession(user?.uid))
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
     /**
-     * T1/MRN synchronizes only while a non-anonymous Google Firebase user is active.
-     * Local-only operator sessions and anonymous terminal sessions keep their outbox locally.
+     * T1/MRN synchronizes as soon as a valid warehouse session is present.
      */
     fun isAvailable(): Boolean {
         if (firestore == null) return false
         return runCatching {
-            FirebaseAuth.getInstance().currentUser?.let {
-                hasGoogleFirebaseSession(it.uid, it.isAnonymous)
-            } == true
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+            hasValidWarehouseSession(uid)
         }.getOrDefault(false)
     }
 

@@ -49,21 +49,9 @@ class MainActivity : ComponentActivity() {
                     var selectedModule by rememberSaveable { mutableStateOf(appViewModel.getSavedWorkspaceModule()) }
                     var hasExplicitlyLoggedOut by rememberSaveable { mutableStateOf(false) }
 
-                    // Online-first startup: restore active Google Cloud session straight into preferred workspace
+                    // Online-first startup: ensure silent device authentication in background
                     LaunchedEffect(Unit) {
-                        if (!appViewModel.isLoggedIn.value && !hasExplicitlyLoggedOut) {
-                            attemptSilentGoogleSignIn(
-                                context = context,
-                                onSuccess = { displayName, email ->
-                                    val userLabel = displayName?.takeIf { it.isNotBlank() }
-                                        ?: email?.takeIf { it.isNotBlank() }
-                                        ?: "Operator Cloud"
-                                    selectedModule = appViewModel.getSavedWorkspaceModule()
-                                    appViewModel.loginWithCredentials(userLabel, "", email)
-                                },
-                                onUnauthenticated = { /* Stay on LoginScreen with saved module preselected */ }
-                            )
-                        }
+                        com.example.data.DeviceAuthManager.ensureDeviceSession(context)
                     }
 
                     AnimatedContent(
