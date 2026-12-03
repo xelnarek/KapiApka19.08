@@ -31,11 +31,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +65,7 @@ fun CameraScannerView(
     onBarcodeScanned: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var lastScannedAwb by remember { mutableStateOf("") }
     var lastScanTime by remember { mutableLongStateOf(0L) }
@@ -86,6 +92,7 @@ fun CameraScannerView(
     LaunchedEffect(feedbackTriggerKey) {
         if (feedbackTriggerKey != null) {
             scanSuccessPulse = true
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             flashAlpha.snapTo(0.38f)
             flashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing))
         }
@@ -110,11 +117,11 @@ fun CameraScannerView(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "laser")
-    val laserOffset by infiniteTransition.animateFloat(
-        initialValue = 0.04f,
-        targetValue = 0.96f,
+    val laserOffsetState = infiniteTransition.animateFloat(
+        initialValue = 0.05f,
+        targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            animation = tween(durationMillis = 1650, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "laserSweep"
@@ -216,6 +223,7 @@ fun CameraScannerView(
                                                             lastScannedAwb = rawValue
                                                             lastScanTime = currentTime
                                                             scanSuccessPulse = true
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             onBarcodeScanned(rawValue)
                                                         }
                                                     } else {
@@ -224,6 +232,7 @@ fun CameraScannerView(
                                                             lastScannedAwb = rawValue
                                                             lastScanTime = currentTime
                                                             scanSuccessPulse = true
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             onBarcodeScanned(rawValue)
                                                         }
                                                     }
@@ -262,14 +271,17 @@ fun CameraScannerView(
                 )
             }
 
-            // Brief colored result flash overlay inside camera viewfinder
-            if (flashAlpha.value > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(activePulseColor.copy(alpha = flashAlpha.value))
-                )
-            }
+            // Brief colored result flash overlay inside camera viewfinder (Draw-phase only)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val a = flashAlpha.value
+                        if (a > 0.01f) {
+                            drawRect(activePulseColor.copy(alpha = a))
+                        }
+                    }
+            )
 
             // Precision Viewfinder Reticle Overlay
             Box(
@@ -298,33 +310,48 @@ fun CameraScannerView(
                             )
 
                             // Crisp rounded-cap corner brackets
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(cornerLen, 0f), strokeW, cap = StrokeCap.Round)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, cornerLen), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(0f, 0f), Offset(cornerLen, 0f), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(0f, 0f), Offset(0f, cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w - cornerLen, 0f), strokeW, cap = StrokeCap.Round)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w, cornerLen), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(w, 0f), Offset(w - cornerLen, 0f), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(w, 0f), Offset(w, cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(cornerLen, h), strokeW, cap = StrokeCap.Round)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(0f, h - cornerLen), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(0f, h), Offset(cornerLen, h), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(0f, h), Offset(0f, h - cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w - cornerLen, h), strokeW, cap = StrokeCap.Round)
-                            drawLine(cColor, androidx.compose.ui.geometry.Offset(w, h), androidx.compose.ui.geometry.Offset(w, h - cornerLen), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(w, h), Offset(w - cornerLen, h), strokeW, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(w, h), Offset(w, h - cornerLen), strokeW, cap = StrokeCap.Round)
 
-                            // Crisp scanning beam
-                            val laserY = h * laserOffset
+                            // Optical HDR scanning beam + atmospheric bloom ribbon
+                            val laserY = h * laserOffsetState.value
+                            val haloHalf = 10.dp.toPx()
+                            val padX = 8.dp.toPx()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        frameColor.copy(alpha = 0.24f),
+                                        Color.Transparent
+                                    ),
+                                    startY = laserY - haloHalf,
+                                    endY = laserY + haloHalf
+                                ),
+                                topLeft = Offset(padX, (laserY - haloHalf).coerceAtLeast(0f)),
+                                size = Size((w - padX * 2f).coerceAtLeast(0f), haloHalf * 2f)
+                            )
                             drawLine(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        frameColor.copy(alpha = 0.35f),
-                                        frameColor,
-                                        frameColor.copy(alpha = 0.35f),
+                                        frameColor.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.95f),
+                                        frameColor.copy(alpha = 0.45f),
                                         Color.Transparent
                                     )
                                 ),
-                                start = androidx.compose.ui.geometry.Offset(8.dp.toPx(), laserY),
-                                end = androidx.compose.ui.geometry.Offset(w - 8.dp.toPx(), laserY),
-                                strokeWidth = 2.5.dp.toPx(),
+                                start = Offset(padX, laserY),
+                                end = Offset(w - padX, laserY),
+                                strokeWidth = 2.4.dp.toPx(),
                                 cap = StrokeCap.Round
                             )
                         }

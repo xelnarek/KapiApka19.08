@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,14 +16,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,66 +47,82 @@ import kotlin.math.max
 
 /**
  * Ultra-HD OLED Obsidian atmospheric backdrop with subtle corner optical blooms
- * and precision telemetry micro-dots. Zero visual clutter, razor-sharp instrument depth.
+ * and precision telemetry micro-dots. Cached per layout size to keep 60-120fps scrolling
+ * and draw passes free of per-frame Brush/Offset allocations.
  */
 fun Modifier.uhdAmbientBackdrop(
     primaryGlow: Color = NeonB25,
     secondaryGlow: Color = NeonZostaje,
     tertiaryGlow: Color = NeonPaton
-): Modifier = this.drawBehind {
-    drawRect(color = DarkBackground)
-
+): Modifier = this.drawWithCache {
     val maxDim = max(size.width, size.height).coerceAtLeast(1f)
-    // Top-left optical cyan bloom
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(primaryGlow.copy(alpha = 0.085f), Color.Transparent),
-            center = Offset(size.width * 0.12f, size.height * 0.06f),
-            radius = maxDim * 0.65f
-        ),
-        center = Offset(size.width * 0.12f, size.height * 0.06f),
-        radius = maxDim * 0.65f
-    )
-    // Mid-right subtle violet depth bloom
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(tertiaryGlow.copy(alpha = 0.055f), Color.Transparent),
-            center = Offset(size.width * 0.92f, size.height * 0.42f),
-            radius = maxDim * 0.55f
-        ),
-        center = Offset(size.width * 0.92f, size.height * 0.42f),
-        radius = maxDim * 0.55f
-    )
-    // Bottom-left laser emerald bloom
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(secondaryGlow.copy(alpha = 0.06f), Color.Transparent),
-            center = Offset(size.width * 0.22f, size.height * 0.92f),
-            radius = maxDim * 0.6f
-        ),
-        center = Offset(size.width * 0.22f, size.height * 0.92f),
-        radius = maxDim * 0.6f
+
+    val topLeftCenter = Offset(size.width * 0.12f, size.height * 0.06f)
+    val topLeftRadius = maxDim * 0.68f
+    val topLeftBrush = Brush.radialGradient(
+        colors = listOf(primaryGlow.copy(alpha = 0.095f), primaryGlow.copy(alpha = 0.025f), Color.Transparent),
+        center = topLeftCenter,
+        radius = topLeftRadius
     )
 
-    // Precision micro-dot grid (36dp pitch) for HDR cockpit texture
+    val midRightCenter = Offset(size.width * 0.92f, size.height * 0.42f)
+    val midRightRadius = maxDim * 0.56f
+    val midRightBrush = Brush.radialGradient(
+        colors = listOf(tertiaryGlow.copy(alpha = 0.060f), Color.Transparent),
+        center = midRightCenter,
+        radius = midRightRadius
+    )
+
+    val bottomLeftCenter = Offset(size.width * 0.22f, size.height * 0.92f)
+    val bottomLeftRadius = maxDim * 0.62f
+    val bottomLeftBrush = Brush.radialGradient(
+        colors = listOf(secondaryGlow.copy(alpha = 0.065f), Color.Transparent),
+        center = bottomLeftCenter,
+        radius = bottomLeftRadius
+    )
+
+    // Precompute micro-dot grid offsets once per size and render in one drawPoints GPU call
     val stepPx = 36.dp.toPx()
-    val dotRadius = 0.85.dp.toPx()
-    val dotColor = Color.White.copy(alpha = 0.032f)
-    if (stepPx > 4f) {
-        var x = stepPx * 0.5f
-        while (x < size.width) {
-            var y = stepPx * 0.5f
-            while (y < size.height) {
-                drawCircle(color = dotColor, radius = dotRadius, center = Offset(x, y))
-                y += stepPx
+    val dotDiameterPx = 1.7.dp.toPx()
+    val dotColor = Color.White.copy(alpha = 0.036f)
+    val canvasW = size.width
+    val canvasH = size.height
+    val dotOffsets = if (stepPx > 4f) {
+        buildList {
+            var x = stepPx * 0.5f
+            while (x < canvasW) {
+                var y = stepPx * 0.5f
+                while (y < canvasH) {
+                    add(Offset(x, y))
+                    y += stepPx
+                }
+                x += stepPx
             }
-            x += stepPx
+        }
+    } else {
+        emptyList()
+    }
+
+    onDrawBehind {
+        drawRect(color = DarkBackground)
+        drawCircle(brush = topLeftBrush, center = topLeftCenter, radius = topLeftRadius)
+        drawCircle(brush = midRightBrush, center = midRightCenter, radius = midRightRadius)
+        drawCircle(brush = bottomLeftBrush, center = bottomLeftCenter, radius = bottomLeftRadius)
+        if (dotOffsets.isNotEmpty()) {
+            drawPoints(
+                points = dotOffsets,
+                pointMode = PointMode.Points,
+                color = dotColor,
+                strokeWidth = dotDiameterPx,
+                cap = StrokeCap.Round
+            )
         }
     }
 }
 
 /**
- * Machined Obsidian Glass card surface with top optical sheen and vertical specular bevel border.
+ * Machined Obsidian Glass card surface with cached gradients, vertical specular bevel border,
+ * and a razor-sharp top optical edge highlight for premium HDR depth.
  */
 fun Modifier.uhdGlassSurface(
     shape: Shape = RoundedCornerShape(16.dp),
@@ -104,19 +131,20 @@ fun Modifier.uhdGlassSurface(
     borderWidth: Dp = 1.dp
 ): Modifier {
     val topSurface = if (highlighted) {
-        (accentColor ?: NeonB25).copy(alpha = 0.14f)
+        (accentColor ?: NeonB25).copy(alpha = 0.16f)
     } else {
-        SurfaceVariantDark.copy(alpha = 0.72f)
+        SurfaceVariantDark.copy(alpha = 0.74f)
     }
-    val midSurface = if (highlighted) SurfaceVariantDark.copy(alpha = 0.88f) else SurfaceDark
+    val midSurface = if (highlighted) SurfaceVariantDark.copy(alpha = 0.90f) else SurfaceDark
     val bottomSurface = DarkBackgroundElevated
 
     val topBorder = when {
-        highlighted && accentColor != null -> accentColor.copy(alpha = 0.88f)
-        accentColor != null -> accentColor.copy(alpha = 0.52f)
-        else -> Color(0x45FFFFFF)
+        highlighted && accentColor != null -> accentColor.copy(alpha = 0.90f)
+        accentColor != null -> accentColor.copy(alpha = 0.54f)
+        else -> Color(0x4AFFFFFF)
     }
     val bottomBorder = accentColor?.copy(alpha = if (highlighted) 0.36f else 0.18f) ?: BorderDark
+    val rimColor = (accentColor ?: Color.White).copy(alpha = if (highlighted) 0.34f else 0.16f)
 
     return this
         .clip(shape)
@@ -126,11 +154,53 @@ fun Modifier.uhdGlassSurface(
             ),
             shape = shape
         )
+        .drawWithContent {
+            drawContent()
+            // Subtle horizontal optical rim light across the top glass chamfer
+            val inset = 12.dp.toPx().coerceAtMost(size.width * 0.2f)
+            if (size.width > inset * 2f) {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, rimColor, Color.Transparent),
+                        startX = inset,
+                        endX = size.width - inset
+                    ),
+                    start = Offset(inset, 0.75.dp.toPx()),
+                    end = Offset(size.width - inset, 0.75.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
         .border(
             width = borderWidth,
             brush = Brush.verticalGradient(colors = listOf(topBorder, bottomBorder)),
             shape = shape
         )
+}
+
+/**
+ * Tactile spring scale micro-interaction driven strictly inside graphicsLayer
+ * so press feedback adds zero Compose recompositions.
+ */
+fun Modifier.tactilePressScale(
+    interactionSource: InteractionSource,
+    pressedScale: Float = 0.972f
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "tactilePressScale"
+    )
+    this.graphicsLayer {
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
+    }
 }
 
 @Composable

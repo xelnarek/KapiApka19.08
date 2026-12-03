@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,9 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BorderDark
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MetricMonoStyle
 import com.example.ui.theme.NeonB10
@@ -53,9 +56,17 @@ import com.example.ui.theme.SurfaceVariantDark
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val RING_TICK_UNIT_VECTORS: List<Pair<Float, Float>> = (0 until 360 step 45).map { deg ->
+    val rad = Math.toRadians(deg.toDouble())
+    cos(rad).toFloat() to sin(rad).toFloat()
+}
 
 /**
- * Kołowy wskaźnik postępu HUD rysowany na Canvas z animacją sprężynową (spring).
+ * Kołowy wskaźnik postępu HUD rysowany na Canvas z animacją sprężynową (spring),
+ * buforowanymi gradientami i świetlistym punktem wiodącym łuku.
  */
 @Composable
 fun SectorRingGauge(
@@ -68,7 +79,7 @@ fun SectorRingGauge(
     isComplete: Boolean = false
 ) {
     val clamped = progress.coerceIn(0f, 1f)
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = clamped,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -82,77 +93,114 @@ fun SectorRingGauge(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = strokeWidth.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-            val topLeft = Offset(inset, inset)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val strokePx = strokeWidth.toPx()
+                    val inset = strokePx / 2f
+                    val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+                    val topLeft = Offset(inset, inset)
+                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val tickOuter = this.size.minDimension / 2f
+                    val tickInner = tickOuter - 2.2.dp.toPx()
+                    val arcRadius = (this.size.minDimension - strokePx) / 2f
 
-            // Subtelna poświata wewnętrzna dla aktywnego wskaźnika
-            if (animatedProgress > 0f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
+                    val radialGlowBrush = Brush.radialGradient(
                         colors = listOf(
-                            effectiveColor.copy(alpha = if (isComplete) 0.26f else 0.16f),
+                            effectiveColor.copy(alpha = if (isComplete) 0.28f else 0.16f),
                             Color.Transparent
+                        ),
+                        center = center,
+                        radius = tickOuter.coerceAtLeast(1f)
+                    )
+                    // Align gradient seam to -90deg (12 o'clock) by putting identical bright-start/bright-end stops
+                    val arcBrush = Brush.sweepGradient(
+                        0.0f to effectiveColor.copy(alpha = 0.90f),
+                        0.25f to effectiveColor,
+                        0.55f to Color.White.copy(alpha = 0.85f),
+                        0.75f to effectiveColor.copy(alpha = 0.80f),
+                        1.0f to effectiveColor.copy(alpha = 0.90f),
+                        center = center
+                    )
+
+                    val tickLines = RING_TICK_UNIT_VECTORS.map { (c, s) ->
+                        Offset(center.x + tickInner * c, center.y + tickInner * s) to
+                            Offset(center.x + tickOuter * c, center.y + tickOuter * s)
+                    }
+                    val tickStrokePx = 0.9.dp.toPx()
+                    val glowStroke = Stroke(width = strokePx + 3.dp.toPx(), cap = StrokeCap.Round)
+                    val mainStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    val tipOuterRadius = strokePx * 0.95f
+                    val tipCoreRadius = strokePx * 0.42f
+
+                    onDrawBehind {
+                        val animProgress = animatedProgressState.value
+                        if (animProgress > 0f) {
+                            drawCircle(brush = radialGlowBrush, center = center, radius = tickOuter)
+                        }
+
+                        for ((start, end) in tickLines) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.16f),
+                                start = start,
+                                end = end,
+                                strokeWidth = tickStrokePx,
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        drawArc(
+                            color = SurfaceInput,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = mainStroke
                         )
-                    ),
-                    radius = this.size.minDimension / 2f
-                )
-            }
 
-            // Precyzyjne znaczniki stopniowe co 45 stopni
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val tickOuter = this.size.minDimension / 2f
-            val tickInner = tickOuter - 2.2.dp.toPx()
-            for (deg in 0 until 360 step 45) {
-                val rad = Math.toRadians(deg.toDouble())
-                val cos = kotlin.math.cos(rad).toFloat()
-                val sin = kotlin.math.sin(rad).toFloat()
-                drawLine(
-                    color = Color.White.copy(alpha = 0.16f),
-                    start = Offset(center.x + tickInner * cos, center.y + tickInner * sin),
-                    end = Offset(center.x + tickOuter * cos, center.y + tickOuter * sin),
-                    strokeWidth = 0.9.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Tor tła pierścienia
-            drawArc(
-                color = SurfaceInput,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-
-            // Poświata zewnętrzna łuku postępu
-            if (animatedProgress > 0f) {
-                drawArc(
-                    color = effectiveColor.copy(alpha = 0.22f),
-                    startAngle = -90f,
-                    sweepAngle = 360f * animatedProgress,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx + 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(effectiveColor.copy(alpha = 0.72f), effectiveColor, Color.White.copy(alpha = 0.9f), effectiveColor)
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = 360f * animatedProgress,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
-            }
-        }
+                        if (animProgress > 0f) {
+                            val sweepDeg = 360f * animProgress
+                            drawArc(
+                                color = effectiveColor.copy(alpha = 0.24f),
+                                startAngle = -90f,
+                                sweepAngle = sweepDeg,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = glowStroke
+                            )
+                            drawArc(
+                                brush = arcBrush,
+                                startAngle = -90f,
+                                sweepAngle = sweepDeg,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = mainStroke
+                            )
+                            if (animProgress in 0.02f..0.99f) {
+                                val tipRad = Math.toRadians((-90f + sweepDeg).toDouble())
+                                val tipOffset = Offset(
+                                    x = center.x + arcRadius * cos(tipRad).toFloat(),
+                                    y = center.y + arcRadius * sin(tipRad).toFloat()
+                                )
+                                drawCircle(
+                                    color = effectiveColor.copy(alpha = 0.48f),
+                                    radius = tipOuterRadius,
+                                    center = tipOffset
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = tipCoreRadius,
+                                    center = tipOffset
+                                )
+                            }
+                        }
+                    }
+                }
+        )
 
         Text(
             text = centerLabel,
@@ -166,7 +214,7 @@ fun SectorRingGauge(
 }
 
 /**
- * Taktyczne narożniki celownika HUD rysowane na Canvas jako tło dla karty statusu skanu.
+ * Taktyczne narożniki celownika HUD rysowane z cache'owaniem geometrii i gradientu.
  */
 @Composable
 fun HudReticleCornerOverlay(
@@ -175,54 +223,56 @@ fun HudReticleCornerOverlay(
     cornerLength: Dp = 14.dp,
     strokeWidth: Dp = 2.dp
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val len = cornerLength.toPx()
-        val stroke = strokeWidth.toPx()
-        val inset = 6.dp.toPx()
-        val bracketColor = accentColor.copy(alpha = 0.72f)
-        val tickColor = accentColor.copy(alpha = 0.28f)
-
-        // Subtelna poświata wewnętrzna HUD
-        drawRoundRect(
-            brush = Brush.verticalGradient(
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val len = cornerLength.toPx()
+            val stroke = strokeWidth.toPx()
+            val inset = 6.dp.toPx()
+            val bracketColor = accentColor.copy(alpha = 0.74f)
+            val tickColor = accentColor.copy(alpha = 0.30f)
+            val cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+            val innerSize = Size((w - inset * 2).coerceAtLeast(0f), (h - inset * 2).coerceAtLeast(0f))
+            val innerBrush = Brush.verticalGradient(
                 colors = listOf(accentColor.copy(alpha = 0.055f), Color.Transparent)
-            ),
-            topLeft = Offset(inset, inset),
-            size = Size((w - inset * 2).coerceAtLeast(0f), (h - inset * 2).coerceAtLeast(0f)),
-            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-        )
+            )
+            val tickStroke = 1.dp.toPx()
 
-        // Lewy górny
-        drawLine(bracketColor, Offset(inset, inset), Offset(inset + len, inset), stroke, cap = StrokeCap.Round)
-        drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + len), stroke, cap = StrokeCap.Round)
+            onDrawBehind {
+                drawRoundRect(
+                    brush = innerBrush,
+                    topLeft = Offset(inset, inset),
+                    size = innerSize,
+                    cornerRadius = cornerRadius
+                )
 
-        // Prawy górny
-        drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset - len, inset), stroke, cap = StrokeCap.Round)
-        drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset, inset + len), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(inset, inset), Offset(inset + len, inset), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + len), stroke, cap = StrokeCap.Round)
 
-        // Lewy dolny
-        drawLine(bracketColor, Offset(inset, h - inset), Offset(inset + len, h - inset), stroke, cap = StrokeCap.Round)
-        drawLine(bracketColor, Offset(inset, h - inset), Offset(inset, h - inset - len), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset - len, inset), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset, inset + len), stroke, cap = StrokeCap.Round)
 
-        // Prawy dolny
-        drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset - len, h - inset), stroke, cap = StrokeCap.Round)
-        drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - len), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(inset, h - inset), Offset(inset + len, h - inset), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(inset, h - inset), Offset(inset, h - inset - len), stroke, cap = StrokeCap.Round)
 
-        // Środkowe znaczniki osi celownika
-        if (w > len * 3f) {
-            val midX = w / 2f
-            val tickW = 8.dp.toPx()
-            drawLine(tickColor, Offset(midX - tickW, inset), Offset(midX + tickW, inset), 1.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(tickColor, Offset(midX - tickW, h - inset), Offset(midX + tickW, h - inset), 1.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset - len, h - inset), stroke, cap = StrokeCap.Round)
+                drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - len), stroke, cap = StrokeCap.Round)
+
+                if (w > len * 3f) {
+                    val midX = w / 2f
+                    val tickW = 8.dp.toPx()
+                    drawLine(tickColor, Offset(midX - tickW, inset), Offset(midX + tickW, inset), tickStroke, cap = StrokeCap.Round)
+                    drawLine(tickColor, Offset(midX - tickW, h - inset), Offset(midX + tickW, h - inset), tickStroke, cap = StrokeCap.Round)
+                }
+            }
         }
-    }
+    )
 }
 
 /**
  * Wielosegmentowy wykres kołowy (Donut HUD) dla rozkładu wydań na sektory,
- * wraz z legendą i przyjaznym stanem pustym (Empty State) gdy brak wydań.
+ * z poświatą segmentów i płynną animacją wartości bez rekompozycji na klatkę.
  */
 @Composable
 fun ShiftSectorDonutChart(
@@ -230,13 +280,15 @@ fun ShiftSectorDonutChart(
     totalIssued: Int,
     modifier: Modifier = Modifier
 ) {
-    val sectorOrder = listOf(
-        Triple("PATON", NeonPaton, "Paton"),
-        Triple("B25", NeonB25, "B25"),
-        Triple("B10", NeonB10, "B10"),
-        Triple("WC", NeonWc, "WC"),
-        Triple("ZOSTAJE", NeonZostaje, "Zostaje")
-    )
+    val sectorOrder = remember {
+        listOf(
+            Triple("PATON", NeonPaton, "Paton"),
+            Triple("B25", NeonB25, "B25"),
+            Triple("B10", NeonB10, "B10"),
+            Triple("WC", NeonWc, "WC"),
+            Triple("ZOSTAJE", NeonZostaje, "Zostaje")
+        )
+    }
 
     if (totalIssued <= 0) {
         Row(
@@ -282,11 +334,22 @@ fun ShiftSectorDonutChart(
         return
     }
 
-    val animatedFill by animateFloatAsState(
+    val animatedFillState = animateFloatAsState(
         targetValue = 1f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "donutReveal"
     )
+    val animatedIssued by animateIntAsState(
+        targetValue = totalIssued,
+        animationSpec = tween(durationMillis = 360),
+        label = "donutTotalIssued"
+    )
+    val activeSegments = remember(sectorCounts, totalIssued) {
+        sectorOrder.mapNotNull { (key, color, _) ->
+            val count = sectorCounts[key] ?: 0
+            if (count > 0) key to Pair(color, count) else null
+        }
+    }
 
     Row(
         modifier = modifier
@@ -296,13 +359,13 @@ fun ShiftSectorDonutChart(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Pierścień Canvas Donut
         Box(
             modifier = Modifier.size(98.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val strokePx = 12.dp.toPx()
+                val glowStrokePx = strokePx + 4.dp.toPx()
                 val inset = strokePx / 2f
                 val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
                 val topLeft = Offset(inset, inset)
@@ -319,17 +382,22 @@ fun ShiftSectorDonutChart(
 
                 var startAngle = -90f
                 val gapDegrees = 4f
-                val activeSegments = sectorOrder.mapNotNull { (key, color, _) ->
-                    val count = sectorCounts[key] ?: 0
-                    if (count > 0) key to Pair(color, count) else null
-                }
                 val totalGap = if (activeSegments.size > 1) gapDegrees * activeSegments.size else 0f
-                val availableAngle = (360f - totalGap).coerceAtLeast(0f) * animatedFill
+                val availableAngle = (360f - totalGap).coerceAtLeast(0f) * animatedFillState.value
 
                 activeSegments.forEach { (_, pair) ->
                     val (color, count) = pair
                     val sweep = (count.toFloat() / totalIssued.toFloat()) * availableAngle
                     if (sweep > 0.5f) {
+                        drawArc(
+                            color = color.copy(alpha = 0.22f),
+                            startAngle = startAngle,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = glowStrokePx, cap = StrokeCap.Round)
+                        )
                         drawArc(
                             color = color,
                             startAngle = startAngle,
@@ -346,7 +414,7 @@ fun ShiftSectorDonutChart(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "$totalIssued",
+                    text = "$animatedIssued",
                     style = MetricMonoStyle,
                     fontSize = 18.sp,
                     color = TextPrimary
@@ -361,7 +429,6 @@ fun ShiftSectorDonutChart(
             }
         }
 
-        // Legenda sektorów
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp)

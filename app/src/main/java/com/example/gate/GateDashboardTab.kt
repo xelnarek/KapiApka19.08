@@ -30,6 +30,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.HudReticleCornerOverlay
 import com.example.ui.components.SectorRingGauge
+import com.example.ui.components.opticalSweepSheen
 import com.example.ui.components.pulseLoading
+import com.example.ui.components.tactilePressScale
 import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
 
@@ -107,7 +112,7 @@ internal fun GateDashboardTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Hero Banner: KapiKluska Global CFS / Magazyn Czasowego Składowania
-        item(key = "global_hero") {
+        item(key = "global_hero", contentType = "hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,6 +121,7 @@ internal fun GateDashboardTab(
                         accentColor = NeonZostaje,
                         highlighted = true
                     )
+                    .opticalSweepSheen(enabled = true, accentColor = NeonZostaje)
             ) {
                 HudReticleCornerOverlay(
                     accentColor = NeonZostaje,
@@ -270,15 +276,25 @@ internal fun GateDashboardTab(
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "dashboardDevanningProgress"
             )
+            val devanningInteraction = remember { MutableInteractionSource() }
+            val haptic = LocalHapticFeedback.current
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tactilePressScale(devanningInteraction)
                     .uhdGlassSurface(
                         shape = RoundedCornerShape(17.dp),
                         accentColor = NeonZostaje,
                         highlighted = summary.devanningPercent >= 100
                     )
-                    .clickable(onClick = onOpenImportDevanning)
+                    .clickable(
+                        interactionSource = devanningInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenImportDevanning()
+                        }
+                    )
                     .testTag("dashboard_devanning_card")
             ) {
                 Column(
@@ -488,15 +504,25 @@ private fun GlobalKpiTile(
         animationSpec = tween(durationMillis = 300),
         label = "globalKpi_$label"
     )
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .tactilePressScale(interactionSource, pressedScale = 0.955f)
             .uhdGlassSurface(
                 shape = RoundedCornerShape(13.dp),
                 accentColor = accent,
                 highlighted = count > 0
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)

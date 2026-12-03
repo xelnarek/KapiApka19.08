@@ -4,11 +4,13 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
@@ -18,11 +20,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,8 +62,10 @@ import androidx.core.content.ContextCompat
 import com.example.data.FirestoreDatabaseProvider
 import com.example.ui.attemptSilentGoogleSignIn
 import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.opticalSweepSheen
 import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.tactilePressScale
 import com.example.ui.components.uhdAmbientBackdrop
 import com.example.ui.components.uhdGlassSurface
 import com.example.ui.performGoogleSignIn
@@ -128,6 +137,7 @@ fun GateScreen(
     onCloudAccountConnected: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val store = remember(context) { GateStore(context) }
     val syncRepo = remember(context) { GateCloudSyncRepository(context) }
     val scope = rememberCoroutineScope()
@@ -213,6 +223,10 @@ fun GateScreen(
     }
 
     fun emitAudioFeedback(toneKind: String?, speech: String? = null) {
+        when (toneKind?.uppercase(java.util.Locale.US)) {
+            "ERROR", "DUPLICATE" -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            "COMPLETE", "SUCCESS" -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         if (!audioEnabled) return
         if (!toneKind.isNullOrBlank()) onPlayTone?.invoke(toneKind)
         if (!speech.isNullOrBlank()) onSpeak?.invoke(speech)
@@ -1163,6 +1177,19 @@ fun GateScreen(
             }
         }
 
+        BackHandler(
+            enabled = selectedTab != GateTab.DASHBOARD &&
+                scannerTarget == null &&
+                previewPhoto == null &&
+                inspectedTrace == null &&
+                blockDialogUnit == null &&
+                !showGateOnlineUsersDialog
+        ) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (audioEnabled) onPlayTone?.invoke("TAP")
+            selectedTab = GateTab.DASHBOARD
+        }
+
         // Luminous Golden-Amber Telemetry Header Bar (Obsidian + Gold Ultra-HD Finish)
         Box(
             modifier = Modifier
@@ -1180,6 +1207,7 @@ fun GateScreen(
                         )
                     )
                 )
+                .opticalSweepSheen(enabled = true, accentColor = GlobalAmberBright, cycleDurationMillis = 5200)
         )
 
         BoxWithConstraints(
@@ -1200,28 +1228,48 @@ fun GateScreen(
                         rowTabs.forEachIndexed { columnIndex, tab ->
                             val index = rowIndex * columns + columnIndex
                             val isSelected = selectedTab == tab
+                            val tabInteraction = remember(tab) { MutableInteractionSource() }
+                            val tabBgTop by animateColorAsState(
+                                targetValue = if (isSelected) GlobalAmberBright else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "gateTabBgTop_${tab.name}"
+                            )
+                            val tabBgBottom by animateColorAsState(
+                                targetValue = if (isSelected) GlobalAmberGold else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "gateTabBgBottom_${tab.name}"
+                            )
+                            val tabBorderColor by animateColorAsState(
+                                targetValue = if (isSelected) GlobalAmberBright else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "gateTabBorder_${tab.name}"
+                            )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 50.dp)
+                                    .tactilePressScale(tabInteraction, pressedScale = 0.96f)
                                     .clip(RoundedCornerShape(11.dp))
                                     .background(
-                                        if (isSelected) {
-                                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                listOf(GlobalAmberBright, GlobalAmberGold)
-                                            )
-                                        } else {
-                                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                listOf(Color.Transparent, Color.Transparent)
-                                            )
-                                        }
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            listOf(tabBgTop, tabBgBottom)
+                                        )
                                     )
                                     .border(
                                         width = if (isSelected) 1.dp else 0.dp,
-                                        color = if (isSelected) GlobalAmberBright else Color.Transparent,
+                                        color = tabBorderColor,
                                         shape = RoundedCornerShape(11.dp)
                                     )
-                                    .clickable { selectedTab = tab }
+                                    .clickable(
+                                        interactionSource = tabInteraction,
+                                        indication = androidx.compose.foundation.LocalIndication.current
+                                    ) {
+                                        if (selectedTab != tab) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (audioEnabled) onPlayTone?.invoke("TAP")
+                                            selectedTab = tab
+                                        }
+                                    }
                                     .padding(horizontal = 7.dp, vertical = 5.dp)
                                     .testTag("gate_tab_${tab.name.lowercase()}"),
                                 horizontalAlignment = Alignment.Start,
@@ -1254,48 +1302,68 @@ fun GateScreen(
         }
 
         // Persistent section context prevents operators losing orientation after switching tabs.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .uhdGlassSurface(shape = RoundedCornerShape(13.dp), accentColor = GlobalAmberGold)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = selectedTab.title,
-                color = GlobalAmberGold,
-                fontFamily = SpaceGroteskFontFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.4.sp
-            )
-            Text(
-                text = when (selectedTab) {
-                    GateTab.DASHBOARD -> "Podsumowanie operacji • alerty • priorytety zmiany"
-                    GateTab.DELIVERIES -> when (deliveryModeFilter) {
-                        GateDeliveryModeFilter.EXPORT_CFS -> "EKSPORT CFS • przyjęcie, dokumenty i jednostki"
-                        GateDeliveryModeFilter.IMPORT_DEVANNING -> "ROZFORMOWANIA • rozładunek i rejestracja jednostek"
-                        GateDeliveryModeFilter.ALL -> "Rejestr dostaw • eksport i rozformowania"
-                    }
-                    GateTab.DISPATCHES -> "ZAŁADUNKI / WYDANIA • kompletacja, skanowanie i zamknięcie"
-                    GateTab.REGISTRY -> when (registryViewMode) {
-                        GateRegistryViewMode.STOCK_TABLE -> "STANY MAGAZYNOWE • lokalizacja i status każdej jednostki"
-                        GateRegistryViewMode.MOVEMENT_SCHEDULE -> "HARMONOGRAM • rampy, sloty i obciążenie"
-                        GateRegistryViewMode.UNIT_CARDS -> "KARTOTEKA E-BRAMY • szczegóły i identyfikowalność"
-                    }
-                    GateTab.DRIVERS -> "KIEROWCY • odprawa, obecność i obsługa ramp"
-                    GateTab.TEAM_AND_LOG -> "ZESPÓŁ I AUDYT • role, zdarzenia i historia operacji"
-                },
-                color = TextSecondary,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        AnimatedContent(
+            targetState = Triple(selectedTab, deliveryModeFilter, registryViewMode),
+            transitionSpec = {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+            },
+            label = "gateSectionContext"
+        ) { (tabState, delivFilter, regViewMode) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .uhdGlassSurface(shape = RoundedCornerShape(13.dp), accentColor = GlobalAmberGold)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = tabState.title,
+                    color = GlobalAmberGold,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.4.sp
+                )
+                Text(
+                    text = when (tabState) {
+                        GateTab.DASHBOARD -> "Podsumowanie operacji • alerty • priorytety zmiany"
+                        GateTab.DELIVERIES -> when (delivFilter) {
+                            GateDeliveryModeFilter.EXPORT_CFS -> "EKSPORT CFS • przyjęcie, dokumenty i jednostki"
+                            GateDeliveryModeFilter.IMPORT_DEVANNING -> "ROZFORMOWANIA • rozładunek i rejestracja jednostek"
+                            GateDeliveryModeFilter.ALL -> "Rejestr dostaw • eksport i rozformowania"
+                        }
+                        GateTab.DISPATCHES -> "ZAŁADUNKI / WYDANIA • kompletacja, skanowanie i zamknięcie"
+                        GateTab.REGISTRY -> when (regViewMode) {
+                            GateRegistryViewMode.STOCK_TABLE -> "STANY MAGAZYNOWE • lokalizacja i status każdej jednostki"
+                            GateRegistryViewMode.MOVEMENT_SCHEDULE -> "HARMONOGRAM • rampy, sloty i obciążenie"
+                            GateRegistryViewMode.UNIT_CARDS -> "KARTOTEKA E-BRAMY • szczegóły i identyfikowalność"
+                        }
+                        GateTab.DRIVERS -> "KIEROWCY • odprawa, obecność i obsługa ramp"
+                        GateTab.TEAM_AND_LOG -> "ZESPÓŁ I AUDYT • role, zdarzenia i historia operacji"
+                    },
+                    color = TextSecondary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        Box(modifier = Modifier.weight(1f)) {
-            when (selectedTab) {
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                (fadeIn(tween(190)) + slideInHorizontally(tween(210)) { fullW ->
+                    if (forward) (fullW / 18).coerceAtLeast(16) else -(fullW / 18).coerceAtLeast(16)
+                }) togetherWith (fadeOut(tween(130)) + slideOutHorizontally(tween(150)) { fullW ->
+                    if (forward) -(fullW / 24).coerceAtLeast(12) else (fullW / 24).coerceAtLeast(12)
+                })
+            },
+            modifier = Modifier.weight(1f),
+            label = "gateTabContentTransition"
+        ) { currentTab ->
+            when (currentTab) {
                 GateTab.DASHBOARD -> GateDashboardTab(
                     deliveries = deliveries,
                     dispatches = dispatches,

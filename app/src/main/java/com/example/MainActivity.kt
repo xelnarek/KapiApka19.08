@@ -5,6 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +66,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (isLoggedIn) {
-                        if (selectedModule == "GATE") {
+                    AnimatedContent(
+                        targetState = if (isLoggedIn) selectedModule else "LOGIN",
+                        transitionSpec = {
+                            (fadeIn(tween(240)) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            )) togetherWith fadeOut(tween(170))
+                        },
+                        label = "rootWorkspaceTransition"
+                    ) { workspaceState ->
+                        if (workspaceState != "LOGIN") {
+                            if (workspaceState == "GATE") {
                             val gateRolesRev by appViewModel.gateRolesRevision.collectAsState()
                             val activeUser by appViewModel.activeUser.collectAsState()
                             val userEmail by appViewModel.userEmail.collectAsState()
@@ -171,6 +189,7 @@ class MainActivity : ComponentActivity() {
                                 appViewModel.setSavedWorkspaceModule(it)
                             }
                         )
+                    }
                     }
                 }
             }

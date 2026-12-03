@@ -485,6 +485,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // SharedPreferences Persistence for API Keys & Settings
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
     private val credentialVault = com.example.util.CredentialVault(application)
+    private val secureVault = com.example.util.SecureVault(application)
     val devicePresenceId: String by lazy {
         val existing = prefs.getString("device_presence_id", null)?.takeIf { it.isNotBlank() }
         if (existing != null) existing
@@ -597,28 +598,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun secureVaultKeyFor(key: String): String? = when (key) {
+        "gemini_api_key" -> com.example.util.SecureVault.KEY_GEMINI_API
+        "openai_api_key" -> com.example.util.SecureVault.KEY_OPENAI_API
+        "imap_pass" -> com.example.util.SecureVault.KEY_IMAP_PASS
+        else -> null
+    }
+
     private fun readStoredSecret(key: String): String {
-        val encryptedValue = credentialVault.get(key)
-        if (!encryptedValue.isNullOrBlank()) {
-            // The encrypted value is authoritative. Retry cleanup of any legacy plaintext copy.
+        val svKey = secureVaultKeyFor(key)
+        val fromSecure = svKey?.let { secureVault.getSecret(it) }.orEmpty()
+        val fromCredential = credentialVault.get(key).orEmpty()
+        val encryptedValue = fromSecure.ifBlank { fromCredential }
+        if (encryptedValue.isNotBlank()) {
+            if (svKey != null && fromSecure.isBlank()) {
+                secureVault.putSecret(svKey, encryptedValue)
+            }
+            if (fromCredential.isBlank()) {
+                credentialVault.put(key, encryptedValue)
+            }
             prefs.edit().remove(key).commit()
             return encryptedValue
         }
 
         // One-time migration from older app versions that used plaintext SharedPreferences.
         val legacyValue = prefs.getString(key, "") ?: ""
-        if (legacyValue.isNotBlank() && credentialVault.put(key, legacyValue)) {
+        if (legacyValue.isNotBlank() && storeSecret(key, legacyValue)) {
             prefs.edit().remove(key).commit()
         }
-        // Keep the legacy value available to this session if encryption fails; never delete it
-        // until a verified encrypted copy exists.
         return legacyValue
     }
 
     private fun storeSecret(key: String, value: String): Boolean {
-        val stored = credentialVault.put(key, value)
-        if (!stored) return false
-        // Do not report a complete migration if the plaintext preference could not be removed.
+        val svKey = secureVaultKeyFor(key)
+        val storedCredential = credentialVault.put(key, value)
+        val storedSecure = svKey?.let { secureVault.putSecret(it, value) } ?: false
+        if (!storedCredential && !storedSecure) return false
         return prefs.edit().remove(key).commit()
     }
 
@@ -1087,6 +1102,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         addAuditLog("SYSTEM", "Wyczyszczono historię rejestru zdarzeń audytowych.")
     }
 
+    fun playUiTap() {
+        if (!audioEnabled.value) return
+        ttsHelper.playBeepTap()
+    }
+
     fun playGateTone(kind: String) {
         if (!audioEnabled.value) return
         when (kind.uppercase(Locale.US)) {
@@ -1095,6 +1115,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "ERROR" -> ttsHelper.playBeepError()
             "COMPLETE" -> ttsHelper.playBeepComplete()
             "SYNC" -> ttsHelper.playBeepSync()
+            "TAP" -> ttsHelper.playBeepTap()
         }
     }
 

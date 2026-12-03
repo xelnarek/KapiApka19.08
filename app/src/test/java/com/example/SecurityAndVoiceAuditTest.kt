@@ -691,6 +691,26 @@ class SecurityAndVoiceAuditTest {
         org.junit.Assert.assertSame("All modules must use the same Firestore instance.", first, second)
         assertEquals(expectedDatabaseId, com.example.data.FirestoreDatabaseProvider.getActiveDatabaseName(application))
     }
+
+    @Test
+    fun `TextToSpeechHelper synthesizes bounded anti-click PCM studio waveforms for all 6 events`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val helper = com.example.service.TextToSpeechHelper(application)
+        try {
+            val waveforms = helper.synthesizedWaveformsForTest()
+            assertEquals(
+                setOf("SUCCESS", "DUPLICATE", "ERROR", "COMPLETE", "SYNC", "TAP"),
+                waveforms.keys
+            )
+            waveforms.forEach { (kind, samples) ->
+                assertTrue("$kind buffer should not be empty", samples.size >= 1000)
+                assertTrue("$kind start sample should fade in from silence", kotlin.math.abs(samples.first().toInt()) < 30)
+                assertTrue("$kind end sample should fade out to silence", kotlin.math.abs(samples.last().toInt()) < 30)
+                val peak = samples.maxOf { kotlin.math.abs(it.toInt()) }
+                assertTrue("$kind peak ($peak) must have audible signal without digital rail clipping", peak in 5000..31000)
+            }
+        } finally {
+            helper.shutdown()
+        }
+    }
 }
-
-

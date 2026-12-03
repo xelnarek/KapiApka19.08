@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -41,7 +46,9 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.components.HudReticleCornerOverlay
+import com.example.ui.components.opticalSweepSheen
 import com.example.ui.components.pulseLoading
+import com.example.ui.components.tactilePressScale
 import com.example.ui.components.uhdAmbientBackdrop
 import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
@@ -64,6 +71,7 @@ fun LoginScreen(
     onModuleSelected: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -101,11 +109,16 @@ fun LoginScreen(
         if (list.isEmpty()) listOf("Użytkownik", "Użytkownik2") else list
     }
 
+    val moduleAccent by animateColorAsState(
+        targetValue = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+        animationSpec = tween(260),
+        label = "loginModuleAccent"
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
             .uhdAmbientBackdrop(
-                primaryGlow = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+                primaryGlow = moduleAccent,
                 secondaryGlow = NeonB25,
                 tertiaryGlow = NeonPaton
             )
@@ -118,9 +131,10 @@ fun LoginScreen(
                 .widthIn(max = 430.dp)
                 .uhdGlassSurface(
                     shape = RoundedCornerShape(26.dp),
-                    accentColor = if (selectedModule == "GATE") NeonZostaje else NeonB25,
+                    accentColor = moduleAccent,
                     highlighted = true
                 )
+                .opticalSweepSheen(enabled = true, accentColor = moduleAccent, cycleDurationMillis = 5200)
         ) {
             HudReticleCornerOverlay(
                 accentColor = if (selectedModule == "GATE") NeonZostaje else NeonB25,
@@ -230,11 +244,19 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val gateInteraction = remember { MutableInteractionSource() }
+                val paczkiInteraction = remember { MutableInteractionSource() }
                 Button(
-                    onClick = { onModuleSelected("GATE") },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.playUiTap()
+                        onModuleSelected("GATE")
+                    },
+                    interactionSource = gateInteraction,
                     modifier = Modifier
                         .weight(1f)
                         .height(58.dp)
+                        .tactilePressScale(gateInteraction, pressedScale = 0.96f)
                         .testTag("login_module_gate"),
                     shape = RoundedCornerShape(13.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -248,10 +270,16 @@ fun LoginScreen(
                     }
                 }
                 Button(
-                    onClick = { onModuleSelected("PACZKI") },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.playUiTap()
+                        onModuleSelected("PACZKI")
+                    },
+                    interactionSource = paczkiInteraction,
                     modifier = Modifier
                         .weight(1f)
                         .height(58.dp)
+                        .tactilePressScale(paczkiInteraction, pressedScale = 0.96f)
                         .testTag("login_module_paczki"),
                     shape = RoundedCornerShape(13.dp),
                     colors = ButtonDefaults.buttonColors(

@@ -43,7 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,8 +62,10 @@ import com.example.ui.components.AuditLogDialog
 import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.SectorRingGauge
 import com.example.ui.components.ZebraPrinterConfigDialog
+import com.example.ui.components.opticalSweepSheen
 import com.example.ui.components.pulseLoading
 import com.example.ui.components.shimmerLoading
+import com.example.ui.components.tactilePressScale
 import com.example.ui.components.uhdAmbientBackdrop
 import com.example.ui.components.uhdGlassSurface
 import com.example.ui.theme.*
@@ -205,6 +210,7 @@ fun SectorWidgetPanel(viewModel: AppViewModel, onClose: (() -> Unit)? = null) {
 fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showSectorWidget by remember { mutableStateOf(false) }
     var showAuditLogDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -634,7 +640,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.dp)
+                            .height(2.5.dp)
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
@@ -646,6 +652,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     )
                                 )
                             )
+                            .opticalSweepSheen(enabled = true, accentColor = telemetryLineColor, cycleDurationMillis = 5200)
                     )
 
                     // TOP NAVIGATION TABS (Ultra-HD Scrollable Architectural Dock on Mobile, Full-Width on Tablet)
@@ -701,6 +708,7 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                     label = "TabText"
                                 )
 
+                                val tabInteraction = remember(screen.route) { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
                                         .then(
@@ -708,10 +716,18 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                             else Modifier.defaultMinSize(minWidth = 82.dp)
                                         )
                                         .fillMaxHeight()
+                                        .tactilePressScale(tabInteraction, pressedScale = 0.95f)
                                         .clip(RoundedCornerShape(11.dp))
                                         .background(animatedBgColor)
                                         .border(BorderStroke(1.dp, animatedBorderColor), RoundedCornerShape(11.dp))
-                                        .clickable {
+                                        .clickable(
+                                            interactionSource = tabInteraction,
+                                            indication = androidx.compose.foundation.LocalIndication.current
+                                        ) {
+                                            if (currentRoute != screen.route) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.playUiTap()
+                                            }
                                             navController.navigate(screen.route) {
                                                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                                                 launchSingleTop = true
@@ -1127,11 +1143,21 @@ private fun HeaderActionButton(
     activeColor: Color,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
     Box(
         modifier = Modifier
             .size(48.dp)
+            .tactilePressScale(interactionSource, pressedScale = 0.90f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(

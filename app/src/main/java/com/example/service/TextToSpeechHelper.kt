@@ -13,8 +13,10 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,8 +29,10 @@ import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 
 class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
@@ -40,9 +44,13 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val audioTrackLock = Any()
+    private var activeAudioTrack: AudioTrack? = null
+    private var activeToneReleaseJob: Job? = null
+
     private var toneGenerator: ToneGenerator? = try {
         ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         try {
             ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
         } catch (_: Exception) {
@@ -55,15 +63,27 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
-    // Pre-computed high-fidelity PCM audio buffers for instant zero-latency feedback
+    // Pre-computed high-fidelity studio PCM audio buffers for zero-latency feedback
     private val successPcmBuffer: ShortArray by lazy { generateSuccessPcm() }
     private val duplicatePcmBuffer: ShortArray by lazy { generateDuplicatePcm() }
     private val errorPcmBuffer: ShortArray by lazy { generateErrorPcm() }
     private val completePcmBuffer: ShortArray by lazy { generateCompletePcm() }
     private val syncPcmBuffer: ShortArray by lazy { generateSyncPcm() }
+    private val tapPcmBuffer: ShortArray by lazy { generateTapPcm() }
 
     init {
         initTtsEngine()
+        // Pre-warm all PCM synthesis buffers on background IO thread so first scan has 0ms latency
+        ioScope.launch {
+            runCatching {
+                successPcmBuffer
+                duplicatePcmBuffer
+                errorPcmBuffer
+                completePcmBuffer
+                syncPcmBuffer
+                tapPcmBuffer
+            }
+        }
     }
 
     private fun initTtsEngine() {
@@ -121,8 +141,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
     /**
      * SUKCES / PRZYJĘCIE (Accepted / Zostaje / Sektor)
-     * "Optic Crystal Triad" - Luksusowy, trójtonowy wznoszący akord dzwonkowy (F#6 -> B6 -> D#7).
-     * Wyjątkowo czysty, przestrzenny i natychmiastowo potwierdzający poprawny skan.
+     * "Optic Crystal Triad" - Luksusowy, trójtonowy akord z nakładającym się pogłosem (F#6 -> B6 -> D#7).
      */
     fun playBeepSuccess() {
         playPcmTone(successPcmBuffer) {
@@ -137,14 +156,13 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
     /**
      * DUPLIKAT (Paczka już wydana / Skan powtórzony)
      * "Radar Double-Chirp Alert" - Dynamiczny, dwustopniowy impuls sonarowy (1318 Hz -> 1046 Hz x2).
-     * Rytmiczny sygnał ostrzegawczy z wyraźną przerwą, jednoznacznie informujący o powtórce.
      */
     fun playBeepDuplicate() {
         playPcmTone(duplicatePcmBuffer) {
             ioScope.launch {
                 try {
                     toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 70)
-                    kotlinx.coroutines.delay(100)
+                    delay(100)
                     toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 70)
                 } catch (_: Exception) {
                     try { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 60) } catch (_: Exception) {}
@@ -155,8 +173,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
     /**
      * BŁĄD / BRAK W BAZIE / ODRZUCENIE
-     * "Sub-Industrial Rejection Clunk" - Masywny, dwutaktowy niski ton z basowym zjazdem (293Hz/207Hz -> 90Hz).
-     * Bezdyskusyjny, niski i wyrazisty sygnał odrzucenia (Access Denied).
+     * "Sub-Industrial Rejection Clunk" - Dwutaktowy niski ton z ciepłą saturacją (293Hz/207Hz -> 90Hz).
      */
     fun playBeepError() {
         playPcmTone(errorPcmBuffer) {
@@ -170,7 +187,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
     /**
      * KOMPLET / ZAMKNIĘCIE KONTENERA / RAPORT 100%
-     * "Emerald Resolution Quad" - Czterotonowy akord domknięcia (F#6 -> A#6 -> C#7 -> F#7).
+     * "Emerald Resolution Quad" - Czterotonowy akord harmoniczny z nakładającym się wybrzmieniem.
      */
     fun playBeepComplete() {
         playPcmTone(completePcmBuffer) {
@@ -184,7 +201,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
 
     /**
      * SYNCHRONIZACJA CHMURY / POŁĄCZENIE LIVE
-     * "Soft Telemetry Ping" - Subtelny dwutonowy impuls potwierdzenia chmury.
+     * "Soft Telemetry Ping" - Przestrzenny dwutonowy impuls potwierdzenia chmury.
      */
     fun playBeepSync() {
         playPcmTone(syncPcmBuffer) {
@@ -194,11 +211,40 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         }
     }
 
-    private fun playPcmTone(samples: ShortArray, fallback: () -> Unit) {
+    /**
+     * MIKRO-KLIK TAKTYCZNY UI (Zmiana zakładki / przełączniki / akcje HUD)
+     * "Precision Glass Tick" - Ultra-krótki (32ms) impuls o wysokiej czystości bez nachodzenia na skany.
+     */
+    fun playBeepTap() {
+        playPcmTone(tapPcmBuffer, allowOverrideByPrevious = false) {
+            try {
+                toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 28)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun releaseActiveAudioTrackLocked() {
+        activeToneReleaseJob?.cancel()
+        activeToneReleaseJob = null
+        activeAudioTrack?.let { prev ->
+            runCatching { prev.pause() }
+            runCatching { prev.flush() }
+            runCatching { prev.stop() }
+            runCatching { prev.release() }
+        }
+        activeAudioTrack = null
+    }
+
+    private fun playPcmTone(
+        samples: ShortArray,
+        allowOverrideByPrevious: Boolean = true,
+        fallback: () -> Unit
+    ) {
         ioScope.launch {
             var played = false
+            var createdTrack: AudioTrack? = null
             try {
-                val audioTrack = AudioTrack.Builder()
+                val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -208,7 +254,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(44100)
+                            .setSampleRate(SAMPLE_RATE)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build()
                     )
@@ -216,17 +262,33 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
 
-                audioTrack.write(samples, 0, samples.size)
-                audioTrack.play()
-                played = true
+                createdTrack = track
+                track.write(samples, 0, samples.size)
 
-                val durationMs = (samples.size.toDouble() / 44100.0 * 1000).toLong() + 50
-                kotlinx.coroutines.delay(durationMs)
-                try {
-                    audioTrack.stop()
-                    audioTrack.release()
-                } catch (_: Exception) {}
+                val durationMs = (samples.size.toDouble() / SAMPLE_RATE * 1000.0).toLong() + 45L
+                synchronized(audioTrackLock) {
+                    if (!allowOverrideByPrevious && activeAudioTrack != null) {
+                        // Do not cut off an important scan/error chime with a tiny UI tap
+                        runCatching { track.release() }
+                        createdTrack = null
+                        played = true
+                        return@synchronized
+                    }
+                    releaseActiveAudioTrackLocked()
+                    activeAudioTrack = track
+                    track.play()
+                    played = true
+                    activeToneReleaseJob = ioScope.launch {
+                        delay(durationMs)
+                        synchronized(audioTrackLock) {
+                            if (activeAudioTrack === track) {
+                                releaseActiveAudioTrackLocked()
+                            }
+                        }
+                    }
+                }
             } catch (e: Exception) {
+                createdTrack?.let { runCatching { it.release() } }
                 Log.w("AudioEngine", "AudioTrack play failed, fallback triggered: ${e.message}")
             }
 
@@ -236,189 +298,215 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         }
     }
 
-    // 1. Studio Synthesizer: Optic Crystal Triad (F#6 1480Hz -> B6 1975Hz -> D#7 2489Hz + Shimmer)
-    private fun generateSuccessPcm(): ShortArray {
-        val sampleRate = 44100
-        val totalDurationMs = 150
-        val totalSamples = (sampleRate * totalDurationMs / 1000)
-        val buffer = ShortArray(totalSamples)
+    private fun softMaster(rawSample: Double, edgeFade: Double, gain: Double): Short {
+        val shaped = tanh(rawSample * 1.15) / TANH_NORM
+        val scaled = (shaped * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * gain
+        return scaled.toInt().toShort()
+    }
 
-        val tNote1 = (sampleRate * 0.035).toInt() // 0-35ms
-        val tNote2 = (sampleRate * 0.070).toInt() // 35-70ms
+    private fun raisedCosineEdgeFade(index: Int, totalSamples: Int, fadeInSamples: Int, fadeOutSamples: Int): Double =
+        when {
+            index < fadeInSamples -> 0.5 * (1.0 - cos(PI * index / fadeInSamples))
+            index > totalSamples - fadeOutSamples -> {
+                val rem = (totalSamples - index).coerceAtLeast(0)
+                0.5 * (1.0 - cos(PI * rem / fadeOutSamples))
+            }
+            else -> 1.0
+        }
+
+    // 1. Studio Synthesizer: Optic Crystal Triad with overlapping harmonic shimmer
+    private fun generateSuccessPcm(): ShortArray {
+        val totalDurationMs = 175
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
+        val buffer = ShortArray(totalSamples)
+        val notes = doubleArrayOf(1479.98, 1975.53, 2489.02) // F#6, B6, D#7
+        val onsets = intArrayOf(0, (SAMPLE_RATE * 0.036).toInt(), (SAMPLE_RATE * 0.072).toInt())
+        val attackSamples = (SAMPLE_RATE * 0.004).toInt()
+        val fadeIn = (SAMPLE_RATE * 0.003).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.012).toInt()
 
         for (i in 0 until totalSamples) {
-            val t = i.toDouble() / sampleRate
-            val sampleVal: Double = when {
-                i < tNote1 -> {
-                    // Note 1: F#6 (1480 Hz) with soft bell attack
-                    val localT = t
-                    val env = minOf(1.0, i / (sampleRate * 0.004)) * exp(-localT * 6.0)
-                    val fundamental = sin(2.0 * PI * 1480.0 * localT)
-                    val harmonic = 0.20 * sin(2.0 * PI * 2960.0 * localT)
-                    (fundamental + harmonic) * env
-                }
-                i < tNote2 -> {
-                    // Note 2: B6 (1975 Hz)
-                    val localT = (i - tNote1).toDouble() / sampleRate
-                    val env = minOf(1.0, (i - tNote1) / (sampleRate * 0.004)) * exp(-localT * 8.0)
-                    val fundamental = sin(2.0 * PI * 1975.0 * localT)
-                    val harmonic = 0.25 * sin(2.0 * PI * 3950.0 * localT)
-                    (fundamental + harmonic) * env
-                }
-                else -> {
-                    // Note 3: D#7 (2489 Hz) resolving + crystal shimmer F#7 (2960 Hz)
-                    val localT = (i - tNote2).toDouble() / sampleRate
-                    val env = minOf(1.0, (i - tNote2) / (sampleRate * 0.005)) * exp(-localT * 16.0)
-                    val fundamental = 0.85 * sin(2.0 * PI * 2489.0 * localT)
-                    val shimmer = 0.25 * sin(2.0 * PI * 2960.0 * localT)
-                    val highSparkle = 0.10 * sin(2.0 * PI * 4978.0 * localT)
-                    (fundamental + shimmer + highSparkle) * env
+            var mix = 0.0
+            for (n in notes.indices) {
+                val onset = onsets[n]
+                if (i >= onset) {
+                    val localSamples = i - onset
+                    val localT = localSamples.toDouble() / SAMPLE_RATE
+                    val decay = if (n == notes.lastIndex) 13.0 else 18.0
+                    val env = minOf(1.0, localSamples.toDouble() / attackSamples) * exp(-localT * decay)
+                    val freq = notes[n]
+                    val voice = 0.72 * sin(2.0 * PI * freq * localT) +
+                        0.20 * sin(2.0 * PI * freq * 2.0 * localT) +
+                        (if (n == notes.lastIndex) 0.12 * sin(2.0 * PI * 2959.96 * localT) else 0.0)
+                    mix += voice * env * (if (n == notes.lastIndex) 0.90 else 0.65)
                 }
             }
-            val edgeFade = when {
-                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
-                i > totalSamples - (sampleRate * 0.005) -> (totalSamples - i).toDouble() / (sampleRate * 0.005)
-                else -> 1.0
-            }
-            buffer[i] = ((sampleVal * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.92).toInt().toShort()
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(mix * 0.68, edgeFade, 0.90)
         }
         return buffer
     }
 
     // 2. Studio Synthesizer: Radar Double-Chirp Alert (1318Hz -> 1046Hz pitch drop x2)
     private fun generateDuplicatePcm(): ShortArray {
-        val sampleRate = 44100
-        val totalDurationMs = 180
-        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val totalDurationMs = 190
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
         val buffer = ShortArray(totalSamples)
 
-        val pulse1End = (sampleRate * 0.055).toInt()
-        val pauseEnd = (sampleRate * 0.095).toInt()
+        val pulse1End = (SAMPLE_RATE * 0.056).toInt()
+        val pauseEnd = (SAMPLE_RATE * 0.098).toInt()
+        val attack = SAMPLE_RATE * 0.004
+        val fadeIn = (SAMPLE_RATE * 0.003).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.008).toInt()
 
         for (i in 0 until totalSamples) {
             val sampleVal: Double = when {
                 i < pulse1End -> {
-                    // Chirp 1: 1318 Hz sliding down to 1046 Hz
                     val progress = i.toDouble() / pulse1End
-                    val freq = 1318.0 - (272.0 * progress)
-                    val localT = i.toDouble() / sampleRate
-                    val env = minOf(1.0, i / (sampleRate * 0.004)) * (1.0 - progress * 0.4)
-                    val tone = 0.85 * sin(2.0 * PI * freq * localT) + 0.15 * sin(2.0 * PI * freq * 2.0 * localT)
-                    tone * env
+                    val freq = 1318.5 - (272.0 * progress)
+                    val localT = i.toDouble() / SAMPLE_RATE
+                    val env = minOf(1.0, i / attack) * (1.0 - progress * 0.42)
+                    (0.82 * sin(2.0 * PI * freq * localT) + 0.18 * sin(2.0 * PI * freq * 2.0 * localT)) * env
                 }
                 i < pauseEnd -> 0.0
                 else -> {
-                    // Chirp 2: Second distinct warning pulse with resonance
-                    val remain = totalSamples - pauseEnd
-                    val progress = (i - pauseEnd).toDouble() / remain
-                    val freq = 1318.0 - (272.0 * progress)
-                    val localT = (i - pauseEnd).toDouble() / sampleRate
-                    val env = minOf(1.0, (i - pauseEnd) / (sampleRate * 0.004)) * (1.0 - progress)
-                    val tone = 0.85 * sin(2.0 * PI * freq * localT) + 0.20 * sin(2.0 * PI * freq * 2.0 * localT)
-                    tone * env
+                    val remain = (totalSamples - pauseEnd).coerceAtLeast(1)
+                    val localSamples = i - pauseEnd
+                    val progress = localSamples.toDouble() / remain
+                    val freq = 1318.5 - (272.0 * progress)
+                    val localT = localSamples.toDouble() / SAMPLE_RATE
+                    val env = minOf(1.0, localSamples / attack) * (1.0 - progress)
+                    (0.80 * sin(2.0 * PI * freq * localT) + 0.22 * sin(2.0 * PI * freq * 2.0 * localT)) * env
                 }
             }
-            val edgeFade = when {
-                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
-                i > totalSamples - (sampleRate * 0.005) -> (totalSamples - i).toDouble() / (sampleRate * 0.005)
-                else -> 1.0
-            }
-            buffer[i] = ((sampleVal * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.92).toInt().toShort()
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(sampleVal, edgeFade, 0.90)
         }
         return buffer
     }
 
     // 3. Studio Synthesizer: Sub-Industrial Rejection Clunk (293Hz/207Hz tritone dissonance -> 90Hz sub-bass)
     private fun generateErrorPcm(): ShortArray {
-        val sampleRate = 44100
-        val totalDurationMs = 230
-        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val totalDurationMs = 240
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
         val buffer = ShortArray(totalSamples)
 
-        val splitPoint = (sampleRate * 0.080).toInt() // 80ms transient, 150ms bass drop
+        val splitPoint = (SAMPLE_RATE * 0.082).toInt()
+        val attack = SAMPLE_RATE * 0.005
+        val fadeIn = (SAMPLE_RATE * 0.003).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.010).toInt()
 
         for (i in 0 until totalSamples) {
             val sampleVal: Double = if (i < splitPoint) {
-                // Stage 1: Harsh tritone chord (293 Hz [D4] + 207 Hz [G#3]) - authoritative alert punch
-                val localT = i.toDouble() / sampleRate
+                val localT = i.toDouble() / SAMPLE_RATE
                 val progress = i.toDouble() / splitPoint
-                val env = minOf(1.0, i / (sampleRate * 0.005)) * (1.0 - progress * 0.3)
-                val tone1 = 0.55 * sin(2.0 * PI * 293.0 * localT)
-                val tone2 = 0.45 * sin(2.0 * PI * 207.0 * localT) // tritone dissonance
-                val harmonic = 0.20 * sin(2.0 * PI * 586.0 * localT)
+                val env = minOf(1.0, i / attack) * (1.0 - progress * 0.30)
+                val tone1 = 0.54 * sin(2.0 * PI * 293.66 * localT)
+                val tone2 = 0.44 * sin(2.0 * PI * 207.65 * localT)
+                val harmonic = 0.18 * sin(2.0 * PI * 587.33 * localT)
                 (tone1 + tone2 + harmonic) * env
             } else {
-                // Stage 2: Heavy sub-bass slide 185 Hz -> 90 Hz
-                val remain = totalSamples - splitPoint
-                val progress = (i - splitPoint).toDouble() / remain
-                val localT = (i - splitPoint).toDouble() / sampleRate
+                val remain = (totalSamples - splitPoint).coerceAtLeast(1)
+                val localSamples = i - splitPoint
+                val progress = localSamples.toDouble() / remain
+                val localT = localSamples.toDouble() / SAMPLE_RATE
                 val freq = 185.0 - (95.0 * progress)
-                val env = minOf(1.0, (i - splitPoint) / (sampleRate * 0.005)) * (1.0 - progress)
-                val subBass = 0.70 * sin(2.0 * PI * freq * localT)
-                val satHarmonic = 0.30 * sin(2.0 * PI * freq * 2.0 * localT)
+                val env = minOf(1.0, localSamples / attack) * (1.0 - progress)
+                val subBass = 0.68 * sin(2.0 * PI * freq * localT)
+                val satHarmonic = 0.28 * sin(2.0 * PI * freq * 2.0 * localT)
                 (subBass + satHarmonic) * env
             }
-            val edgeFade = when {
-                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
-                i > totalSamples - (sampleRate * 0.005) -> (totalSamples - i).toDouble() / (sampleRate * 0.005)
-                else -> 1.0
-            }
-            buffer[i] = ((sampleVal * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.92).toInt().toShort()
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(sampleVal, edgeFade, 0.90)
         }
         return buffer
     }
 
-    // 4. Studio Synthesizer: Emerald Resolution Quad (F#6 -> A#6 -> C#7 -> F#7) for Container Complete / Report 100%
+    // 4. Studio Synthesizer: Emerald Resolution Quad (F#6 -> A#6 -> C#7 -> F#7) with lush overlapping sustain
     private fun generateCompletePcm(): ShortArray {
-        val sampleRate = 44100
-        val totalDurationMs = 240
-        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val totalDurationMs = 280
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
         val buffer = ShortArray(totalSamples)
-        val notes = doubleArrayOf(1480.0, 1865.0, 2217.0, 2960.0)
-        val stepSamples = totalSamples / notes.size
+        val notes = doubleArrayOf(1479.98, 1864.66, 2217.46, 2959.96)
+        val stepSamples = (SAMPLE_RATE * 0.052).toInt()
+        val attack = SAMPLE_RATE * 0.004
+        val fadeIn = (SAMPLE_RATE * 0.003).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.016).toInt()
 
         for (i in 0 until totalSamples) {
-            val idx = (i / stepSamples).coerceIn(0, notes.lastIndex)
-            val localSamples = i - (idx * stepSamples)
-            val localT = localSamples.toDouble() / sampleRate
-            val freq = notes[idx]
-            val decay = if (idx == notes.lastIndex) 9.0 else 12.0
-            val env = minOf(1.0, localSamples / (sampleRate * 0.004)) * exp(-localT * decay)
-            val fundamental = 0.80 * sin(2.0 * PI * freq * localT)
-            val harmonic = 0.20 * sin(2.0 * PI * freq * 2.0 * localT)
-            val edgeFade = when {
-                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
-                i > totalSamples - (sampleRate * 0.006) -> (totalSamples - i).toDouble() / (sampleRate * 0.006)
-                else -> 1.0
+            var mix = 0.0
+            for (n in notes.indices) {
+                val onset = n * stepSamples
+                if (i >= onset) {
+                    val localSamples = i - onset
+                    val localT = localSamples.toDouble() / SAMPLE_RATE
+                    val decay = if (n == notes.lastIndex) 9.5 else 15.0
+                    val env = minOf(1.0, localSamples / attack) * exp(-localT * decay)
+                    val freq = notes[n]
+                    val voice = 0.78 * sin(2.0 * PI * freq * localT) + 0.22 * sin(2.0 * PI * freq * 2.0 * localT)
+                    mix += voice * env * (if (n == notes.lastIndex) 0.92 else 0.62)
+                }
             }
-            buffer[i] = (((fundamental + harmonic) * env * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.90).toInt().toShort()
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(mix * 0.62, edgeFade, 0.90)
         }
         return buffer
     }
 
-    // 5. Studio Synthesizer: Soft Telemetry Cloud Sync Ping (1174 Hz -> 1760 Hz)
+    // 5. Studio Synthesizer: Soft Telemetry Cloud Sync Ping (D6 -> A6 with overlapping bloom)
     private fun generateSyncPcm(): ShortArray {
-        val sampleRate = 44100
-        val totalDurationMs = 120
-        val totalSamples = (sampleRate * totalDurationMs / 1000)
+        val totalDurationMs = 140
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
         val buffer = ShortArray(totalSamples)
-        val split = totalSamples / 2
+        val onset2 = (SAMPLE_RATE * 0.048).toInt()
+        val attack = SAMPLE_RATE * 0.004
+        val fadeIn = (SAMPLE_RATE * 0.003).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.010).toInt()
 
         for (i in 0 until totalSamples) {
-            val freq = if (i < split) 1174.66 else 1760.0
-            val localSamples = if (i < split) i else (i - split)
-            val localT = localSamples.toDouble() / sampleRate
-            val env = minOf(1.0, localSamples / (sampleRate * 0.004)) * exp(-localT * 16.0)
-            val sampleVal = (0.85 * sin(2.0 * PI * freq * localT) + 0.15 * sin(2.0 * PI * freq * 2.0 * localT)) * env
-            val edgeFade = when {
-                i < (sampleRate * 0.003) -> i.toDouble() / (sampleRate * 0.003)
-                i > totalSamples - (sampleRate * 0.004) -> (totalSamples - i).toDouble() / (sampleRate * 0.004)
-                else -> 1.0
+            val t1 = i.toDouble() / SAMPLE_RATE
+            var mix = (0.85 * sin(2.0 * PI * 1174.66 * t1) + 0.15 * sin(2.0 * PI * 2349.32 * t1)) *
+                minOf(1.0, i / attack) * exp(-t1 * 18.0) * 0.7
+            if (i >= onset2) {
+                val ls2 = i - onset2
+                val t2 = ls2.toDouble() / SAMPLE_RATE
+                mix += (0.84 * sin(2.0 * PI * 1760.0 * t2) + 0.16 * sin(2.0 * PI * 3520.0 * t2)) *
+                    minOf(1.0, ls2 / attack) * exp(-t2 * 14.0) * 0.85
             }
-            buffer[i] = ((sampleVal * edgeFade).coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.82).toInt().toShort()
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(mix * 0.75, edgeFade, 0.82)
         }
         return buffer
     }
+
+    // 6. Studio Synthesizer: Precision Tactile UI Micro-Tick (32ms crisp crystal tick)
+    private fun generateTapPcm(): ShortArray {
+        val totalDurationMs = 32
+        val totalSamples = SAMPLE_RATE * totalDurationMs / 1000
+        val buffer = ShortArray(totalSamples)
+        val fadeIn = (SAMPLE_RATE * 0.002).toInt()
+        val fadeOut = (SAMPLE_RATE * 0.008).toInt()
+
+        for (i in 0 until totalSamples) {
+            val progress = i.toDouble() / totalSamples
+            val localT = i.toDouble() / SAMPLE_RATE
+            val freq = 1880.0 + (620.0 * progress)
+            val env = exp(-localT * 68.0)
+            val sample = (0.82 * sin(2.0 * PI * freq * localT) + 0.18 * sin(2.0 * PI * freq * 1.5 * localT)) * env
+            val edgeFade = raisedCosineEdgeFade(i, totalSamples, fadeIn, fadeOut)
+            buffer[i] = softMaster(sample, edgeFade, 0.42)
+        }
+        return buffer
+    }
+
+    internal fun synthesizedWaveformsForTest(): Map<String, ShortArray> = mapOf(
+        "SUCCESS" to successPcmBuffer,
+        "DUPLICATE" to duplicatePcmBuffer,
+        "ERROR" to errorPcmBuffer,
+        "COMPLETE" to completePcmBuffer,
+        "SYNC" to syncPcmBuffer,
+        "TAP" to tapPcmBuffer
+    )
 
     internal fun shouldPreferOnlineTts(ttsMode: String, openAiKey: String): Boolean {
         return ttsMode.trim().equals("ONLINE", ignoreCase = true) && cleanApiKey(openAiKey).isNotBlank()
@@ -601,9 +689,7 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         val longMode = voiceMode == "long"
         val uppercase = text.uppercase(Locale.getDefault())
 
-        // Specific phrase handlers for perfect Polish grammar
         return when {
-            // Sector confirmations
             uppercase == "SEKTOR PATON" || uppercase == "PATON" ->
                 if (longMode) "Sektor Paton, przesyłka skierowana do wywozu" else "Sektor Paton"
             uppercase == "SEKTOR B25" || uppercase == "B25" ->
@@ -613,7 +699,6 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase == "SEKTOR WC" || uppercase == "WC" ->
                 if (longMode) "Sektor Wu Ce, przesyłka skierowana do wywozu" else "Sektor Wu Ce"
 
-            // Status transitions
             uppercase.contains("PRZYJĘTO PRZESYŁKĘ NA STAN") || (uppercase.contains("ZOSTAJE") && uppercase.contains("PRZYJĘTO")) ->
                 if (longMode) "Przyjęto przesyłkę na stan magazynowy, status zostaje" else "Przyjęto: Zostaje"
             uppercase.contains("PACZKA W OCZEKIWANIU") || uppercase.contains("WPROWADZONO W OCZEKIWANIE") || uppercase.contains("DODANO PRZESYŁKĘ W OCZEKIWANIE") ->
@@ -621,7 +706,6 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("PACZKA JUŻ NA STANIE") || uppercase.contains("PONOWNE SKANOWANIE") ->
                 if (longMode) "Przesyłka znajduje się już na stanie fizycznym magazynu" else "Paczka na stanie"
 
-            // Errors & Warnings
             uppercase.contains("BŁĄD FORMATU AWB") || uppercase.contains("BŁĘDNA DŁUGOŚĆ") ->
                 if (longMode) "Błąd formatu listu przewozowego. Wymagany numer DHL lub FedEx" else "Błąd formatu AWB"
             uppercase.contains("BRAK PRZESYŁKI W BAZIE") || uppercase.contains("BRAK PACZKI W BAZIE") ->
@@ -631,7 +715,6 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("BRAK WYZNACZONEGO SEKTORA") || uppercase.contains("BRAK WYZNACZONEGO SEKTOA") || uppercase.contains("BRAK WYWOZU") ->
                 if (longMode) "Przesyłka na stanie magazynowym. Brak wyznaczonego sektora wywozu" else "Brak sektora wywozu"
 
-            // Gate / KapiKluska Global operational phrases
             uppercase.contains("ZAŁADOWANO KOMPLET") ->
                 if (longMode) text else "Komplet załadowany"
             uppercase.contains("BŁĘDNY ZAŁADUNEK") || uppercase.contains("ZŁY KONTENER") ->
@@ -651,7 +734,6 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("SYNCHRONIZACJA CHMURY") ->
                 if (longMode) text else "Synchronizacja gotowa"
 
-            // Actions & Imports
             uppercase.contains("COFNIĘTO OSTATNI SKAN") || uppercase.contains("COFNIĘTO SKAN") ->
                 if (longMode) "Cofnięto operację ostatniego skanowania" else "Cofnięto skan"
             uppercase.contains("ZAIMPORTOWANO") ->
@@ -661,7 +743,6 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
             uppercase.contains("DOSTĘP ZABLOKOWANY") ->
                 if (longMode) "Dostęp zablokowany. Wymagane uprawnienia administratora systemowego" else "Brak uprawnień administratora"
 
-            // Fallback phonetic replacements for natural speech
             else -> normalizeGenericSpeechText(text)
         }
     }
@@ -696,6 +777,9 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         synchronized(pendingLock) {
             pendingSpeeches.clear()
         }
+        synchronized(audioTrackLock) {
+            releaseActiveAudioTrackLocked()
+        }
         isReady = false
         mainHandler.removeCallbacksAndMessages(null)
         ioScope.cancel()
@@ -707,5 +791,10 @@ class TextToSpeechHelper(private val context: Context) : TextToSpeech.OnInitList
         runCatching { mediaPlayer?.stop() }
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null
+    }
+
+    private companion object {
+        const val SAMPLE_RATE = 44100
+        val TANH_NORM = tanh(1.15)
     }
 }
