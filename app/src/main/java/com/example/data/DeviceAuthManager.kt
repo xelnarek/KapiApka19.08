@@ -1,90 +1,151 @@
 package com.example.data
 
-import android.content.Context
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+data class GoogleSessionEvaluation(
+    val isVerifiedGoogle: Boolean,
+    val uid: String? = null,
+    val email: String? = null,
+    val displayName: String? = null,
+    val isAdmin: Boolean = false,
+    val tokenRefreshed: Boolean = false,
+    val hasTrustedAdminAuthority: Boolean = false
+)
+
 /**
- * Manages silent device authentication for warehouse terminals.
- * Allows multiple physical devices and operator profiles to share the
- * company workspace identity (e.g. Xelnarek@gmail.com) without Google OAuth
- * account conflicts, session collisions, or foreground CredentialManager interruptions.
+ * Evaluates Firebase Authentication strictly against verified Google Sign-In credentials.
+ * Anonymous authentication is permanently disabled; all warehouse devices and cloned
+ * instances must authenticate with a verified Google account (such as Xelnarek@gmail.com
+ * or an authorized employee Google account) while retaining separate per-installation presence.
  */
 object DeviceAuthManager {
     private const val TAG = "DeviceAuthManager"
-    private val authMutex = Mutex()
+    const val PRIMARY_ADMIN_EMAIL = "Xelnarek@gmail.com"
+
+    fun isVerifiedGoogleSession(
+        uid: String?,
+        isAnonymous: Boolean,
+        emailVerified: Boolean,
+        providerIds: List<String>,
+        email: String?
+    ): Boolean {
+        return !uid.isNullOrBlank() &&
+            !isAnonymous &&
+            emailVerified &&
+            !email.isNullOrBlank() &&
+            providerIds.any { it == "google.com" }
+    }
+
+    fun isVerifiedGoogleUser(user: FirebaseUser?): Boolean {
+        if (user == null) return false
+        return isVerifiedGoogleSession(
+            uid = user.uid,
+            isAnonymous = user.isAnonymous,
+            emailVerified = user.isEmailVerified,
+            providerIds = user.providerData.mapNotNull { it.providerId },
+            email = user.email
+        )
+    }
+
+    fun isPrimaryAdminEmail(
+        email: String?,
+        emailVerified: Boolean,
+        providerIds: List<String>,
+        isAnonymous: Boolean
+    ): Boolean {
+        return !isAnonymous &&
+            emailVerified &&
+            providerIds.any { it == "google.com" } &&
+            email.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    fun currentUser(): FirebaseUser? =
+        runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+
+    fun currentGoogleUser(): FirebaseUser? =
+        currentUser()?.takeIf { isVerifiedGoogleUser(it) }
+
+    fun isDeviceSessionActive(): Boolean = currentGoogleUser() != null
+
+    fun currentDeviceUid(): String? = currentGoogleUser()?.uid
+
+    fun currentGoogleEmail(): String? = currentGoogleUser()?.email?.takeIf { it.isNotBlank() }
 
     /**
-     * Ensures the local terminal has a valid Firebase Auth session.
-     * If an existing user (Google account or anonymous device) is already signed in,
-     * it is reused immediately. Otherwise, a device session is created silently via signInAnonymously().
+     * Refreshes the Firebase ID token when network is available and evaluates trusted admin
+     * privileges via ID token custom claims (`admin == true`), `/admins/{uid}` document, or
+     * verified primary workspace administrator email (`Xelnarek@gmail.com`).
+     * Never fails destructively when offline — falls back to cached verified FirebaseUser state.
      */
-    suspend fun ensureDeviceSession(context: Context? = null): String? = withContext(Dispatchers.IO) {
-        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return@withContext null
-        val existing = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
-        if (existing != null) {
-            return@withContext existing
+    suspend fun evaluateCurrentSession(
+        firestore: FirebaseFirestore? = null,
+        forceTokenRefresh: Boolean = true
+    ): GoogleSessionEvaluation = withContext(Dispatchers.IO) {
+        val user = currentGoogleUser() ?: return@withContext GoogleSessionEvaluation(isVerifiedGoogle = false)
+
+        var tokenRefreshed = false
+        var hasAdminClaim = false
+        try {
+            val tokenResult = user.getIdToken(forceTokenRefresh).await()
+            tokenRefreshed = true
+            hasAdminClaim = tokenResult?.claims?.get("admin") == true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.d(TAG, "Offline or transient ID token refresh skipped: ${e.message}")
+            // Read cached token claims if available offline
+            val cached = runCatching { user.getIdToken(false).await() }.getOrNull()
+            hasAdminClaim = cached?.claims?.get("admin") == true
         }
 
-        authMutex.withLock {
-            val rechecked = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
-            if (rechecked != null) {
-                return@withLock rechecked
-            }
-
-            try {
-                val result = auth.signInAnonymously().await()
-                val uid = result.user?.uid
-                Log.i(TAG, "Ciche uwierzytelnienie urządzenia aktywne: UID=$uid")
-                uid
-            } catch (e: Exception) {
-                Log.w(TAG, "Błąd cichej autoryzacji urządzenia: ${e.message}")
-                auth.currentUser?.uid
-            }
-        }
-    }
-
-    /**
-     * Returns true if any valid Firebase Auth session exists on this device
-     * (either an anonymous terminal session or an explicit Google account).
-     */
-    fun isDeviceSessionActive(): Boolean {
-        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return false
-        val user = auth.currentUser ?: return false
-        return user.uid.isNotBlank()
-    }
-
-    /**
-     * Returns the currently active Firebase Auth UID.
-     */
-    fun currentDeviceUid(): String? {
-        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return null
-        return auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
-    }
-
-    /**
-     * Returns current user object.
-     */
-    fun currentUser(): FirebaseUser? {
-        return runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
-    }
-
-    /**
-     * Human-readable diagnostic label of current device session.
-     */
-    fun currentDiagnosticLabel(): String {
-        val user = currentUser() ?: return "Brak sesji Firebase"
-        if (user.uid.isBlank()) return "Brak sesji Firebase"
-        return if (user.isAnonymous) {
-            "Urządzenie magazynowe (sesja: ${user.uid.take(6)})"
+        val hasAdminsDoc = if (!hasAdminClaim && firestore != null) {
+            runCatching {
+                firestore.collection("admins").document(user.uid).get().await().exists()
+            }.getOrDefault(false)
         } else {
-            "Konto Google: ${user.email ?: user.displayName ?: user.uid}"
+            false
         }
+
+        val verifiedPrimaryEmail = user.email.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+        val isAdmin = hasAdminClaim || hasAdminsDoc || verifiedPrimaryEmail
+
+        GoogleSessionEvaluation(
+            isVerifiedGoogle = true,
+            uid = user.uid,
+            email = user.email,
+            displayName = user.displayName,
+            isAdmin = isAdmin,
+            tokenRefreshed = tokenRefreshed,
+            hasTrustedAdminAuthority = hasAdminClaim || hasAdminsDoc || verifiedPrimaryEmail
+        )
+    }
+
+    suspend fun refreshTokenIfSignedIn(forceRefresh: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+        val user = currentGoogleUser() ?: return@withContext false
+        try {
+            user.getIdToken(forceRefresh).await()
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.d(TAG, "Odświeżenie tokenu Google pominięte (offline/błąd): ${e.message}")
+            false
+        }
+    }
+
+    fun currentDiagnosticLabel(): String {
+        val user = currentUser() ?: return "Wymagane logowanie Google"
+        if (!isVerifiedGoogleUser(user)) {
+            return if (user.isAnonymous) "Nieobsługiwana sesja anonimowa — wymagane konto Google"
+            else "Niezweryfikowana sesja — wymagane logowanie Google"
+        }
+        return "Konto Google: ${user.email ?: user.displayName ?: user.uid}"
     }
 }

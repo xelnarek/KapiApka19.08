@@ -1217,7 +1217,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     fun createDispatch(
         reference: String,
         vehicle: String,
-        driver: String,
+        carrier: String,
         scannedCodes: List<String>,
         operatorName: String = "",
         ramp: String? = null,
@@ -1263,7 +1263,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("id", dispatchId)
                     put("reference", reference.trim())
                     put("vehicle", vehicle.trim())
-                    put("driver", driver.trim())
+                    put("driver", carrier.trim())
                     put("created_at", now)
                     if (cleanRamp != null) put("ramp", cleanRamp)
                     if (slotStartTime != null) put("slot_start_time", slotStartTime)
@@ -1297,7 +1297,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                         id = dispatchId,
                         reference = reference.trim(),
                         vehicle = vehicle.trim(),
-                        driver = driver.trim(),
+                        carrier = carrier.trim(),
                         createdAt = now,
                         unitCount = unitIds.size,
                         slotStartTime = slotStartTime,
@@ -1556,7 +1556,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 id = c.getString(0),
                 reference = c.getString(1),
                 vehicle = c.getString(2),
-                driver = c.getString(3),
+                carrier = c.getString(3),
                 createdAt = c.getLong(4),
                 completedAt = if (c.isNull(5)) null else c.getLong(5),
                 unitCount = c.getInt(6),
@@ -1584,7 +1584,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 id = c.getString(0),
                 reference = c.getString(1),
                 vehicle = c.getString(2),
-                driver = c.getString(3),
+                carrier = c.getString(3),
                 createdAt = c.getLong(4),
                 completedAt = if (c.isNull(5)) null else c.getLong(5),
                 unitCount = c.getInt(6),
@@ -1906,12 +1906,12 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val blockedUnits = db.rawQuery("SELECT COUNT(*) FROM gate_units WHERE state=?", arrayOf(GateUnitState.BLOCKED.name)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val openDispatches = db.rawQuery("SELECT COUNT(*) FROM gate_dispatches WHERE completed_at IS NULL", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val totalPhotos = db.rawQuery("SELECT COUNT(*) FROM gate_photos", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        val activeDrivers = db.rawQuery(
+        val activeTransports = db.rawQuery(
             "SELECT COUNT(*) FROM gate_drivers WHERE status IN (?,?,?)",
             arrayOf(
-                GateDriverStatus.CHECKED_IN.name,
-                GateDriverStatus.AT_RAMP.name,
-                GateDriverStatus.BLOCKED.name
+                GateTransportStatus.CHECKED_IN.name,
+                GateTransportStatus.AT_RAMP.name,
+                GateTransportStatus.BLOCKED.name
             )
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val pendingSync = db.rawQuery("SELECT COUNT(*) FROM gate_sync_outbox", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
@@ -1932,7 +1932,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             blockedUnits = blockedUnits,
             agingAlertUnits = agingAlerts,
             delayedDeliveries = delayedDeliveries,
-            activeDrivers = activeDrivers,
+            activeTransports = activeTransports,
             pendingSyncCount = pendingSync
         )
     }
@@ -1941,7 +1941,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val deliveries = listDeliveries()
         val dispatches = listDispatches()
         val allUnits = listAllUnits(2000)
-        val drivers = listDrivers()
+        val transports = listTransports()
 
         val scheduled = deliveries.filter { it.plannedAt != null }
         val onTimeCount = scheduled.count { computeDeliveryTimeliness(it, nowMillis).status == GateSlaStatus.ON_TIME }
@@ -1951,10 +1951,10 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val totalLoaded = allUnits.count { it.state == GateUnitState.LOADED }
         val blockedCount = allUnits.count { it.state == GateUnitState.BLOCKED }
 
-        val activeDriversCount = drivers.count { isGateDriverOnSite(it.status) }
-        val dwellSamples = drivers.map { d ->
-            val end = d.checkOutTime ?: nowMillis
-            ((end - d.checkInTime).coerceAtLeast(0L)) / 60_000L
+        val activeTransportsCount = transports.count { isGateTransportOnSite(it.status) }
+        val dwellSamples = transports.map { t ->
+            val end = t.checkOutTime ?: nowMillis
+            ((end - t.checkInTime).coerceAtLeast(0L)) / 60_000L
         }
         val avgDwell = if (dwellSamples.isEmpty()) 0L else dwellSamples.sum() / dwellSamples.size
 
@@ -1976,8 +1976,8 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             totalUnitsRegistered = allUnits.size,
             totalUnitsLoaded = totalLoaded,
             blockedUnits = blockedCount,
-            activeDriversCount = activeDriversCount,
-            avgDriverDwellMinutes = avgDwell,
+            activeTransportsCount = activeTransportsCount,
+            avgTransportDwellMinutes = avgDwell,
             peakSlotLabel = peakSlotLabel
         )
     }
@@ -2186,7 +2186,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
                     put("id", remote.id)
                     put("reference", remote.reference)
                     put("vehicle", remote.vehicle)
-                    put("driver", remote.driver)
+                    put("driver", remote.carrier)
                     put("created_at", remote.createdAt)
                     if (remote.completedAt != null) put("completed_at", remote.completedAt) else putNull("completed_at")
                     if (remote.slotStartTime != null) put("slot_start_time", remote.slotStartTime) else putNull("slot_start_time")
@@ -2504,47 +2504,49 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
     }
 
     @Synchronized
-    fun checkInDriver(
-        name: String,
-        company: String,
+    fun checkInTransport(
         licensePlate: String,
-        phone: String,
-        badgeNumber: String,
-        deliveryId: String?,
-        dispatchId: String?,
-        notes: String,
+        carrier: String,
+        referenceNumber: String = "",
+        deliveryId: String? = null,
+        dispatchId: String? = null,
+        notes: String = "",
         operatorName: String = ""
-    ): GateResult<GateDriver> {
-        val cleanName = name.trim()
-        if (cleanName.isBlank()) return GateResult.Error("Podaj imię i nazwisko kierowcy.")
+    ): GateResult<GateTransportVisit> {
         val plate = licensePlate.trim().replace(Regex("\\s+"), " ").uppercase()
         val normalizedPlate = normalizeGateLicensePlate(plate)
         if (normalizedPlate.isBlank()) {
             return GateResult.Error("Podaj prawidłowy numer rejestracyjny pojazdu.")
         }
+        val cleanCarrier = carrier.trim()
+        if (cleanCarrier.isBlank()) {
+            return GateResult.Error("Podaj nazwę przewoźnika / firmy transportowej.")
+        }
+        val cleanRef = referenceNumber.trim()
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        val displaySummary = "$plate • $cleanCarrier"
         return try {
             val db = writableDatabase
             // A BLOCKED visit is still physically on site until checkout. Compare normalized
             // plates so spacing or hyphens cannot bypass the duplicate-vehicle guard.
             val alreadyActive = db.rawQuery(
-                "SELECT name, license_plate FROM gate_drivers WHERE status IN (?,?,?)",
+                "SELECT company, name, license_plate FROM gate_drivers WHERE status IN (?,?,?)",
                 arrayOf(
-                    GateDriverStatus.CHECKED_IN.name,
-                    GateDriverStatus.AT_RAMP.name,
-                    GateDriverStatus.BLOCKED.name
+                    GateTransportStatus.CHECKED_IN.name,
+                    GateTransportStatus.AT_RAMP.name,
+                    GateTransportStatus.BLOCKED.name
                 )
             ).use { c ->
-                var duplicateName: String? = null
+                var duplicateLabel: String? = null
                 while (c.moveToNext()) {
-                    if (normalizeGateLicensePlate(c.getString(1)) == normalizedPlate) {
-                        duplicateName = c.getString(0)
+                    if (normalizeGateLicensePlate(c.getString(2)) == normalizedPlate) {
+                        duplicateLabel = c.getString(0).ifBlank { c.getString(1) }
                         break
                     }
                 }
-                duplicateName
+                duplicateLabel
             }
             if (alreadyActive != null) {
                 return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive). Najpierw zarejestruj jego wyjazd.")
@@ -2553,73 +2555,72 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             try {
                 db.insertOrThrow("gate_drivers", null, ContentValues().apply {
                     put("id", id)
-                    put("name", cleanName)
-                    put("company", company.trim())
+                    put("name", displaySummary)
+                    put("company", cleanCarrier)
                     put("license_plate", plate)
-                    put("phone", phone.trim())
-                    put("badge_number", badgeNumber.trim())
+                    put("phone", "")
+                    put("badge_number", cleanRef)
                     if (deliveryId != null) put("delivery_id", deliveryId)
                     if (dispatchId != null) put("dispatch_id", dispatchId)
                     put("check_in_time", now)
-                    put("status", GateDriverStatus.CHECKED_IN.name)
+                    put("status", GateTransportStatus.CHECKED_IN.name)
                     put("notes", notes.trim())
                     put("updated_at", now)
                 })
-                enqueueOutbox(db, ENTITY_DRIVER, id, OP_UPSERT, now)
-                writeAudit(db, deliveryId, null, "DRIVER_CHECKED_IN", "Zameldowano kierowcę $cleanName ($plate, firma: ${company.trim()})$bySuffix", now)
+                enqueueOutbox(db, ENTITY_TRANSPORT, id, OP_UPSERT, now)
+                val refPart = if (cleanRef.isNotBlank()) ", awizacja: $cleanRef" else ""
+                writeAudit(db, deliveryId, null, "TRANSPORT_CHECKED_IN", "Zarejestrowano transport $plate ($cleanCarrier$refPart)$bySuffix", now)
                 db.setTransactionSuccessful()
             } finally {
                 if (db.inTransaction()) db.endTransaction()
             }
             GateResult.Success(
-                GateDriver(
+                GateTransportVisit(
                     id = id,
-                    name = cleanName,
-                    company = company.trim(),
                     licensePlate = plate,
-                    phone = phone.trim(),
-                    badgeNumber = badgeNumber.trim(),
+                    carrier = cleanCarrier,
+                    referenceNumber = cleanRef,
                     deliveryId = deliveryId,
                     dispatchId = dispatchId,
                     checkInTime = now,
                     checkOutTime = null,
-                    status = GateDriverStatus.CHECKED_IN,
+                    status = GateTransportStatus.CHECKED_IN,
                     notes = notes.trim(),
                     updatedAt = now
                 )
             )
         } catch (e: Exception) {
-            GateResult.Error(e.message ?: "Nie udało się zarejestrować wejścia kierowcy.")
+            GateResult.Error(e.message ?: "Nie udało się zarejestrować wjazdu pojazdu.")
         }
     }
 
     @Synchronized
-    fun assignDriverToRamp(
-        driverId: String,
+    fun assignTransportToRamp(
+        transportId: String,
         ramp: String,
         deliveryId: String? = null,
         operatorName: String = ""
-    ): GateResult<GateDriver> {
+    ): GateResult<GateTransportVisit> {
         val cleanRamp = ramp.trim()
         if (cleanRamp.isBlank()) return GateResult.Error("Wybierz numer rampy.")
         val db = writableDatabase
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        var updatedDriver: GateDriver? = null
+        var updatedVisit: GateTransportVisit? = null
         db.beginTransaction()
         try {
-            val driver = db.rawQuery("SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(driverId)).use { c ->
-                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono kierowcy.")
-                c.toGateDriver()
+            val visit = db.rawQuery("SELECT $TRANSPORT_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(transportId)).use { c ->
+                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono pojazdu.")
+                c.toGateTransportVisit()
             }
-            if (driver.status == GateDriverStatus.CHECKED_OUT) {
-                return GateResult.Error("Kierowca opuścił już teren.")
+            if (visit.status == GateTransportStatus.CHECKED_OUT) {
+                return GateResult.Error("Pojazd opuścił już teren.")
             }
-            if (driver.status == GateDriverStatus.BLOCKED) {
-                return GateResult.Error("Kierowca jest zablokowany na bramie.")
+            if (visit.status == GateTransportStatus.BLOCKED) {
+                return GateResult.Error("Pojazd jest zablokowany na bramie.")
             }
-            val effectiveDeliveryId = deliveryId ?: driver.deliveryId
-            val cleanedNotes = driver.notes
+            val effectiveDeliveryId = deliveryId ?: visit.deliveryId
+            val cleanedNotes = visit.notes
                 .split(" • ")
                 .filterNot { it.startsWith("Rampa:") }
                 .plus("Rampa: $cleanRamp")
@@ -2628,26 +2629,26 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             val rows = db.update(
                 "gate_drivers",
                 ContentValues().apply {
-                    put("status", GateDriverStatus.AT_RAMP.name)
+                    put("status", GateTransportStatus.AT_RAMP.name)
                     if (effectiveDeliveryId != null) put("delivery_id", effectiveDeliveryId)
                     put("notes", cleanedNotes)
                     put("updated_at", now)
                 },
                 "id=?",
-                arrayOf(driverId)
+                arrayOf(transportId)
             )
-            if (rows != 1) return GateResult.Error("Nie udało się skierować kierowcy na rampę.")
-            enqueueOutbox(db, ENTITY_DRIVER, driverId, OP_UPSERT, now)
+            if (rows != 1) return GateResult.Error("Nie udało się skierować pojazdu na rampę.")
+            enqueueOutbox(db, ENTITY_TRANSPORT, transportId, OP_UPSERT, now)
             writeAudit(
                 db,
                 effectiveDeliveryId,
                 null,
-                "DRIVER_AT_RAMP",
-                "Skierowano kierowcę ${driver.name} (${driver.licensePlate}) na rampę $cleanRamp$bySuffix",
+                "TRANSPORT_AT_RAMP",
+                "Skierowano transport ${visit.licensePlate} (${visit.carrier}) na rampę $cleanRamp$bySuffix",
                 now
             )
-            updatedDriver = driver.copy(
-                status = GateDriverStatus.AT_RAMP,
+            updatedVisit = visit.copy(
+                status = GateTransportStatus.AT_RAMP,
                 deliveryId = effectiveDeliveryId,
                 notes = cleanedNotes,
                 updatedAt = now
@@ -2656,122 +2657,122 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         } finally {
             if (db.inTransaction()) db.endTransaction()
         }
-        return updatedDriver?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd aktualizacji statusu kierowcy.")
+        return updatedVisit?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd aktualizacji statusu transportu.")
     }
 
     @Synchronized
-    fun blockDriver(
-        driverId: String,
+    fun blockTransport(
+        transportId: String,
         reason: String,
         operatorName: String = ""
-    ): GateResult<GateDriver> {
+    ): GateResult<GateTransportVisit> {
         val cleanReason = reason.trim()
         if (cleanReason.length < 5) return GateResult.Error("Podaj powód blokady (min. 5 znaków).")
         val db = writableDatabase
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        var updatedDriver: GateDriver? = null
+        var updatedVisit: GateTransportVisit? = null
         db.beginTransaction()
         try {
-            val driver = db.rawQuery("SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(driverId)).use { c ->
-                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono kierowcy.")
-                c.toGateDriver()
+            val visit = db.rawQuery("SELECT $TRANSPORT_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(transportId)).use { c ->
+                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono pojazdu.")
+                c.toGateTransportVisit()
             }
-            if (driver.status == GateDriverStatus.CHECKED_OUT) {
-                return GateResult.Error("Kierowca opuścił już teren.")
+            if (visit.status == GateTransportStatus.CHECKED_OUT) {
+                return GateResult.Error("Pojazd opuścił już teren.")
             }
-            val updatedNotes = listOf(driver.notes.trim(), "BLOKADA: $cleanReason")
+            val updatedNotes = listOf(visit.notes.trim(), "BLOKADA: $cleanReason")
                 .filter { it.isNotBlank() }
                 .joinToString(" • ")
             val rows = db.update(
                 "gate_drivers",
                 ContentValues().apply {
-                    put("status", GateDriverStatus.BLOCKED.name)
+                    put("status", GateTransportStatus.BLOCKED.name)
                     put("notes", updatedNotes)
                     put("updated_at", now)
                 },
                 "id=?",
-                arrayOf(driverId)
+                arrayOf(transportId)
             )
-            if (rows != 1) return GateResult.Error("Nie udało się zablokować kierowcy.")
-            enqueueOutbox(db, ENTITY_DRIVER, driverId, OP_UPSERT, now)
+            if (rows != 1) return GateResult.Error("Nie udało się zablokować pojazdu.")
+            enqueueOutbox(db, ENTITY_TRANSPORT, transportId, OP_UPSERT, now)
             writeAudit(
                 db,
-                driver.deliveryId,
+                visit.deliveryId,
                 null,
-                "DRIVER_BLOCKED",
-                "Zablokowano wjazd kierowcy ${driver.name} (${driver.licensePlate}): $cleanReason$bySuffix",
+                "TRANSPORT_BLOCKED",
+                "Zablokowano wjazd pojazdu ${visit.licensePlate} (${visit.carrier}): $cleanReason$bySuffix",
                 now
             )
-            updatedDriver = driver.copy(status = GateDriverStatus.BLOCKED, notes = updatedNotes, updatedAt = now)
+            updatedVisit = visit.copy(status = GateTransportStatus.BLOCKED, notes = updatedNotes, updatedAt = now)
             db.setTransactionSuccessful()
         } finally {
             if (db.inTransaction()) db.endTransaction()
         }
-        return updatedDriver?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd blokady kierowcy.")
+        return updatedVisit?.let { GateResult.Success(it) } ?: GateResult.Error("Błąd blokady pojazdu.")
     }
 
     @Synchronized
-    fun checkOutDriver(driverId: String, operatorName: String = ""): GateResult<GateDriver> {
+    fun checkOutTransport(transportId: String, operatorName: String = ""): GateResult<GateTransportVisit> {
         val db = writableDatabase
         val now = System.currentTimeMillis()
         val bySuffix = operatorName.trim().takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        var updatedDriver: GateDriver? = null
+        var updatedVisit: GateTransportVisit? = null
         db.beginTransaction()
         try {
-            val driver = db.rawQuery("SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(driverId)).use { c ->
-                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono kierowcy.")
-                c.toGateDriver()
+            val visit = db.rawQuery("SELECT $TRANSPORT_SELECT_COLS FROM gate_drivers WHERE id=?", arrayOf(transportId)).use { c ->
+                if (!c.moveToFirst()) return GateResult.Error("Nie znaleziono pojazdu.")
+                c.toGateTransportVisit()
             }
-            if (driver.status == GateDriverStatus.CHECKED_OUT) {
-                return GateResult.Error("Kierowca opuścił już teren.")
+            if (visit.status == GateTransportStatus.CHECKED_OUT) {
+                return GateResult.Error("Pojazd opuścił już teren.")
             }
             val updatedRows = db.update(
                 "gate_drivers",
                 ContentValues().apply {
-                    put("status", GateDriverStatus.CHECKED_OUT.name)
+                    put("status", GateTransportStatus.CHECKED_OUT.name)
                     put("check_out_time", now)
                     put("updated_at", now)
                 },
                 "id=?",
-                arrayOf(driverId)
+                arrayOf(transportId)
             )
-            if (updatedRows != 1) return GateResult.Error("Nie udało się zarejestrować wyjścia kierowcy.")
-            enqueueOutbox(db, ENTITY_DRIVER, driverId, OP_UPSERT, now)
-            writeAudit(db, driver.deliveryId, null, "DRIVER_CHECKED_OUT", "Kierowca ${driver.name} (${driver.licensePlate}) opuścił teren$bySuffix", now)
-            updatedDriver = driver.copy(status = GateDriverStatus.CHECKED_OUT, checkOutTime = now, updatedAt = now)
+            if (updatedRows != 1) return GateResult.Error("Nie udało się zarejestrować wyjazdu pojazdu.")
+            enqueueOutbox(db, ENTITY_TRANSPORT, transportId, OP_UPSERT, now)
+            writeAudit(db, visit.deliveryId, null, "TRANSPORT_CHECKED_OUT", "Pojazd ${visit.licensePlate} (${visit.carrier}) opuścił teren$bySuffix", now)
+            updatedVisit = visit.copy(status = GateTransportStatus.CHECKED_OUT, checkOutTime = now, updatedAt = now)
             db.setTransactionSuccessful()
         } finally {
             if (db.inTransaction()) db.endTransaction()
         }
-        return updatedDriver?.let { GateResult.Success(it) } ?: GateResult.Error("Nie udało się zatwierdzić wyjścia kierowcy.")
+        return updatedVisit?.let { GateResult.Success(it) } ?: GateResult.Error("Nie udało się zatwierdzić wyjazdu pojazdu.")
     }
 
-    fun listDrivers(): List<GateDriver> {
-        val result = mutableListOf<GateDriver>()
+    fun listTransports(): List<GateTransportVisit> {
+        val result = mutableListOf<GateTransportVisit>()
         readableDatabase.rawQuery(
-            "SELECT $DRIVER_SELECT_COLS FROM gate_drivers ORDER BY check_in_time DESC",
+            "SELECT $TRANSPORT_SELECT_COLS FROM gate_drivers ORDER BY check_in_time DESC",
             null
         ).use { c ->
-            while (c.moveToNext()) result += c.toGateDriver()
+            while (c.moveToNext()) result += c.toGateTransportVisit()
         }
         return result
     }
 
-    fun getDriverById(driverId: String): GateDriver? {
+    fun getTransportById(transportId: String): GateTransportVisit? {
         return readableDatabase.rawQuery(
-            "SELECT $DRIVER_SELECT_COLS FROM gate_drivers WHERE id=?",
-            arrayOf(driverId)
-        ).use { c -> if (c.moveToFirst()) c.toGateDriver() else null }
+            "SELECT $TRANSPORT_SELECT_COLS FROM gate_drivers WHERE id=?",
+            arrayOf(transportId)
+        ).use { c -> if (c.moveToFirst()) c.toGateTransportVisit() else null }
     }
 
     @Synchronized
-    fun mergeRemoteDrivers(items: List<GateDriver>) {
+    fun mergeRemoteTransports(items: List<GateTransportVisit>) {
         if (items.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val pendingIds = pendingEntityIds(db, ENTITY_DRIVER)
+            val pendingIds = pendingEntityIds(db, ENTITY_TRANSPORT) + pendingEntityIds(db, "driver")
             items.forEach { remote ->
                 if (remote.id in pendingIds) return@forEach
                 val existing = db.rawQuery(
@@ -2781,11 +2782,11 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
                 val values = ContentValues().apply {
                     put("id", remote.id)
-                    put("name", remote.name)
-                    put("company", remote.company)
+                    put("name", "${remote.licensePlate} • ${remote.carrier}".trim(' ', '•'))
+                    put("company", remote.carrier)
                     put("license_plate", remote.licensePlate)
-                    put("phone", remote.phone)
-                    put("badge_number", remote.badgeNumber)
+                    put("phone", "")
+                    put("badge_number", remote.referenceNumber)
                     if (remote.deliveryId != null) put("delivery_id", remote.deliveryId) else putNull("delivery_id")
                     if (remote.dispatchId != null) put("dispatch_id", remote.dispatchId) else putNull("dispatch_id")
                     put("check_in_time", remote.checkInTime)
@@ -2806,21 +2807,24 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         }
     }
 
-    private fun android.database.Cursor.toGateDriver(): GateDriver = GateDriver(
-        id = getString(0),
-        name = getString(1),
-        company = getString(2),
-        licensePlate = getString(3),
-        phone = getString(4),
-        badgeNumber = getString(5),
-        deliveryId = if (isNull(6)) null else getString(6),
-        dispatchId = if (isNull(7)) null else getString(7),
-        checkInTime = getLong(8),
-        checkOutTime = if (isNull(9)) null else getLong(9),
-        status = runCatching { GateDriverStatus.valueOf(getString(10)) }.getOrDefault(GateDriverStatus.CHECKED_IN),
-        notes = getString(11),
-        updatedAt = getLong(12)
-    )
+    private fun android.database.Cursor.toGateTransportVisit(): GateTransportVisit {
+        val rawName = getString(1)
+        val rawCompany = getString(2)
+        val carrier = rawCompany.ifBlank { rawName }
+        return GateTransportVisit(
+            id = getString(0),
+            licensePlate = getString(3),
+            carrier = carrier,
+            referenceNumber = getString(5),
+            deliveryId = if (isNull(6)) null else getString(6),
+            dispatchId = if (isNull(7)) null else getString(7),
+            checkInTime = getLong(8),
+            checkOutTime = if (isNull(9)) null else getLong(9),
+            status = runCatching { GateTransportStatus.valueOf(getString(10)) }.getOrDefault(GateTransportStatus.CHECKED_IN),
+            notes = getString(11),
+            updatedAt = getLong(12)
+        )
+    }
 
     companion object {
         const val ENTITY_DELIVERY = "delivery"
@@ -2830,7 +2834,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         const val ENTITY_PHOTO = "photo"
         const val ENTITY_AUDIT = "audit"
         const val ENTITY_REOPEN = "reopen"
-        const val ENTITY_DRIVER = "driver"
+        const val ENTITY_TRANSPORT = "transport"
 
         const val OP_UPSERT = "UPSERT"
         const val OP_DELETE = "DELETE"
@@ -2845,7 +2849,7 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
             "u.id,u.delivery_id,u.external_code,u.unit_type,u.length_cm,u.width_cm,u.height_cm,u.state,u.dispatch_id,u.created_at,u.blocked_reason,u.blocked_at,u.updated_at,u.origin,u.package_count,u.gross_weight_kg,u.location,u.seal_number,u.created_by"
         private const val PHOTO_SELECT_COLS =
             "id,delivery_id,relative_path,display_name,created_at,storage_path,remote_url,sync_status,updated_at,category"
-        private const val DRIVER_SELECT_COLS =
+        private const val TRANSPORT_SELECT_COLS =
             "id,name,company,license_plate,phone,badge_number,delivery_id,dispatch_id,check_in_time,check_out_time,status,notes,updated_at"
     }
 }

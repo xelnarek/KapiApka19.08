@@ -34,7 +34,7 @@ object GatePdfExporter {
         val stagingUnits = store.listAvailableStagingUnits()
         val blockedUnits = allUnits.filter { it.state == GateUnitState.BLOCKED }
         val dispatches = store.listDispatches()
-        val drivers = store.listDrivers()
+        val transports = store.listTransports()
         val stats = store.getStats()
         val audit = store.listAudit(50)
         val deliveryMap = deliveries.associateBy { it.id }
@@ -45,7 +45,7 @@ object GatePdfExporter {
         val collectedLines = mutableListOf<String>()
         collectedLines += "KAPIKLUSKA GLOBAL - RAPORT OPERACYJNY CFS / GATE"
         collectedLines += "Wygenerowano: ${dateFmt.format(Date(now))} | Operator: $opLabel"
-        collectedLines += "Dostawy: ${stats.openDeliveries}/${stats.closedDeliveries} | Na stanie: ${stats.stagingUnits} | Kierowcy: ${stats.activeDrivers} | Zdjecia: ${stats.totalPhotos}"
+        collectedLines += "Dostawy: ${stats.openDeliveries}/${stats.closedDeliveries} | Na stanie: ${stats.stagingUnits} | Transporty: ${stats.activeTransports} | Zdjecia: ${stats.totalPhotos}"
         collectedLines += "Wydania: ${stats.openDispatches} | Zablokowane: ${stats.blockedUnits} | Alerty strefy: ${stats.agingAlertUnits} | Opoznione SLA: ${stats.delayedDeliveries}"
 
         val agingUnits = stagingUnits.map { it to computeStagingAge(it, now) }
@@ -147,7 +147,7 @@ object GatePdfExporter {
                 ensureSpace(48f)
                 canvas.drawRoundRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 40f, 6f, 6f, boxPaint)
                 canvas.drawText(
-                    "Dostawy: ${stats.openDeliveries} otw. / ${stats.closedDeliveries} zamkn.  |  Na stanie: ${stats.stagingUnits}  |  Kierowcy: ${stats.activeDrivers}  |  Zdjęcia: ${stats.totalPhotos}",
+                    "Dostawy: ${stats.openDeliveries} otw. / ${stats.closedDeliveries} zamkn.  |  Na stanie: ${stats.stagingUnits}  |  Transporty: ${stats.activeTransports}  |  Zdjęcia: ${stats.totalPhotos}",
                     MARGIN_X + 10f,
                     y + 15f,
                     bodyPaint
@@ -243,21 +243,22 @@ object GatePdfExporter {
                         val rampPart = disp.ramp?.let { " • Slot: $it" }.orEmpty()
                         val slotPart = disp.slotStartTime?.let { " (${formatSlotRange(it, disp.slotEndTime)})" }.orEmpty()
                         drawWrappedLine(
-                            "${disp.reference} • Pojazd: ${disp.vehicle} • Kierowca: ${disp.driver.ifBlank { "—" }}$rampPart$slotPart • Załadunek: ${disp.loadedCount}/${disp.unitCount} • $status"
+                            "${disp.reference} • Pojazd: ${disp.vehicle} • Przewoźnik: ${disp.carrier.ifBlank { "—" }}$rampPart$slotPart • Załadunek: ${disp.loadedCount}/${disp.unitCount} • $status"
                         )
                     }
                 }
 
-                // Section 5: Driver visits
-                drawSectionHeader("5. REJESTR KIEROWCÓW I WIZYTY BRAMOWE (${drivers.size})")
-                if (drivers.isEmpty()) {
-                    drawWrappedLine("Brak wizyt kierowców na bramie.")
+                // Section 5: Transport visits
+                drawSectionHeader("5. REJESTR POJAZDÓW I TRANSPORTU (${transports.size})")
+                if (transports.isEmpty()) {
+                    drawWrappedLine("Brak zarejestrowanych pojazdów na bramie.")
                 } else {
-                    drivers.take(50).forEach { drv ->
-                        val inTime = dateFmt.format(Date(drv.checkInTime))
-                        val outTime = drv.checkOutTime?.let { " -> ${dateFmt.format(Date(it))}" } ?: " (na terenie)"
+                    transports.take(50).forEach { visit ->
+                        val inTime = dateFmt.format(Date(visit.checkInTime))
+                        val outTime = visit.checkOutTime?.let { " -> ${dateFmt.format(Date(it))}" } ?: " (na terenie)"
+                        val refPart = visit.referenceNumber.takeIf { it.isNotBlank() }?.let { " • Awiz.: $it" }.orEmpty()
                         drawWrappedLine(
-                            "${drv.name} • ${drv.licensePlate} (${drv.company.ifBlank { "—" }}) • Status: ${drv.status.name} • Czas: $inTime$outTime"
+                            "${visit.licensePlate} • ${visit.carrier.ifBlank { "—" }}$refPart • Status: ${visit.status.name} • Czas: $inTime$outTime"
                         )
                     }
                 }

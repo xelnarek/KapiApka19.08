@@ -318,25 +318,41 @@ class AtypicalViewModel(application: Application) : AndroidViewModel(application
         persistRecordsLocally()
     }
 
-    private fun mergeConfirmedRemoteSnapshot(remoteRecords: List<AtypicalRecord>) {
-        val localById = _records.value.associateBy { it.id }
-        val merged = remoteRecords.associate { remote ->
-            remote.id to remote.copy(photoUri = localById[remote.id]?.photoUri.orEmpty())
-        }.toMutableMap()
+    private suspend fun mergeConfirmedRemoteSnapshot(remoteRecords: List<AtypicalRecord>) {
+        syncMutex.withLock {
+            val localById = _records.value.associateBy { it.id }
+            val merged = remoteRecords.associate { remote ->
+                val local = localById[remote.id]
+                val preservedPhoto = local?.photoUri.orEmpty()
+                val chosen = if (local != null && local.updatedAt > remote.updatedAt) {
+                    local
+                } else {
+                    remote.copy(photoUri = preservedPhoto)
+                }
+                remote.id to chosen
+            }.toMutableMap()
 
-        // Apply any pending offline overlay from Room queue
-        viewModelScope.launch {
+            // Apply any pending offline overlay from Room queue so queued edits/deletes always win
             val pendingOps = syncQueueRepository.getAllAtypicalOperations()
             pendingOps.forEach { (_, op) ->
                 when (op.kind) {
                     AtypicalRepository.OP_DELETE -> merged.remove(op.recordId)
-                    AtypicalRepository.OP_UPSERT -> op.record?.let { merged[it.id] = it }
+                    AtypicalRepository.OP_UPSERT -> op.record?.let { pendingRecord ->
+                        val existing = merged[pendingRecord.id]
+                        if (existing == null || pendingRecord.updatedAt >= existing.updatedAt) {
+                            merged[pendingRecord.id] = pendingRecord
+                        }
+                    }
                 }
             }
-            _records.value = merged.values.sortedByDescending { it.createdAt }
-            persistRecordsLocally()
+
+            val nextSorted = merged.values.sortedByDescending { it.createdAt }
+            if (_records.value != nextSorted) {
+                _records.value = nextSorted
+                persistRecordsLocally()
+            }
+            _syncState.value = "ONLINE"
         }
-        _syncState.value = "ONLINE"
     }
 
     private suspend fun synchronizePending() {

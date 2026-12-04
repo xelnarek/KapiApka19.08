@@ -32,9 +32,15 @@ import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.ZebraPrinterConfigDialog
 import com.example.ui.theme.KapiTheme
 import com.example.viewmodel.AppViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val appViewModel: AppViewModel by viewModels()
+
+    override fun onResume() {
+        super.onResume()
+        appViewModel.onAppForegroundResume()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,13 +51,38 @@ class MainActivity : ComponentActivity() {
             KapiTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val context = LocalContext.current
+                    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
                     val isLoggedIn by appViewModel.isLoggedIn.collectAsState()
                     var selectedModule by rememberSaveable { mutableStateOf(appViewModel.getSavedWorkspaceModule()) }
                     var hasExplicitlyLoggedOut by rememberSaveable { mutableStateOf(false) }
 
-                    // Online-first startup: ensure silent device authentication in background
+                    // Online-first & offline-resilient startup:
+                    // 1) If a verified Google session already exists (including Xelnarek@gmail.com or employee Google account),
+                    //    refresh token when online and enter the workspace automatically.
+                    // 2) Otherwise attempt silent Google Sign-In via Credential Manager if authorized on device.
                     LaunchedEffect(Unit) {
-                        com.example.data.DeviceAuthManager.ensureDeviceSession(context)
+                        if (!hasExplicitlyLoggedOut && !appViewModel.isExplicitlyLoggedOut()) {
+                            val restored = appViewModel.restoreVerifiedGoogleSession(
+                                forceTokenRefresh = true,
+                                autoEnterIfLoggedOut = true
+                            )
+                            if (!restored) {
+                                attemptSilentGoogleSignIn(
+                                    context = context,
+                                    onSuccess = { _, _ ->
+                                        coroutineScope.launch {
+                                            appViewModel.restoreVerifiedGoogleSession(
+                                                forceTokenRefresh = true,
+                                                autoEnterIfLoggedOut = true
+                                            )
+                                        }
+                                    },
+                                    onUnauthenticated = {
+                                        // Stay cleanly on LoginScreen for first-time account selection
+                                    }
+                                )
+                            }
+                        }
                     }
 
                     AnimatedContent(
@@ -132,6 +163,12 @@ class MainActivity : ComponentActivity() {
                                     val trimmed = email?.trim().orEmpty()
                                     if (trimmed.contains("@")) {
                                         appViewModel.setUserEmail(trimmed)
+                                        coroutineScope.launch {
+                                            appViewModel.restoreVerifiedGoogleSession(
+                                                forceTokenRefresh = false,
+                                                autoEnterIfLoggedOut = false
+                                            )
+                                        }
                                     }
                                 }
                             )

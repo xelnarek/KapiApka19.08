@@ -85,14 +85,37 @@ class ExampleRobolectricTest {
         attempts++
       }
       org.junit.Assert.assertTrue("LocalWebServer should be running", server.isRunning)
+      org.junit.Assert.assertTrue("Session token must be generated", server.sessionToken.length >= 32)
 
-      // Test UTF-8 POST /api/bulk_update (Polish diacritics ensure byte-length != char-length)
+      // 1. Unauthenticated protected requests must return 401 Unauthorized
+      val unauthBulk = java.net.URL("http://127.0.0.1:$testPort/api/bulk_update").openConnection() as java.net.HttpURLConnection
+      unauthBulk.requestMethod = "POST"
+      unauthBulk.connectTimeout = 2000
+      unauthBulk.readTimeout = 2000
+      unauthBulk.doOutput = true
+      unauthBulk.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      unauthBulk.outputStream.use { it.write("""{"ids":["1"],"status":"ZOSTAJE"}""".toByteArray(Charsets.UTF_8)) }
+      org.junit.Assert.assertEquals(401, unauthBulk.responseCode)
+      unauthBulk.disconnect()
+
+      // 2. Foreign Origin header must be rejected with 403 Forbidden (no CORS wildcard)
+      java.net.Socket("127.0.0.1", testPort).use { sock ->
+        sock.soTimeout = 2000
+        val req = "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:$testPort\r\nOrigin: https://evil.example.com\r\nConnection: close\r\n\r\n"
+        sock.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
+        sock.getOutputStream().flush()
+        val statusLine = sock.getInputStream().bufferedReader().readLine().orEmpty()
+        org.junit.Assert.assertTrue("Expected 403 Forbidden, got: $statusLine", statusLine.contains("403"))
+      }
+
+      // 3. Test UTF-8 POST /api/bulk_update with Bearer token (Polish diacritics ensure byte-length != char-length)
       val updateConn = java.net.URL("http://127.0.0.1:$testPort/api/bulk_update").openConnection() as java.net.HttpURLConnection
       updateConn.requestMethod = "POST"
       updateConn.connectTimeout = 2000
       updateConn.readTimeout = 2000
       updateConn.doOutput = true
       updateConn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      updateConn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       val payload = """{"ids":["1234567890"],"status":"ZOSTAJE","dest":"ŻÓŁĆ-PATON"}""".toByteArray(Charsets.UTF_8)
       updateConn.outputStream.use { it.write(payload) }
       org.junit.Assert.assertEquals(200, updateConn.responseCode)
@@ -101,7 +124,19 @@ class ExampleRobolectricTest {
       org.junit.Assert.assertEquals(1, updates.size)
       org.junit.Assert.assertEquals("ŻÓŁĆ-PATON", updates.first().third)
 
-      // Test /vendor asset serving
+      // 4. Non-admin DELETE via /api/delete must return 403 Forbidden
+      val nonAdminDelete = java.net.URL("http://127.0.0.1:$testPort/api/delete").openConnection() as java.net.HttpURLConnection
+      nonAdminDelete.requestMethod = "POST"
+      nonAdminDelete.connectTimeout = 2000
+      nonAdminDelete.readTimeout = 2000
+      nonAdminDelete.doOutput = true
+      nonAdminDelete.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      nonAdminDelete.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
+      nonAdminDelete.outputStream.use { it.write("""{"id":"1234567890"}""".toByteArray(Charsets.UTF_8)) }
+      org.junit.Assert.assertEquals(403, nonAdminDelete.responseCode)
+      nonAdminDelete.disconnect()
+
+      // 5. Test /vendor asset serving
       val vendorConn = java.net.URL("http://127.0.0.1:$testPort/vendor/lucide.min.js").openConnection() as java.net.HttpURLConnection
       vendorConn.connectTimeout = 2000
       vendorConn.readTimeout = 2000
@@ -109,10 +144,11 @@ class ExampleRobolectricTest {
       org.junit.Assert.assertTrue(vendorConn.contentType.contains("application/javascript"))
       vendorConn.disconnect()
 
-      // Test /audyt.pdf endpoint serves dynamic Full Suite audit content
+      // 6. Test /audyt.pdf endpoint with Bearer token serves dynamic Full Suite audit content
       val auditConn = java.net.URL("http://127.0.0.1:$testPort/audyt.pdf").openConnection() as java.net.HttpURLConnection
       auditConn.connectTimeout = 4000
       auditConn.readTimeout = 4000
+      auditConn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       org.junit.Assert.assertEquals(200, auditConn.responseCode)
       val auditBytes = auditConn.inputStream.use { it.readBytes() }
       org.junit.Assert.assertTrue("Audit response must be non-empty", auditBytes.size > 500)
@@ -209,7 +245,7 @@ class ExampleRobolectricTest {
       logsJsonProvider = { "[]" },
       gateStateJsonProvider = { "{\"stats\":{\"openDeliveries\":3,\"stagingUnits\":12}}" },
       gatePhotoBytesProvider = { photoId -> if (photoId == "sample") byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) else null },
-      gateCsvProvider = { "TYP,REFERENCJA,KIEROWCA\nDELIVERY,DEL-1,Jan" },
+      gateCsvProvider = { "TYP,REFERENCJA,PRZEWOZNIK\nDELIVERY,DEL-1,TransPol" },
       onGateAction = { action, payload ->
         receivedGateAction = action
         200 to "{\"ok\":true,\"action\":\"" + action + "\"}"
@@ -235,19 +271,26 @@ class ExampleRobolectricTest {
       val statusBody = statusConn.inputStream.bufferedReader().use { it.readText() }
       org.junit.Assert.assertTrue(statusBody.contains("gateSupported"))
       org.junit.Assert.assertTrue(statusBody.contains("t1Supported"))
+      org.junit.Assert.assertTrue(statusBody.contains("authRequired"))
       statusConn.disconnect()
 
+      // Unauthenticated GET /api/gate/state must fail with 401
+      val unauthGateConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/state").openConnection() as java.net.HttpURLConnection
+      org.junit.Assert.assertEquals(401, unauthGateConn.responseCode)
+      unauthGateConn.disconnect()
+
       val gateConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/state").openConnection() as java.net.HttpURLConnection
+      gateConn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       val gateBody = gateConn.inputStream.bufferedReader().use { it.readText() }
       org.junit.Assert.assertTrue(gateBody.contains("openDeliveries"))
       gateConn.disconnect()
 
-      val csvConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/export.csv").openConnection() as java.net.HttpURLConnection
+      val csvConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/export.csv?token=${server.sessionToken}").openConnection() as java.net.HttpURLConnection
       val csvBody = csvConn.inputStream.bufferedReader().use { it.readText() }
       org.junit.Assert.assertTrue(csvBody.contains("TYP,REFERENCJA"))
       csvConn.disconnect()
 
-      val photoConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/photo?id=sample").openConnection() as java.net.HttpURLConnection
+      val photoConn = java.net.URL("http://127.0.0.1:" + testPort + "/api/gate/photo?id=sample&token=${server.sessionToken}").openConnection() as java.net.HttpURLConnection
       org.junit.Assert.assertEquals(200, photoConn.responseCode)
       org.junit.Assert.assertEquals("image/jpeg", photoConn.contentType)
       photoConn.disconnect()
@@ -256,12 +299,14 @@ class ExampleRobolectricTest {
       gateActionConn.requestMethod = "POST"
       gateActionConn.doOutput = true
       gateActionConn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      gateActionConn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       gateActionConn.outputStream.use { it.write("{\"action\":\"update_delivery_dossier\",\"deliveryId\":\"del-1\"}".toByteArray(Charsets.UTF_8)) }
       org.junit.Assert.assertEquals(200, gateActionConn.responseCode)
       gateActionConn.disconnect()
       org.junit.Assert.assertEquals("update_delivery_dossier", receivedGateAction)
 
       val t1Conn = java.net.URL("http://127.0.0.1:" + testPort + "/api/t1").openConnection() as java.net.HttpURLConnection
+      t1Conn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       val t1Body = t1Conn.inputStream.bufferedReader().use { it.readText() }
       org.junit.Assert.assertTrue(t1Body.contains("syncState"))
       t1Conn.disconnect()
@@ -270,6 +315,7 @@ class ExampleRobolectricTest {
       t1ActionConn.requestMethod = "POST"
       t1ActionConn.doOutput = true
       t1ActionConn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      t1ActionConn.setRequestProperty("Authorization", "Bearer ${server.sessionToken}")
       t1ActionConn.outputStream.use { it.write("{\"action\":\"t1_add\",\"documentNumber\":\"26PL301010\"}".toByteArray(Charsets.UTF_8)) }
       org.junit.Assert.assertEquals(200, t1ActionConn.responseCode)
       t1ActionConn.disconnect()
@@ -277,6 +323,22 @@ class ExampleRobolectricTest {
     } finally {
       server.stop()
     }
+  }
+
+  @Test
+  fun `verify GateWebFacade enforces admin authorization for T1 package deletion`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val t1Vm = com.example.viewmodel.AtypicalViewModel(application)
+    val denied = com.example.gate.GateWebFacade.executeT1Action(
+      t1ViewModel = t1Vm,
+      action = "t1_delete_package",
+      payload = org.json.JSONObject().put("recordId", "non-existent"),
+      defaultOperator = "Operator",
+      isAdmin = false,
+      onAfterMutation = { _, _ -> }
+    )
+    org.junit.Assert.assertFalse(denied.ok)
+    org.junit.Assert.assertEquals(403, denied.httpStatus)
   }
 
   @Test
@@ -290,6 +352,11 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertTrue("admin_panel.html must have delivery modal", adminHtml.contains("gate-delivery-modal"))
     org.junit.Assert.assertTrue("admin_panel.html must have dispatch create modal", adminHtml.contains("gate-dispatch-create-modal"))
     org.junit.Assert.assertTrue("admin_panel.html must have unit modal", adminHtml.contains("gate-unit-modal"))
+    org.junit.Assert.assertTrue("admin_panel.html must have transport modal", adminHtml.contains("gate-transport-modal"))
+    org.junit.Assert.assertTrue("admin_panel.html must submit checkin_transport", adminHtml.contains("checkin_transport"))
+    org.junit.Assert.assertFalse("admin_panel.html must not contain gate-driver-modal", adminHtml.contains("gate-driver-modal"))
+    org.junit.Assert.assertFalse("admin_panel.html must not contain Kierowca labels", adminHtml.contains("Kierowca"))
+    org.junit.Assert.assertTrue("admin_panel.html must forward LAN Bearer auth headers", adminHtml.contains("getLanAuthHeaders"))
 
     val standalonePath = java.io.File("KapiKluska_Web_Admin_Standalone.html").let {
       if (it.exists()) it else java.io.File("app/KapiKluska_Web_Admin_Standalone.html")
@@ -300,8 +367,76 @@ class ExampleRobolectricTest {
       org.junit.Assert.assertTrue("Standalone must have T1 tab", standaloneHtml.contains("data-tab=\"view-t1\""))
       org.junit.Assert.assertTrue("Standalone must have LAN button", standaloneHtml.contains("lan-config-btn"))
       org.junit.Assert.assertTrue("Standalone must have Serwer LAN", standaloneHtml.contains("Serwer LAN (Live)"))
-      org.junit.Assert.assertTrue("Standalone must preserve Firebase default DB", standaloneHtml.contains("kapi-kluska/(default)"))
-      org.junit.Assert.assertTrue("Standalone must preserve Firebase separate label", standaloneHtml.contains("Firebase (oddzielna baza)"))
+      org.junit.Assert.assertTrue("Standalone must have transport modal", standaloneHtml.contains("gate-transport-modal"))
+      org.junit.Assert.assertTrue("Standalone must submit checkin_transport", standaloneHtml.contains("checkin_transport"))
+      org.junit.Assert.assertFalse("Standalone must not contain gate-driver-modal", standaloneHtml.contains("gate-driver-modal"))
+      org.junit.Assert.assertFalse("Standalone must not contain Kierowca labels", standaloneHtml.contains("Kierowca"))
+      org.junit.Assert.assertTrue(
+        "Standalone must target canonical Android Firestore DB",
+        standaloneHtml.contains("ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8")
+      )
+      org.junit.Assert.assertTrue("Standalone must use GoogleAuthProvider", standaloneHtml.contains("GoogleAuthProvider"))
+      org.junit.Assert.assertTrue("Standalone must render active-devices-badge", standaloneHtml.contains("active-devices-badge"))
+      org.junit.Assert.assertFalse("Standalone must not target legacy default DB", standaloneHtml.contains("kapi-kluska/(default)"))
+      org.junit.Assert.assertFalse("Standalone must not invent demo AWB records", standaloneHtml.contains("id: \"JJD0000302910192801\""))
+    }
+  }
+
+  @Test
+  fun `verify GateWebFacade checkin_transport and transport ramp flow expose transports JSON`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    context.deleteDatabase("gate_operations.db")
+    if (!com.example.FirebaseAppBootstrap.initialize(context) && com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+      com.google.firebase.FirebaseApp.initializeApp(
+        context,
+        com.google.firebase.FirebaseOptions.Builder()
+          .setApplicationId("1:779943838263:android:2e1f7946052cc93fc8f5b2")
+          .setApiKey("test-api-key")
+          .setProjectId("kapi-kluska")
+          .setStorageBucket("kapi-kluska.firebasestorage.app")
+          .build()
+      )
+    }
+    val store = com.example.gate.GateStore(context)
+    val syncRepo = com.example.gate.GateCloudSyncRepository(context)
+    val mutations = mutableListOf<String>()
+    val facade = com.example.gate.GateWebFacade(
+      context = context,
+      store = store,
+      syncRepository = syncRepo,
+      operatorNameProvider = { "Piotr" },
+      isAdminProvider = { true },
+      onAfterGateMutation = { action, _ -> mutations += action }
+    )
+    try {
+      val checkin = facade.executeGateAction(
+        action = "checkin_transport",
+        payload = org.json.JSONObject()
+          .put("licensePlate", "WE 7712A")
+          .put("carrier", "DHL Freight")
+          .put("referenceNumber", "AWZ-889")
+      )
+      org.junit.Assert.assertTrue(checkin.ok)
+      val trId = checkin.dataJson!!.getString("id")
+      val rampRes = facade.executeGateAction(
+        action = "assign_transport_ramp",
+        payload = org.json.JSONObject().put("transportId", trId).put("ramp", "R-04")
+      )
+      org.junit.Assert.assertTrue(rampRes.ok)
+
+      val state = org.json.JSONObject(facade.buildGateStateJson())
+      org.junit.Assert.assertEquals(1, state.getJSONObject("stats").getInt("activeTransports"))
+      val transports = state.getJSONArray("transports")
+      org.junit.Assert.assertEquals(1, transports.length())
+      val item = transports.getJSONObject(0)
+      org.junit.Assert.assertEquals("WE 7712A", item.getString("licensePlate"))
+      org.junit.Assert.assertEquals("DHL Freight", item.getString("carrier"))
+      org.junit.Assert.assertEquals("AWZ-889", item.getString("referenceNumber"))
+      org.junit.Assert.assertEquals("AT_RAMP", item.getString("status"))
+      org.junit.Assert.assertTrue(mutations.contains("GATE_TRANSPORT_CHECKIN"))
+    } finally {
+      store.close()
+      context.deleteDatabase("gate_operations.db")
     }
   }
 }

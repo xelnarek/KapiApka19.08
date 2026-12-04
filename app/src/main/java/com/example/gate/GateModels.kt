@@ -20,13 +20,13 @@ enum class GateSlaStatus { ON_TIME, DELAYED, OVERDUE_WAITING, NO_SCHEDULE }
 
 enum class GateStagingAgeSeverity { NORMAL, WARNING, OVERDUE }
 
-enum class GateDriverStatus { CHECKED_IN, AT_RAMP, CHECKED_OUT, BLOCKED }
+enum class GateTransportStatus { CHECKED_IN, AT_RAMP, CHECKED_OUT, BLOCKED }
 
-/** A blocked driver remains physically on site until an explicit checkout is recorded. */
-internal fun isGateDriverOnSite(status: GateDriverStatus): Boolean =
-    status == GateDriverStatus.CHECKED_IN ||
-        status == GateDriverStatus.AT_RAMP ||
-        status == GateDriverStatus.BLOCKED
+/** A blocked vehicle remains physically on site until an explicit checkout is recorded. */
+internal fun isGateTransportOnSite(status: GateTransportStatus): Boolean =
+    status == GateTransportStatus.CHECKED_IN ||
+        status == GateTransportStatus.AT_RAMP ||
+        status == GateTransportStatus.BLOCKED
 
 /** Compare plates without separators so "DW 12345", "DW-12345" and "DW12345" are equivalent. */
 internal fun normalizeGateLicensePlate(value: String): String =
@@ -44,7 +44,7 @@ enum class GateTab(val title: String) {
     DELIVERIES("DOSTAWY"),
     DISPATCHES("WYDANIA"),
     REGISTRY("STANY / SLOTY"),
-    DRIVERS("KIEROWCY"),
+    TRANSPORT("TRANSPORT"),
     TEAM_AND_LOG("LOG / ROLE")
 }
 
@@ -75,11 +75,11 @@ enum class GateUnitFilter(val label: String) {
     BLOCKED("Zablokowane")
 }
 
-enum class GateDriverFilter(val label: String) {
-    ALL("Wszyscy"),
+enum class GateTransportFilter(val label: String) {
+    ALL("Wszystkie"),
     ACTIVE("Na terenie"),
     AT_RAMP("Na rampie"),
-    COMPLETED("Wyjechali")
+    COMPLETED("Wyjechały")
 }
 
 enum class GateAuditFilter(val label: String) {
@@ -88,21 +88,19 @@ enum class GateAuditFilter(val label: String) {
     UNIT("Jednostki"),
     DISPATCH("Wydania"),
     PHOTO("Zdjęcia"),
-    DRIVER("Kierowcy")
+    TRANSPORT("Transport")
 }
 
-data class GateDriver(
+data class GateTransportVisit(
     val id: String,
-    val name: String,
-    val company: String,
     val licensePlate: String,
-    val phone: String,
-    val badgeNumber: String,
-    val deliveryId: String?,
-    val dispatchId: String?,
+    val carrier: String,
+    val referenceNumber: String = "",
+    val deliveryId: String? = null,
+    val dispatchId: String? = null,
     val checkInTime: Long,
     val checkOutTime: Long? = null,
-    val status: GateDriverStatus = GateDriverStatus.CHECKED_IN,
+    val status: GateTransportStatus = GateTransportStatus.CHECKED_IN,
     val notes: String = "",
     val updatedAt: Long = checkInTime
 )
@@ -211,7 +209,7 @@ data class GateDispatch(
     val id: String,
     val reference: String,
     val vehicle: String,
-    val driver: String,
+    val carrier: String,
     val createdAt: Long,
     val completedAt: Long? = null,
     val unitCount: Int = 0,
@@ -236,7 +234,7 @@ data class GateStats(
     val blockedUnits: Int = 0,
     val agingAlertUnits: Int = 0,
     val delayedDeliveries: Int = 0,
-    val activeDrivers: Int = 0,
+    val activeTransports: Int = 0,
     val pendingSyncCount: Int = 0
 )
 
@@ -248,8 +246,8 @@ data class GateKpiMetrics(
     val totalUnitsRegistered: Int = 0,
     val totalUnitsLoaded: Int = 0,
     val blockedUnits: Int = 0,
-    val activeDriversCount: Int = 0,
-    val avgDriverDwellMinutes: Long = 0L,
+    val activeTransportsCount: Int = 0,
+    val avgTransportDwellMinutes: Long = 0L,
     val peakSlotLabel: String = "Brak danych"
 )
 

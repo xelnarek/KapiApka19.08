@@ -83,10 +83,12 @@ jobs:
               if item.get("client_type") == 1
               and (item.get("android_info") or {}).get("package_name") == package_name
           ]
-          assert len(android_oauth) == 1, "Exactly one matching Android OAuth client is required"
-          assert len(android_oauth[0].get("android_info", {}).get("certificate_hash", "")) == 40, (
-              "Android OAuth SHA-1 certificate hash is missing or malformed"
-          )
+          assert len(android_oauth) >= 1, "At least one matching Android OAuth client is required"
+          for item in android_oauth:
+              cert_hash = (item.get("android_info") or {}).get("certificate_hash", "").lower().replace(":", "")
+              assert len(cert_hash) == 40 and all(c in "0123456789abcdef" for c in cert_hash), (
+                  f"Android OAuth SHA-1 certificate hash is missing or malformed: {cert_hash}"
+              )
           assert any(item.get("client_type") == 3 for item in oauth), "Web OAuth client is missing"
           print(
               f"Firebase Android config OK: {package_name}, "
@@ -142,43 +144,47 @@ jobs:
             printf '%s\n' "$SIGNER_INFO"
             exit 1
           fi
-          EXPECTED_SHA1="$(python3 - <<'PY'
+          EXPECTED_SHA1S="$(python3 - <<'PY'
           import json, pathlib, re
           config = json.load(open("app/google-services.json"))
           gradle = pathlib.Path("app/build.gradle.kts").read_text()
           package_name = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
+          hashes = []
           for client in config["client"]:
               if client["client_info"]["android_client_info"]["package_name"] != package_name:
                   continue
               for oauth in client.get("oauth_client", []):
                   info = oauth.get("android_info") or {}
                   if oauth.get("client_type") == 1 and info.get("package_name") == package_name:
-                      print(info["certificate_hash"].lower().replace(":", ""))
-                      raise SystemExit(0)
-          raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+                      h = info["certificate_hash"].lower().replace(":", "")
+                      if h and h not in hashes:
+                          hashes.append(h)
+          if not hashes:
+              raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+          print(",".join(hashes))
           PY
           )"
           echo "actual_sha1=$ACTUAL_SHA1" >> "$GITHUB_OUTPUT"
           echo "actual_sha256=$ACTUAL_SHA256" >> "$GITHUB_OUTPUT"
-          echo "expected_sha1=$EXPECTED_SHA1" >> "$GITHUB_OUTPUT"
-          if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
+          echo "expected_sha1=$EXPECTED_SHA1S" >> "$GITHUB_OUTPUT"
+          if [[ ",$EXPECTED_SHA1S," == *",$ACTUAL_SHA1,"* ]]; then
             echo "oauth_match=true" >> "$GITHUB_OUTPUT"
             echo "artifact_name=KapiKluska-debug-apk-oauth-compatible" >> "$GITHUB_OUTPUT"
             {
               echo "### Debug APK Google OAuth check: PASS"
-              echo "Signer SHA-1 matches Firebase Android OAuth certificate: `$ACTUAL_SHA1`."
+              echo "Signer SHA-1 matches Firebase Android OAuth certificate: `$ACTUAL_SHA1` (registered: `$EXPECTED_SHA1S`)."
               echo "Signer certificate SHA-256: `$ACTUAL_SHA256` (register this fingerprint in Firebase project settings for the Android app)."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "oauth_match=false" >> "$GITHUB_OUTPUT"
             echo "artifact_name=KapiKluska-debug-apk-test-only-google-login-not-configured" >> "$GITHUB_OUTPUT"
-            echo "::warning::Debug APK is not Google OAuth compatible. Signer SHA-1: $ACTUAL_SHA1; Firebase expects: $EXPECTED_SHA1."
+            echo "::warning::Debug APK is not Google OAuth compatible. Signer SHA-1: $ACTUAL_SHA1; Firebase expects one of: $EXPECTED_SHA1S."
             {
               echo "### Debug APK Google OAuth check: MISMATCH"
               echo "The debug APK is available for offline/local feature testing only. Google sign-in may fail because its signing certificate does not match Firebase."
               echo "Actual signer SHA-1: `$ACTUAL_SHA1`"
               echo "Actual signer SHA-256: `$ACTUAL_SHA256`"
-              echo "Firebase Android OAuth SHA-1: `$EXPECTED_SHA1`"
+              echo "Firebase Android OAuth SHA-1(s): `$EXPECTED_SHA1S`"
               echo "Use the established keystore or register the correct certificate in Firebase/Google Cloud before distributing a Google-login build."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -247,49 +253,52 @@ jobs:
             printf '%s\n' "$SIGNER_INFO"
             exit 1
           fi
-          EXPECTED_SHA1="$(python3 - <<'PY'
-          import json
+          EXPECTED_SHA1S="$(python3 - <<'PY'
+          import json, pathlib, re
           config = json.load(open("app/google-services.json"))
-          import pathlib, re
           gradle = pathlib.Path("app/build.gradle.kts").read_text()
           package_name = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
+          hashes = []
           for client in config["client"]:
               if client["client_info"]["android_client_info"]["package_name"] != package_name:
                   continue
               for oauth in client.get("oauth_client", []):
                   info = oauth.get("android_info") or {}
                   if oauth.get("client_type") == 1 and info.get("package_name") == package_name:
-                      print(info["certificate_hash"].lower().replace(":", ""))
-                      raise SystemExit(0)
-          raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+                      h = info["certificate_hash"].lower().replace(":", "")
+                      if h and h not in hashes:
+                          hashes.append(h)
+          if not hashes:
+              raise SystemExit("Registered Android OAuth SHA-1 is missing from google-services.json")
+          print(",".join(hashes))
           PY
           )"
           echo "actual_sha1=$ACTUAL_SHA1" >> "$GITHUB_OUTPUT"
           echo "actual_sha256=$ACTUAL_SHA256" >> "$GITHUB_OUTPUT"
-          echo "expected_sha1=$EXPECTED_SHA1" >> "$GITHUB_OUTPUT"
-          if [ "$ACTUAL_SHA1" = "$EXPECTED_SHA1" ]; then
+          echo "expected_sha1=$EXPECTED_SHA1S" >> "$GITHUB_OUTPUT"
+          if [[ ",$EXPECTED_SHA1S," == *",$ACTUAL_SHA1,"* ]]; then
             echo "oauth_match=true" >> "$GITHUB_OUTPUT"
-            echo "Release signer matches Firebase Android OAuth certificate."
+            echo "Release signer matches Firebase Android OAuth certificate ($ACTUAL_SHA1)."
             {
               echo "### Compatible APK signing check: PASS"
-              echo "Signer SHA-1: `$ACTUAL_SHA1`"
+              echo "Signer SHA-1: `$ACTUAL_SHA1` (registered: `$EXPECTED_SHA1S`)"
               echo "Signer SHA-256: `$ACTUAL_SHA256`"
-              echo "Both fingerprints have been extracted from the built APK; SHA-1 matches the Android OAuth client."
+              echo "Both fingerprints have been extracted from the built APK; SHA-1 matches a registered Android OAuth client."
               if [ "${{ steps.release-signing.outputs.release_key_source }}" = "original-kapi" ]; then
                 echo "Signing identity: original KapiKluska debug certificate; artifact is for private sideloading and in-place updates only."
               else
-                echo "Signing identity: dedicated release key; it matches the Android OAuth SHA-1 registered for this package."
+                echo "Signing identity: dedicated release key; it matches an Android OAuth SHA-1 registered for this package."
               fi
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "oauth_match=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Release APK not published: signer SHA-1 $ACTUAL_SHA1 does not match Firebase OAuth SHA-1 $EXPECTED_SHA1."
+            echo "::warning::Release APK not published: signer SHA-1 $ACTUAL_SHA1 does not match Firebase OAuth SHA-1(s) $EXPECTED_SHA1S."
             {
               echo "### APK publication blocked"
-              echo "The release APK was built but not published because its signing certificate does not match the Android OAuth certificate registered in `app/google-services.json`."
+              echo "The release APK was built but not published because its signing certificate does not match any Android OAuth certificate registered in `app/google-services.json`."
               echo "Actual SHA-1: `$ACTUAL_SHA1`"
               echo "Actual SHA-256: `$ACTUAL_SHA256`"
-              echo "Expected SHA-1: `$EXPECTED_SHA1`"
+              echo "Expected SHA-1(s): `$EXPECTED_SHA1S`"
               echo "Register the correct SHA-1 in Firebase/Google Cloud or provide the matching signing keystore."
             } >> "$GITHUB_STEP_SUMMARY"
           fi

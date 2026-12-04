@@ -238,9 +238,8 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
     val onlineUsersList by viewModel.onlineUsersList.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
-    // Ensure silent device session is active for PACZKI sync
     LaunchedEffect(Unit) {
-        com.example.data.DeviceAuthManager.ensureDeviceSession(context)
+        viewModel.onAppForegroundResume()
     }
 
     val items = listOf(
@@ -356,6 +355,12 @@ fun MainScreen(viewModel: AppViewModel = viewModel()) {
                                                     onSuccess = { _, email ->
                                                         if (!email.isNullOrBlank()) {
                                                             viewModel.setUserEmail(email)
+                                                        }
+                                                        coroutineScope.launch {
+                                                            viewModel.restoreVerifiedGoogleSession(
+                                                                forceTokenRefresh = true,
+                                                                autoEnterIfLoggedOut = false
+                                                            )
                                                         }
                                                         android.widget.Toast.makeText(context, "Chmura Google ONLINE LIVE aktywna", android.widget.Toast.LENGTH_SHORT).show()
                                                     },

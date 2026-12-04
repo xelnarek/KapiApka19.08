@@ -75,28 +75,23 @@ fun LoginScreen(
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
 
-    var showAdminPassDialog by remember { mutableStateOf(false) }
-    var adminPassInput by remember { mutableStateOf("") }
-    var adminPassError by remember { mutableStateOf("") }
-
+    var verifiedGoogleEmail by remember {
+        mutableStateOf(com.example.data.DeviceAuthManager.currentGoogleEmail())
+    }
     var isCloudSessionActive by remember {
-        mutableStateOf(
-            runCatching {
-                FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous } ?: false
-            }.getOrDefault(false)
-        )
+        mutableStateOf(com.example.data.DeviceAuthManager.isDeviceSessionActive())
     }
 
     DisposableEffect(Unit) {
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
         val listener = FirebaseAuth.AuthStateListener { fa ->
             val u = fa.currentUser
-            isCloudSessionActive = u != null && !u.isAnonymous
+            val valid = com.example.data.DeviceAuthManager.isVerifiedGoogleUser(u)
+            isCloudSessionActive = valid
+            verifiedGoogleEmail = if (valid) u?.email else null
         }
         auth?.addAuthStateListener(listener)
         onDispose { auth?.removeAuthStateListener(listener) }
@@ -296,262 +291,195 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Quick Operator Profiles Section
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "SZYBKI WYBÓR OPERATORA",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                )
+            if (isCloudSessionActive) {
+                val activeGoogleMail = verifiedGoogleEmail ?: savedWorkspaceEmail ?: AppViewModel.DEFAULT_WORKSPACE_EMAIL
+                val isPrimaryAdminAccount = activeGoogleMail.equals(AppViewModel.DEFAULT_WORKSPACE_EMAIL, ignoreCase = true)
+
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
-                        .background(NeonZostaje, CircleShape)
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Admin Card
-                Button(
-                    onClick = {
-                        adminPassInput = ""
-                        adminPassError = ""
-                        showAdminPassDialog = true
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonError.copy(alpha = 0.14f)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, NeonError.copy(alpha = 0.65f)),
-                    modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                        .border(1.dp, NeonZostaje.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(
-                                imageVector = Icons.Filled.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = NeonError,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text("Admin Piotr", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .background(NeonError.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("HASŁO", color = NeonError, fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                        }
-                    }
-                }
-
-                // Operator Profiles Dynamic List
-                nonAdminUsers.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        pair.forEachIndexed { index, opName ->
-                            val opBorderColor = if (index % 2 == 0) NeonB25.copy(alpha = 0.5f) else NeonPaton.copy(alpha = 0.5f)
-                            val opIconTint = if (index % 2 == 0) NeonB25 else NeonPaton
-                            Button(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        val err = viewModel.loginWithCredentials(opName, "")
-                                        if (err != null) {
-                                            errorMsg = err
-                                        }
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SurfaceVariantDark.copy(alpha = 0.7f)
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, opBorderColor),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Text(
+                                text = "ZWERYFIKOWANA SESJA GOOGLE",
+                                color = NeonZostaje,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp
+                            )
+                            if (isPrimaryAdminAccount) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(NeonError.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Person,
-                                        contentDescription = null,
-                                        tint = opIconTint,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        opName,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        maxLines = 1
-                                    )
+                                    Text("ADMIN", color = NeonError, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
-                        if (pair.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        Text(
+                            text = activeGoogleMail,
+                            color = TextPrimary,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HorizontalDivider(modifier = Modifier.weight(1f), color = BorderDark)
-                Text(
-                    "  LUB WŁASNY LOGIN  ",
-                    color = TextMuted,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp
-                )
-                HorizontalDivider(modifier = Modifier.weight(1f), color = BorderDark)
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("Login Operatora (np. Użytkownik, Imię)", color = TextSecondary, fontSize = 11.5.sp) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NeonB25,
-                    unfocusedBorderColor = BorderDark,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = SurfaceInput,
-                    unfocusedContainerColor = SurfaceInput.copy(alpha = 0.7f)
-                )
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Hasło (wymagane tylko dla Admina)", color = TextSecondary, fontSize = 11.5.sp) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NeonB25,
-                    unfocusedBorderColor = BorderDark,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = SurfaceInput,
-                    unfocusedContainerColor = SurfaceInput.copy(alpha = 0.7f)
-                )
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            if (errorMsg.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NeonError.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                        .border(1.dp, NeonError.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(errorMsg, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            if (isLoading) {
-                CircularProgressIndicator(color = NeonB25, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            Button(
-                onClick = {
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
-                    coroutineScope.launch {
-                        val err = viewModel.loginWithCredentials(username, password)
+                Button(
+                    onClick = {
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                        val err = viewModel.enterWorkspaceWithVerifiedGoogle()
                         if (err != null) {
                             errorMsg = err
                         }
-                    }
-                },
-                enabled = !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("login_local_submit_button")
-            ) {
-                Text(
-                    "ZALOGUJ",
-                    color = Color(0xFF04101A),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.5.sp,
-                    letterSpacing = 0.8.sp
-                )
-            }
-
-            if (isCloudSessionActive) {
-                val cloudEmail = remember(isCloudSessionActive) {
-                    runCatching { FirebaseAuth.getInstance().currentUser?.email }.getOrNull()
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                    },
+                    enabled = !isLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
+                    shape = RoundedCornerShape(13.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(NeonZostaje.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                        .border(1.dp, NeonZostaje.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .height(50.dp)
+                        .testTag("login_enter_verified_button")
+                ) {
+                    Text(
+                        "WEJDŹ DO SYSTEMU",
+                        color = Color(0xFF041710),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (!cloudEmail.isNullOrBlank()) {
-                            "Chmura Google LIVE: $cloudEmail"
-                        } else {
-                            "Chmura Google połączona (${savedWorkspaceEmail ?: AppViewModel.DEFAULT_WORKSPACE_EMAIL})"
-                        },
-                        color = NeonZostaje,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
+                        "PROFIL STANOWISKA (DLA SESJI GOOGLE)",
+                        color = TextMuted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp
                     )
-                    TextButton(
-                        onClick = { viewModel.disconnectGoogleCloud() },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text("Zmień", color = TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    nonAdminUsers.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEachIndexed { index, opName ->
+                                val opBorderColor = if (index % 2 == 0) NeonB25.copy(alpha = 0.5f) else NeonPaton.copy(alpha = 0.5f)
+                                val opIconTint = if (index % 2 == 0) NeonB25 else NeonPaton
+                                Button(
+                                    onClick = {
+                                        val err = viewModel.enterWorkspaceWithVerifiedGoogle(opName)
+                                        if (err != null) {
+                                            errorMsg = err
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SurfaceVariantDark.copy(alpha = 0.7f)
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, opBorderColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Person,
+                                            contentDescription = null,
+                                            tint = opIconTint,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            opName,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
-            } else {
+
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(
+                    onClick = { viewModel.disconnectGoogleCloud() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("login_switch_google_account_button")
+                ) {
+                    Text("Zmień lub wyloguj konto Google", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceVariantDark.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .border(1.dp, BorderDark, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                imageVector = Icons.Filled.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = NeonB25,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "WYMAGANA AUTORYZACJA GOOGLE",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Text(
+                            "Konto główne administratora: ${AppViewModel.DEFAULT_WORKSPACE_EMAIL}\nPozostali pracownicy mogą logować się własnym kontem Google.",
+                            color = TextSecondary,
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Button(
                     onClick = {
                         isLoading = true
                         errorMsg = ""
@@ -562,8 +490,18 @@ fun LoginScreen(
                                     if (!email.isNullOrBlank()) {
                                         viewModel.setUserEmail(email)
                                     }
-                                    isLoading = false
-                                    Toast.makeText(context, "Synchronizacja chmury aktywowana", Toast.LENGTH_SHORT).show()
+                                    coroutineScope.launch {
+                                        val ok = viewModel.restoreVerifiedGoogleSession(
+                                            forceTokenRefresh = true,
+                                            autoEnterIfLoggedOut = false
+                                        )
+                                        isLoading = false
+                                        if (ok) {
+                                            Toast.makeText(context, "Zalogowano przez Google LIVE", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            errorMsg = viewModel.enterWorkspaceWithVerifiedGoogle() ?: ""
+                                        }
+                                    }
                                 },
                                 onError = { err ->
                                     errorMsg = err
@@ -573,94 +511,49 @@ fun LoginScreen(
                         }
                     },
                     enabled = !isLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
+                    shape = RoundedCornerShape(13.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(52.dp)
                         .testTag("login_google_cloud_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.CloudQueue,
                         contentDescription = null,
-                        tint = NeonZostaje,
-                        modifier = Modifier.size(16.dp)
+                        tint = Color(0xFF04101A),
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Połącz z Google: ${savedWorkspaceEmail ?: AppViewModel.DEFAULT_WORKSPACE_EMAIL}",
-                        color = NeonZostaje,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "ZALOGUJ PRZEZ GOOGLE",
+                        color = Color(0xFF04101A),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.7.sp
                     )
                 }
+            }
+
+            if (errorMsg.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NeonError.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                        .border(1.dp, NeonError.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(errorMsg, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (isLoading) {
+                Spacer(modifier = Modifier.height(12.dp))
+                CircularProgressIndicator(color = NeonB25, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
             }
             }
         }
-    }
-
-    if (showAdminPassDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showAdminPassDialog = false
-                adminPassInput = ""
-                adminPassError = ""
-            },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = NeonError, modifier = Modifier.size(20.dp))
-                    Text("LOGOWANIE ADMINISTRATORA", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Podaj hasło administratora dla konta Piotr:", fontSize = 12.sp, color = TextSecondary)
-                    OutlinedTextField(
-                        value = adminPassInput,
-                        onValueChange = { adminPassInput = it },
-                        label = { Text("Hasło Admina", color = TextSecondary) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = NeonError,
-                            unfocusedBorderColor = BorderDark
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (adminPassError.isNotEmpty()) {
-                        Text(adminPassError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val err = viewModel.loginWithCredentials("Piotr", adminPassInput)
-                        if (err == null) {
-                            showAdminPassDialog = false
-                            adminPassInput = ""
-                            adminPassError = ""
-                        } else {
-                            adminPassError = err
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonError)
-                ) {
-                    Text("ZALOGUJ JAKO ADMIN", fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAdminPassDialog = false
-                    adminPassInput = ""
-                    adminPassError = ""
-                }) {
-                    Text("ANULUJ", color = TextSecondary)
-                }
-            },
-            containerColor = SurfaceDark,
-            shape = RoundedCornerShape(18.dp)
-        )
     }
 }
 

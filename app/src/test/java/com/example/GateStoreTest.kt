@@ -17,8 +17,8 @@ import com.example.gate.computeDeliveryTimeliness
 import com.example.gate.computeStagingAge
 import com.example.gate.resolveGatePhotoFile
 import com.example.gate.saveDownloadedGatePhotoBytes
-import com.example.gate.GateDriverStatus
-import com.example.gate.isGateDriverOnSite
+import com.example.gate.GateTransportStatus
+import com.example.gate.isGateTransportOnSite
 import com.example.gate.normalizeGateLicensePlate
 import com.example.gate.GATE_ALLEY_ZONES
 import com.example.gate.GATE_SLOT_WINDOWS
@@ -71,8 +71,8 @@ class GateStoreTest {
         assertEquals(2, GateLayoutBreakpoints.dashboardMetricColumnCount(411f))
         assertEquals(4, GateLayoutBreakpoints.dashboardMetricColumnCount(600f))
 
-        assertEquals(2, GateLayoutBreakpoints.driverGridColumnCount(411f))
-        assertEquals(4, GateLayoutBreakpoints.driverGridColumnCount(600f))
+        assertEquals(2, GateLayoutBreakpoints.transportGridColumnCount(411f))
+        assertEquals(4, GateLayoutBreakpoints.transportGridColumnCount(600f))
     }
 
     @Test
@@ -139,7 +139,7 @@ class GateStoreTest {
         val staging = store.listAvailableStagingUnits()
         assertEquals(2, staging.size)
 
-        val dispRes = store.createDispatch("WYD-01", "WA-12345", "Kierowca", listOf("EB-2001", "EB-2002"), "Marek")
+        val dispRes = store.createDispatch("WYD-01", "WA-12345", "DHL Freight", listOf("EB-2001", "EB-2002"), "Marek")
         assertTrue(dispRes is GateResult.Success)
         val dispatch = (dispRes as GateResult.Success).value
 
@@ -351,31 +351,38 @@ class GateStoreTest {
     }
 
     @Test
-    fun `verify driver visit registration duplicate plate rejection ramp assignment blocking and checkout`() {
-        val checkInRes = store.checkInDriver(
-            name = "Tomasz Nowak",
-            company = "TransLogistyka",
+    fun `verify transport visit registration carrier validation duplicate plate rejection ramp assignment blocking and checkout`() {
+        // Blank carrier must be rejected
+        val missingCarrier = store.checkInTransport(
+            licensePlate = "DW 99999",
+            carrier = "   ",
+            referenceNumber = "AWZ-00",
+            operatorName = "Jan"
+        )
+        assertTrue(missingCarrier is GateResult.Error)
+
+        val checkInRes = store.checkInTransport(
             licensePlate = "DW 12345",
-            phone = "+48600123456",
-            badgeNumber = "B-42",
+            carrier = "TransLogistyka",
+            referenceNumber = "AWZ-42",
             deliveryId = null,
             dispatchId = null,
-            notes = "Kierowca z naczepą",
+            notes = "Naczepa chłodnia",
             operatorName = "Jan"
         )
         assertTrue(checkInRes is GateResult.Success)
-        val driver = (checkInRes as GateResult.Success).value
-        assertEquals("DW 12345", driver.licensePlate)
-        assertEquals(GateDriverStatus.CHECKED_IN, driver.status)
-        assertEquals(1, store.getStats().activeDrivers)
+        val transport = (checkInRes as GateResult.Success).value
+        assertEquals("DW 12345", transport.licensePlate)
+        assertEquals("TransLogistyka", transport.carrier)
+        assertEquals("AWZ-42", transport.referenceNumber)
+        assertEquals(GateTransportStatus.CHECKED_IN, transport.status)
+        assertEquals(1, store.getStats().activeTransports)
 
         // Duplicate active license plate must be rejected
-        val dupPlateRes = store.checkInDriver(
-            name = "Inny Kierowca",
-            company = "TransLogistyka",
+        val dupPlateRes = store.checkInTransport(
             licensePlate = "DW 12345",
-            phone = "",
-            badgeNumber = "",
+            carrier = "Inny Przewoźnik",
+            referenceNumber = "",
             deliveryId = null,
             dispatchId = null,
             notes = "",
@@ -384,12 +391,10 @@ class GateStoreTest {
         assertTrue(dupPlateRes is GateResult.Error)
 
         // Formatting differences must not allow the same vehicle to enter twice.
-        val dupFormattedPlateRes = store.checkInDriver(
-            name = "Inny Kierowca",
-            company = "TransLogistyka",
+        val dupFormattedPlateRes = store.checkInTransport(
             licensePlate = "DW-12345",
-            phone = "",
-            badgeNumber = "",
+            carrier = "Inny Przewoźnik",
+            referenceNumber = "",
             deliveryId = null,
             dispatchId = null,
             notes = "",
@@ -397,33 +402,31 @@ class GateStoreTest {
         )
         assertTrue(dupFormattedPlateRes is GateResult.Error)
         assertEquals(normalizeGateLicensePlate("DW 12345"), normalizeGateLicensePlate("dw-12345"))
-        assertTrue(isGateDriverOnSite(GateDriverStatus.CHECKED_IN))
-        assertTrue(isGateDriverOnSite(GateDriverStatus.AT_RAMP))
-        assertTrue(isGateDriverOnSite(GateDriverStatus.BLOCKED))
-        assertFalse(isGateDriverOnSite(GateDriverStatus.CHECKED_OUT))
+        assertTrue(isGateTransportOnSite(GateTransportStatus.CHECKED_IN))
+        assertTrue(isGateTransportOnSite(GateTransportStatus.AT_RAMP))
+        assertTrue(isGateTransportOnSite(GateTransportStatus.BLOCKED))
+        assertFalse(isGateTransportOnSite(GateTransportStatus.CHECKED_OUT))
 
-        // Assign driver to ramp
-        val assignRes = store.assignDriverToRamp(driver.id, "R-02", null, "Jan")
+        // Assign transport to ramp
+        val assignRes = store.assignTransportToRamp(transport.id, "R-02", null, "Jan")
         assertTrue(assignRes is GateResult.Success)
-        val atRampDriver = (assignRes as GateResult.Success).value
-        assertEquals(GateDriverStatus.AT_RAMP, atRampDriver.status)
-        assertTrue(atRampDriver.notes.contains("R-02"))
+        val atRampTransport = (assignRes as GateResult.Success).value
+        assertEquals(GateTransportStatus.AT_RAMP, atRampTransport.status)
+        assertTrue(atRampTransport.notes.contains("R-02"))
 
-        // Check out driver
-        val checkOutRes = store.checkOutDriver(driver.id, "Jan")
+        // Check out transport
+        val checkOutRes = store.checkOutTransport(transport.id, "Jan")
         assertTrue(checkOutRes is GateResult.Success)
-        val checkedOutDriver = (checkOutRes as GateResult.Success).value
-        assertEquals(GateDriverStatus.CHECKED_OUT, checkedOutDriver.status)
-        assertNotNull(checkedOutDriver.checkOutTime)
-        assertEquals(0, store.getStats().activeDrivers)
+        val checkedOutTransport = (checkOutRes as GateResult.Success).value
+        assertEquals(GateTransportStatus.CHECKED_OUT, checkedOutTransport.status)
+        assertNotNull(checkedOutTransport.checkOutTime)
+        assertEquals(0, store.getStats().activeTransports)
 
         // After checkout, the same license plate can enter again
-        val reEnterRes = store.checkInDriver(
-            name = "Tomasz Nowak",
-            company = "TransLogistyka",
+        val reEnterRes = store.checkInTransport(
             licensePlate = "DW 12345",
-            phone = "",
-            badgeNumber = "",
+            carrier = "TransLogistyka",
+            referenceNumber = "",
             deliveryId = null,
             dispatchId = null,
             notes = "Kolejny kurs",
@@ -432,22 +435,20 @@ class GateStoreTest {
         assertTrue(reEnterRes is GateResult.Success)
         val secondVisitId = (reEnterRes as GateResult.Success).value.id
 
-        // Block driver entry
-        val blockRes = store.blockDriver(secondVisitId, "Brak uprawnień ADR", "Jan")
+        // Block transport entry
+        val blockRes = store.blockTransport(secondVisitId, "Brak uprawnień ADR", "Jan")
         assertTrue(blockRes is GateResult.Success)
-        assertEquals(GateDriverStatus.BLOCKED, (blockRes as GateResult.Success).value.status)
+        assertEquals(GateTransportStatus.BLOCKED, (blockRes as GateResult.Success).value.status)
 
-        // A blocked driver is still physically on site, so both operational KPIs count it.
-        assertEquals(1, store.getStats().activeDrivers)
-        assertEquals(1, store.getKpiMetrics().activeDriversCount)
+        // A blocked vehicle is still physically on site, so both operational KPIs count it.
+        assertEquals(1, store.getStats().activeTransports)
+        assertEquals(1, store.getKpiMetrics().activeTransportsCount)
 
         // A blocked vehicle is still on site until an operator records its exit.
-        val blockedReentry = store.checkInDriver(
-            name = "Tomasz Nowak",
-            company = "TransLogistyka",
+        val blockedReentry = store.checkInTransport(
             licensePlate = "DW12345",
-            phone = "",
-            badgeNumber = "",
+            carrier = "TransLogistyka",
+            referenceNumber = "",
             deliveryId = null,
             dispatchId = null,
             notes = "Próba ponownego wjazdu",
@@ -455,27 +456,25 @@ class GateStoreTest {
         )
         assertTrue(blockedReentry is GateResult.Error)
 
-        val blockedCheckout = store.checkOutDriver(secondVisitId, "Jan")
+        val blockedCheckout = store.checkOutTransport(secondVisitId, "Jan")
         assertTrue(blockedCheckout is GateResult.Success)
-        assertEquals(GateDriverStatus.CHECKED_OUT, (blockedCheckout as GateResult.Success).value.status)
-        assertEquals(0, store.getStats().activeDrivers)
-        assertEquals(0, store.getKpiMetrics().activeDriversCount)
+        assertEquals(GateTransportStatus.CHECKED_OUT, (blockedCheckout as GateResult.Success).value.status)
+        assertEquals(0, store.getStats().activeTransports)
+        assertEquals(0, store.getKpiMetrics().activeTransportsCount)
 
         // Once checkout is recorded, the same vehicle may enter again despite another plate format.
-        val reenterAfterBlockedCheckout = store.checkInDriver(
-            name = "Tomasz Nowak",
-            company = "TransLogistyka",
+        val reenterAfterBlockedCheckout = store.checkInTransport(
             licensePlate = "DW12345",
-            phone = "",
-            badgeNumber = "",
+            carrier = "TransLogistyka",
+            referenceNumber = "",
             deliveryId = null,
             dispatchId = null,
             notes = "Nowa wizyta po wyjeździe",
             operatorName = "Jan"
         )
         assertTrue(reenterAfterBlockedCheckout is GateResult.Success)
-        assertEquals(1, store.getStats().activeDrivers)
-        assertEquals(1, store.getKpiMetrics().activeDriversCount)
+        assertEquals(1, store.getStats().activeTransports)
+        assertEquals(1, store.getKpiMetrics().activeTransportsCount)
     }
 
     @Test
@@ -724,8 +723,8 @@ class GateStoreTest {
         store.confirmArrival(d2.id, "R-02", "Jan")
         store.addUnit(d2.id, "EB-VOTHER", "PALETA", null, null, null, "Jan", grossWeightKg = 200.0)
 
-        val disp1 = (store.createDispatch("WYD-CONT-1", "MSKU-111", "Kierowca 1", listOf("EB-V1", "EB-V2"), "Jan") as GateResult.Success).value
-        store.createDispatch("WYD-CONT-2", "TIR-222", "Kierowca 2", listOf("EB-VOTHER"), "Jan")
+        val disp1 = (store.createDispatch("WYD-CONT-1", "MSKU-111", "TransPol 1", listOf("EB-V1", "EB-V2"), "Jan") as GateResult.Success).value
+        store.createDispatch("WYD-CONT-2", "TIR-222", "TransPol 2", listOf("EB-VOTHER"), "Jan")
 
         // 1. UNKNOWN_CODE
         val unknown = store.verifyAndLoadForDispatch(disp1.id, "EB-NOPE", "Jan")
@@ -796,7 +795,7 @@ class GateStoreTest {
         assertEquals(-180.0, wSummary.weightDifferenceKg!!, 0.01)
 
         // Dispatch 2 of the 3 units, leaving 1 in staging
-        val disp = (store.createDispatch("CONT-99", "HLXU-888", "Kierowca", listOf("EB-C1", "EB-C2"), "Piotr") as GateResult.Success).value
+        val disp = (store.createDispatch("CONT-99", "HLXU-888", "Rhenus Logistics", listOf("EB-C1", "EB-C2"), "Piotr") as GateResult.Success).value
         store.verifyAndLoadForDispatch(disp.id, "EB-C1", "Piotr")
 
         val assignedDb = computeAssignedShipmentsDatabase(

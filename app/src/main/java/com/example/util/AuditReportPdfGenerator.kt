@@ -176,7 +176,7 @@ object AuditReportPdfGenerator {
         val execLines = listOf(
             "System KapiKluska (~53 150 LOC Kotlin, 77 plików) łączy trzy izolowane filary logistyczne:",
             "1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki, waga sumaryczna, załadunki",
-            "   TIR/kontener z E-Bramą, rampy kierowców, zdjęcia Firebase Storage oraz responsywny UI Compose.",
+            "   TIR/kontener z E-Bramą, transport/rampy, zdjęcia Firebase Storage oraz responsywny UI Compose.",
             "2) Paczki & T1/MRN: skaner CameraX+ML Kit (<45 ms), Dual-AI OCR, 6-waveform AudioTrack PCM + TTS PL,",
             "   Zebra ZM600 ZPL II, serwer HTTP :8080, poczta IMAP/SMTPS oraz trwała kolejka Room SyncQueue.",
             "3) Chmura Multi-User + Zero-Trust: Google Sign-In, Auto Token-Refresh, Outbox+LIVE, Credential/SecureVault."
@@ -396,7 +396,7 @@ object AuditReportPdfGenerator {
             "  weryfikujący w locie przynależność palety/kartonu do załadowywanego kontenera lub naczepy.",
             "• 6 Werdyktów Operacyjnych: LOADED_OK (sukces/komplet), DUPLICATE_LOADED, WRONG_DISPATCH,",
             "  UNASSIGNED_IN_STAGING, BLOCKED (kwarantanna) oraz UNKNOWN_CODE — z komunikatami TTS.",
-            "• Kierowcy, Rampy i Kategoryzowane Zdjęcia: Rejestr kierowców i ramp (GateDriversTab) oraz",
+            "• Transport, Rampy i Kategoryzowane Zdjęcia: Rejestr pojazdów/przewoźników (GateTransportTab) oraz",
             "  aparat/galeria zapisujące zdjęcia plomb, uszkodzeń C.I.R. i załadunków do Firebase Storage.",
             "• Eksporty GatePdfExporter & GateCsvExporter: Natychmiastowe drukowanie manifestów i plików CSV."
         )
@@ -418,7 +418,7 @@ object AuditReportPdfGenerator {
             listOf("DOSTAWY", "Przyjęcia CFS Export/Import, alejki, waga całkowita, dossier, ADR/CIR, zdjęcia"),
             listOf("WYDANIA", "Ładunki TIR/Kontener, przypisane jednostki, skaner E-Bramy, manifesty ZPL/PDF"),
             listOf("REJESTR", "Pełna tabela magazynowa stocku, filtry stanów, blokady kwarantanny i ślad (trace)"),
-            listOf("KIEROWCY", "Obsługa awizacji kierowców, przypisanie ramp, numery rej. oraz statusy podjazdu"),
+            listOf("TRANSPORT", "Rejestracja pojazdów i przewoźników (tablica + spedycja), przypisanie ramp, awizacje"),
             listOf("ZESPÓŁ & LOG", "Uprawnienia ról RBAC, obecność użytkowników LIVE i dziennik zdarzeń gate_audit")
         )
         var ty = 616f
@@ -517,7 +517,7 @@ object AuditReportPdfGenerator {
             Triple("gate_dispatches", "Limit LIVE: 250", "Wysyłki kontenerowe/TIR, nr naczepy, rampa, zamknięcie"),
             Triple("gate_dispatch_units", "Limit LIVE: 1500", "Relacja przypisania i skanu załadunku jednostek do wysyłek"),
             Triple("gate_photos", "Limit LIVE: 500", "Metadane zdjęć C.I.R./Plomb + ścieżki Firebase Storage"),
-            Triple("gate_drivers", "Limit LIVE: 300", "Kierowcy, pojazdy, rezerwacje ramp i czasy obsługi"),
+            Triple("gate_drivers", "Limit LIVE: 300", "Pojazdy, przewoźnicy, rezerwacje ramp i czasy obsługi (dwell)"),
             Triple("gate_audit & reopen", "Limit LIVE: 200+100", "Niezmienny dziennik zdarzeń Gate oraz historia wznowień wydań")
         )
         var cy = 602f
@@ -1597,7 +1597,7 @@ object AuditReportPdfGenerator {
 --------------------------------------------------------------------------------
 - Przedmiot audytu (~53 150 LOC Kotlin, 77 plików + Web Control Tower :8080):
   1) KapiKluska Global (Gate CFS Export/Import): dossier dostaw, alejki kontenerowe, waga sumaryczna
-     dostaw, wydania kontenerowe/TIR, skaner E-Bramy, kierowcy/rampy, zdjęcia Firebase Storage i UI 120 Hz.
+     dostaw, wydania kontenerowe/TIR, skaner E-Bramy, transport/rampy, zdjęcia Firebase Storage i UI 120 Hz.
   2) Moduł Paczki (Room SyncQueue + PackageOfflineSnapshotMerger) & Izolowany Rejestr T1/MRN (KK-NST).
   3) Wspólny rdzeń sprzętowy i bezpieczeństwa: CameraX+ML Kit (<45 ms) z HDR HUD, Dual-AI OCR
      (Gemini Vision + App Check + opcjonalny OpenAI Vision), 6-waveform AudioTrack PCM (tanh + playBeepTap)

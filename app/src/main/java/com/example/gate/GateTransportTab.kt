@@ -15,11 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.*
@@ -38,25 +38,32 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-internal fun GateDriversTab(
-    drivers: List<GateDriver>,
+internal fun GateTransportTab(
+    transports: List<GateTransportVisit>,
     deliveries: List<GateDelivery>,
     dispatches: List<GateDispatch>,
     canReceive: Boolean,
     busy: Boolean,
-    onCheckInDriver: (name: String, company: String, plate: String, phone: String, badge: String, deliveryId: String?, dispatchId: String?, notes: String) -> Unit,
-    onAssignDriverToRamp: (driverId: String, ramp: String, deliveryId: String?) -> Unit,
-    onBlockDriver: (driverId: String, reason: String) -> Unit,
-    onCheckOutDriver: (driverId: String) -> Unit,
+    onCheckInTransport: (
+        licensePlate: String,
+        carrier: String,
+        referenceNumber: String,
+        deliveryId: String?,
+        dispatchId: String?,
+        notes: String
+    ) -> Unit,
+    onAssignTransportToRamp: (transportId: String, ramp: String, deliveryId: String?) -> Unit,
+    onBlockTransport: (transportId: String, reason: String) -> Unit,
+    onCheckOutTransport: (transportId: String) -> Unit,
     onMessage: (String) -> Unit
 ) {
-    var filter by remember { mutableStateOf(GateDriverFilter.ALL) }
+    var filter by remember { mutableStateOf(GateTransportFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var showCheckInDialog by remember { mutableStateOf(false) }
     var showForecast by remember { mutableStateOf(true) }
     var forecastDayOffset by remember { mutableIntStateOf(0) }
-    var rampAssignTarget by remember { mutableStateOf<GateDriver?>(null) }
-    var blockTarget by remember { mutableStateOf<GateDriver?>(null) }
+    var rampAssignTarget by remember { mutableStateOf<GateTransportVisit?>(null) }
+    var blockTarget by remember { mutableStateOf<GateTransportVisit?>(null) }
 
     val nowMillis = System.currentTimeMillis()
     val forecastSlots = remember(deliveries, dispatches, forecastDayOffset) {
@@ -66,21 +73,21 @@ internal fun GateDriversTab(
         findNearestFreeSlot(deliveries, dispatches, nowMillis)
     }
 
-    val filteredDrivers = remember(drivers, filter, searchQuery) {
-        drivers.filter { d ->
+    val filteredTransports = remember(transports, filter, searchQuery) {
+        transports.filter { t ->
             val matchesFilter = when (filter) {
-                GateDriverFilter.ALL -> true
+                GateTransportFilter.ALL -> true
                 // BLOCKED means access has been stopped, not that the vehicle has left.
-                GateDriverFilter.ACTIVE -> isGateDriverOnSite(d.status)
-                GateDriverFilter.AT_RAMP -> d.status == GateDriverStatus.AT_RAMP
-                GateDriverFilter.COMPLETED -> d.status == GateDriverStatus.CHECKED_OUT
+                GateTransportFilter.ACTIVE -> isGateTransportOnSite(t.status)
+                GateTransportFilter.AT_RAMP -> t.status == GateTransportStatus.AT_RAMP
+                GateTransportFilter.COMPLETED -> t.status == GateTransportStatus.CHECKED_OUT
             }
             val q = searchQuery.trim().lowercase(Locale.getDefault())
             val matchesQuery = q.isBlank() ||
-                d.name.lowercase(Locale.getDefault()).contains(q) ||
-                d.company.lowercase(Locale.getDefault()).contains(q) ||
-                d.licensePlate.lowercase(Locale.getDefault()).contains(q) ||
-                d.badgeNumber.lowercase(Locale.getDefault()).contains(q)
+                t.licensePlate.lowercase(Locale.getDefault()).contains(q) ||
+                t.carrier.lowercase(Locale.getDefault()).contains(q) ||
+                t.referenceNumber.lowercase(Locale.getDefault()).contains(q) ||
+                t.notes.lowercase(Locale.getDefault()).contains(q)
             matchesFilter && matchesQuery
         }
     }
@@ -90,15 +97,15 @@ internal fun GateDriversTab(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item(key = "gate_drivers_header") {
+        item(key = "gate_transport_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("KIEROWCY I FORECAST RAMP", color = TextPrimary, fontWeight = FontWeight.Black, fontSize = 14.sp)
-                    Text("Rejestr wizyt bramowych, przydział ramp, godziny szczytu", color = TextSecondary, fontSize = 10.5.sp)
+                    Text("TRANSPORT I FORECAST RAMP", color = TextPrimary, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    Text("Rejestracja pojazdów i przewoźników, przydział ramp, godziny szczytu", color = TextSecondary, fontSize = 10.5.sp)
                 }
                 if (canReceive) {
                     Spacer(Modifier.width(8.dp))
@@ -108,21 +115,21 @@ internal fun GateDriversTab(
                         colors = ButtonDefaults.buttonColors(containerColor = NeonPaton, contentColor = DarkBackground),
                         modifier = Modifier
                             .height(48.dp)
-                            .testTag("gate_check_in_driver_btn")
+                            .testTag("gate_check_in_transport_btn")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("REJESTRUJ WJAZD", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("REJESTRUJ POJAZD", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             }
         }
 
-        // Forecast & Peak Hours Card (E-Brama "Forecast")
+        // Forecast & Peak Hours Card
         item(key = "gate_forecast_card") {
             GateSectionCard(
                 title = "FORECAST — OBŁOŻENIE RAMP I SZCZYTY",
-                subtitle = "Planowanie pracy ramp z wyprzedzeniem i najbliższy termin dla kierowców bez awizacji.",
+                subtitle = "Planowanie pracy ramp z wyprzedzeniem i najbliższy termin dla transportów bez awizacji.",
                 accent = NeonB25,
                 headerAction = {
                     IconButton(
@@ -152,7 +159,7 @@ internal fun GateDriversTab(
                     ) {
                         Icon(Icons.Filled.Schedule, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Najbliższy wolny termin (spóźnieni / bez awizacji): ${nearestFreeSlot.ramp} • ${formatSlotRange(nearestFreeSlot.startTime, nearestFreeSlot.endTime)}",
+                            text = "Najbliższy wolny termin (spóźnione / bez awizacji): ${nearestFreeSlot.ramp} • ${formatSlotRange(nearestFreeSlot.startTime, nearestFreeSlot.endTime)}",
                             color = NeonZostaje,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
@@ -215,7 +222,7 @@ internal fun GateDriversTab(
                                     }
                                 }
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
+                                    val columns = GateLayoutBreakpoints.transportGridColumnCount(maxWidth.value)
                                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         slots.chunked(columns).forEach { rowSlots ->
                                             Row(
@@ -275,18 +282,18 @@ internal fun GateDriversTab(
         }
 
         // Search & Filter Row
-        item(key = "gate_drivers_filters") {
+        item(key = "gate_transport_filters") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GateTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = "Szukaj kierowcy, firmy, tablicy lub przepustki",
-                    testTagName = "gate_driver_search_input"
+                    label = "Szukaj tablicy rejestracyjnej, przewoźnika lub nr awizacji",
+                    testTagName = "gate_transport_search_input"
                 )
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val columns = GateLayoutBreakpoints.driverGridColumnCount(maxWidth.value)
+                    val columns = GateLayoutBreakpoints.transportGridColumnCount(maxWidth.value)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GateDriverFilter.entries.chunked(columns).forEach { rowFilters ->
+                        GateTransportFilter.entries.chunked(columns).forEach { rowFilters ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -316,71 +323,71 @@ internal fun GateDriversTab(
             }
         }
 
-        // Drivers List
-        if (filteredDrivers.isEmpty()) {
-            item(key = "gate_drivers_empty") {
-                GateSectionCard(title = "BRAK KIEROWCÓW") {
-                    Text("Brak wizyt spełniających kryteria wyszukiwania.", color = TextMuted, fontSize = 11.sp)
+        // Transport Visits List
+        if (filteredTransports.isEmpty()) {
+            item(key = "gate_transport_empty") {
+                GateSectionCard(title = "BRAK POJAZDÓW") {
+                    Text("Brak transportów spełniających kryteria wyszukiwania.", color = TextMuted, fontSize = 11.sp)
                 }
             }
         } else {
-            items(filteredDrivers, key = { it.id }) { driver ->
-                GateDriverCard(
-                    driver = driver,
+            items(filteredTransports, key = { it.id }) { visit ->
+                GateTransportCard(
+                    visit = visit,
                     deliveries = deliveries,
                     dispatches = dispatches,
                     canReceive = canReceive,
                     busy = busy,
                     nowMillis = nowMillis,
-                    onAssignRamp = { rampAssignTarget = driver },
-                    onBlock = { blockTarget = driver },
-                    onCheckOut = { onCheckOutDriver(driver.id) }
+                    onAssignRamp = { rampAssignTarget = visit },
+                    onBlock = { blockTarget = visit },
+                    onCheckOut = { onCheckOutTransport(visit.id) }
                 )
             }
         }
     }
 
     if (showCheckInDialog) {
-        GateCheckInDriverDialog(
+        GateCheckInTransportDialog(
             deliveries = deliveries.filter { it.closedAt == null },
             dispatches = dispatches.filter { it.completedAt == null },
             onDismiss = { showCheckInDialog = false },
-            onConfirm = { name, comp, plate, phone, badge, delId, dispId, notes ->
+            onConfirm = { plate, carrier, refNum, delId, dispId, notes ->
                 showCheckInDialog = false
-                onCheckInDriver(name, comp, plate, phone, badge, delId, dispId, notes)
+                onCheckInTransport(plate, carrier, refNum, delId, dispId, notes)
             }
         )
     }
 
     if (rampAssignTarget != null) {
-        GateAssignDriverRampDialog(
-            driver = rampAssignTarget!!,
+        GateAssignTransportRampDialog(
+            visit = rampAssignTarget!!,
             deliveries = deliveries.filter { it.closedAt == null },
             onDismiss = { rampAssignTarget = null },
             onConfirm = { ramp, deliveryId ->
                 val target = rampAssignTarget!!
                 rampAssignTarget = null
-                onAssignDriverToRamp(target.id, ramp, deliveryId)
+                onAssignTransportToRamp(target.id, ramp, deliveryId)
             }
         )
     }
 
     if (blockTarget != null) {
-        GateBlockDriverDialog(
-            driver = blockTarget!!,
+        GateBlockTransportDialog(
+            visit = blockTarget!!,
             onDismiss = { blockTarget = null },
             onConfirm = { reason ->
                 val target = blockTarget!!
                 blockTarget = null
-                onBlockDriver(target.id, reason)
+                onBlockTransport(target.id, reason)
             }
         )
     }
 }
 
 @Composable
-private fun GateDriverCard(
-    driver: GateDriver,
+private fun GateTransportCard(
+    visit: GateTransportVisit,
     deliveries: List<GateDelivery>,
     dispatches: List<GateDispatch>,
     canReceive: Boolean,
@@ -391,23 +398,23 @@ private fun GateDriverCard(
     onCheckOut: () -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
-    val delivery = deliveries.firstOrNull { it.id == driver.deliveryId }
-    val dispatch = dispatches.firstOrNull { it.id == driver.dispatchId }
-    val dwellMin = (((driver.checkOutTime ?: nowMillis) - driver.checkInTime).coerceAtLeast(0L)) / 60_000L
+    val delivery = deliveries.firstOrNull { it.id == visit.deliveryId }
+    val dispatch = dispatches.firstOrNull { it.id == visit.dispatchId }
+    val dwellMin = (((visit.checkOutTime ?: nowMillis) - visit.checkInTime).coerceAtLeast(0L)) / 60_000L
     val dwellText = if (dwellMin >= 60) "${dwellMin / 60}h ${dwellMin % 60}m" else "$dwellMin min"
 
-    val statusColor = when (driver.status) {
-        GateDriverStatus.CHECKED_IN -> NeonB25
-        GateDriverStatus.AT_RAMP -> NeonZostaje
-        GateDriverStatus.CHECKED_OUT -> TextMuted
-        GateDriverStatus.BLOCKED -> NeonError
+    val statusColor = when (visit.status) {
+        GateTransportStatus.CHECKED_IN -> NeonB25
+        GateTransportStatus.AT_RAMP -> NeonZostaje
+        GateTransportStatus.CHECKED_OUT -> TextMuted
+        GateTransportStatus.BLOCKED -> NeonError
     }
 
-    val statusLabel = when (driver.status) {
-        GateDriverStatus.CHECKED_IN -> "OBECNY (BRAMA)"
-        GateDriverStatus.AT_RAMP -> "NA RAMPIE"
-        GateDriverStatus.CHECKED_OUT -> "WYJECHAŁ"
-        GateDriverStatus.BLOCKED -> "ZABLOKOWANY"
+    val statusLabel = when (visit.status) {
+        GateTransportStatus.CHECKED_IN -> "NA TERENIE (BRAMA)"
+        GateTransportStatus.AT_RAMP -> "NA RAMPIE"
+        GateTransportStatus.CHECKED_OUT -> "WYJECHAŁ"
+        GateTransportStatus.BLOCKED -> "ZABLOKOWANY"
     }
 
     Box(
@@ -417,9 +424,9 @@ private fun GateDriverCard(
             .background(SurfaceDark)
             .border(
                 1.dp,
-                when (driver.status) {
-                    GateDriverStatus.AT_RAMP -> NeonZostaje.copy(alpha = 0.55f)
-                    GateDriverStatus.BLOCKED -> NeonError.copy(alpha = 0.6f)
+                when (visit.status) {
+                    GateTransportStatus.AT_RAMP -> NeonZostaje.copy(alpha = 0.55f)
+                    GateTransportStatus.BLOCKED -> NeonError.copy(alpha = 0.6f)
                     else -> BorderDark
                 },
                 RoundedCornerShape(12.dp)
@@ -437,12 +444,13 @@ private fun GateDriverCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.Person, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = NeonB25, modifier = Modifier.size(18.dp))
                     Text(
-                        text = driver.name,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        text = visit.licensePlate,
+                        color = NeonB25,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -452,19 +460,32 @@ private fun GateDriverCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.LocalShipping, contentDescription = null, tint = TextMuted, modifier = Modifier.size(14.dp))
-                    Text(driver.company.ifBlank { "Przewoźnik niezdefiniowany" }, color = TextSecondary, fontSize = 11.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.LocalShipping, contentDescription = null, tint = NeonPaton, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = visit.carrier.ifBlank { "Przewoźnik niezdefiniowany" },
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = NeonB25, modifier = Modifier.size(14.dp))
-                    Text(driver.licensePlate, color = NeonB25, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                if (visit.referenceNumber.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.ConfirmationNumber, contentDescription = null, tint = TextMuted, modifier = Modifier.size(13.dp))
+                        Text(visit.referenceNumber, color = TextSecondary, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                    }
                 }
             }
 
             Text(
-                text = "Wejście: ${dateFmt.format(Date(driver.checkInTime))}" +
-                    (driver.checkOutTime?.let { " • Wyjście: ${dateFmt.format(Date(it))}" } ?: "") +
+                text = "Wjazd: ${dateFmt.format(Date(visit.checkInTime))}" +
+                    (visit.checkOutTime?.let { " • Wyjazd: ${dateFmt.format(Date(it))}" } ?: "") +
                     " • Pobyt: $dwellText",
                 color = TextMuted,
                 fontFamily = JetBrainsMonoFontFamily,
@@ -483,33 +504,22 @@ private fun GateDriverCard(
                 )
             }
 
-            if (driver.badgeNumber.isNotBlank() || driver.phone.isNotBlank()) {
+            if (visit.notes.isNotBlank()) {
                 Text(
-                    text = listOfNotNull(
-                        driver.badgeNumber.takeIf { it.isNotBlank() }?.let { "Przepustka: #$it" },
-                        driver.phone.takeIf { it.isNotBlank() }?.let { "Tel: $it" }
-                    ).joinToString(" • "),
-                    color = TextSecondary,
-                    fontSize = 10.sp
-                )
-            }
-
-            if (driver.notes.isNotBlank()) {
-                Text(
-                    text = driver.notes,
-                    color = if (driver.status == GateDriverStatus.BLOCKED) NeonError else TextSecondary,
+                    text = visit.notes,
+                    color = if (visit.status == GateTransportStatus.BLOCKED) NeonError else TextSecondary,
                     fontSize = 10.5.sp
                 )
             }
 
-            if (canReceive && driver.status != GateDriverStatus.CHECKED_OUT) {
+            if (canReceive && visit.status != GateTransportStatus.CHECKED_OUT) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (driver.status == GateDriverStatus.CHECKED_IN) {
+                    if (visit.status == GateTransportStatus.CHECKED_IN) {
                         OutlinedButton(
                             onClick = onAssignRamp,
                             enabled = !busy,
@@ -518,14 +528,14 @@ private fun GateDriverCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("gate_driver_assign_ramp_${driver.id}")
+                                .testTag("gate_transport_assign_ramp_${visit.id}")
                         ) {
                             Icon(Icons.Filled.Warehouse, contentDescription = null, tint = NeonZostaje, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("NA RAMPĘ", color = NeonZostaje, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                     }
-                    if (driver.status != GateDriverStatus.BLOCKED) {
+                    if (visit.status != GateTransportStatus.BLOCKED) {
                         OutlinedButton(
                             onClick = onBlock,
                             enabled = !busy,
@@ -534,7 +544,7 @@ private fun GateDriverCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("gate_driver_block_${driver.id}")
+                                .testTag("gate_transport_block_${visit.id}")
                         ) {
                             Icon(Icons.Filled.Block, contentDescription = null, tint = NeonWc, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
@@ -550,11 +560,11 @@ private fun GateDriverCard(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("gate_driver_checkout_${driver.id}")
+                            .testTag("gate_transport_checkout_${visit.id}")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("WYJŚCIE", fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        Text("WYJAZD", fontWeight = FontWeight.Bold, fontSize = 10.sp)
                     }
                 }
             }
@@ -563,24 +573,29 @@ private fun GateDriverCard(
 }
 
 @Composable
-private fun GateCheckInDriverDialog(
+private fun GateCheckInTransportDialog(
     deliveries: List<GateDelivery>,
     dispatches: List<GateDispatch>,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, company: String, plate: String, phone: String, badge: String, deliveryId: String?, dispatchId: String?, notes: String) -> Unit
+    onConfirm: (
+        licensePlate: String,
+        carrier: String,
+        referenceNumber: String,
+        deliveryId: String?,
+        dispatchId: String?,
+        notes: String
+    ) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var company by remember { mutableStateOf("") }
-    var plate by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var badge by remember { mutableStateOf("") }
+    var licensePlate by remember { mutableStateOf("") }
+    var carrier by remember { mutableStateOf("") }
+    var referenceNumber by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var selectedDelId by remember { mutableStateOf<String?>(null) }
     var selectedDispId by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rejestracja Kierowcy / Wizyty Bramowej", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+        title = { Text("Rejestracja Pojazdu / Transportu", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier
@@ -588,11 +603,24 @@ private fun GateCheckInDriverDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GateTextField(name, { name = it }, "Imię i nazwisko kierowcy *", testTagName = "gate_driver_name_input")
-                GateTextField(company, { company = it }, "Firma przewozowa")
-                GateTextField(plate, { plate = it }, "Nr rejestracyjny pojazdu (np. DW 12345) *", testTagName = "gate_driver_plate_input")
-                GateTextField(phone, { phone = it }, "Nr telefonu kontaktowego")
-                GateTextField(badge, { badge = it }, "Nr przepustki / ID wizyty")
+                GateTextField(
+                    value = licensePlate,
+                    onValueChange = { licensePlate = it },
+                    label = "Nr rejestracyjny pojazdu (np. DW 12345) *",
+                    testTagName = "gate_transport_plate_input"
+                )
+                GateTextField(
+                    value = carrier,
+                    onValueChange = { carrier = it },
+                    label = "Przewoźnik / Firma transportowa *",
+                    testTagName = "gate_transport_carrier_input"
+                )
+                GateTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = "Nr awizacji / CMR / przepustki",
+                    testTagName = "gate_transport_ref_input"
+                )
 
                 if (deliveries.isNotEmpty()) {
                     Text("Powiązana dostawa / awizacja:", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
@@ -612,7 +640,8 @@ private fun GateCheckInDriverDialog(
                                 selected = selectedDelId == del.id,
                                 onClick = {
                                     selectedDelId = if (selectedDelId == del.id) null else del.id
-                                    if (company.isBlank() && del.supplier.isNotBlank()) company = del.supplier
+                                    if (carrier.isBlank() && del.supplier.isNotBlank()) carrier = del.supplier
+                                    if (referenceNumber.isBlank() && del.bookingRef.isNotBlank()) referenceNumber = del.bookingRef
                                 },
                                 label = { Text("${del.reference}${del.ramp?.let { " ($it)" }.orEmpty()}", fontSize = 10.sp) }
                             )
@@ -638,7 +667,9 @@ private fun GateCheckInDriverDialog(
                                 selected = selectedDispId == disp.id,
                                 onClick = {
                                     selectedDispId = if (selectedDispId == disp.id) null else disp.id
-                                    if (plate.isBlank() && disp.vehicle.isNotBlank()) plate = disp.vehicle
+                                    if (licensePlate.isBlank() && disp.vehicle.isNotBlank()) licensePlate = disp.vehicle
+                                    if (carrier.isBlank() && disp.carrier.isNotBlank()) carrier = disp.carrier
+                                    if (referenceNumber.isBlank() && disp.reference.isNotBlank()) referenceNumber = disp.reference
                                 },
                                 label = { Text("${disp.reference} (${disp.vehicle})", fontSize = 10.sp) }
                             )
@@ -646,17 +677,17 @@ private fun GateCheckInDriverDialog(
                     }
                 }
 
-                GateTextField(notes, { notes = it }, "Uwagi / Awizacja", singleLine = false)
+                GateTextField(notes, { notes = it }, "Uwagi transportowe", singleLine = false)
             }
         },
         confirmButton = {
             Button(
-                enabled = name.isNotBlank() && plate.isNotBlank(),
-                onClick = { onConfirm(name, company, plate, phone, badge, selectedDelId, selectedDispId, notes) },
+                enabled = normalizeGateLicensePlate(licensePlate).isNotBlank() && carrier.isNotBlank(),
+                onClick = { onConfirm(licensePlate, carrier, referenceNumber, selectedDelId, selectedDispId, notes) },
                 colors = ButtonDefaults.buttonColors(containerColor = NeonPaton, contentColor = DarkBackground),
-                modifier = Modifier.height(48.dp).testTag("gate_driver_save_checkin_btn")
+                modifier = Modifier.height(48.dp).testTag("gate_transport_save_checkin_btn")
             ) {
-                Text("ZAPISZ WEJŚCIE", fontWeight = FontWeight.Bold)
+                Text("ZAPISZ WJAZD", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -669,22 +700,22 @@ private fun GateCheckInDriverDialog(
 }
 
 @Composable
-private fun GateAssignDriverRampDialog(
-    driver: GateDriver,
+private fun GateAssignTransportRampDialog(
+    visit: GateTransportVisit,
     deliveries: List<GateDelivery>,
     onDismiss: () -> Unit,
     onConfirm: (ramp: String, deliveryId: String?) -> Unit
 ) {
     var selectedRamp by remember { mutableStateOf(GATE_STANDARD_RAMPS.first()) }
-    var selectedDeliveryId by remember { mutableStateOf(driver.deliveryId) }
+    var selectedDeliveryId by remember { mutableStateOf(visit.deliveryId) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
-        title = { Text("SKIERUJ KIEROWCĘ NA RAMPĘ", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+        title = { Text("SKIERUJ POJAZD NA RAMPĘ", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${driver.name} • ${driver.licensePlate}", color = NeonZostaje, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("${visit.licensePlate} • ${visit.carrier}", color = NeonZostaje, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Text("Wybierz rampę (1 kliknięcie):", color = TextSecondary, fontSize = 11.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -729,8 +760,8 @@ private fun GateAssignDriverRampDialog(
 }
 
 @Composable
-private fun GateBlockDriverDialog(
-    driver: GateDriver,
+private fun GateBlockTransportDialog(
+    visit: GateTransportVisit,
     onDismiss: () -> Unit,
     onConfirm: (reason: String) -> Unit
 ) {
@@ -739,10 +770,10 @@ private fun GateBlockDriverDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceDark,
-        title = { Text("ZABLOKUJ WJAZD KIEROWCY", color = NeonError, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+        title = { Text("ZABLOKUJ WJAZD POJAZDU", color = NeonError, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${driver.name} • ${driver.licensePlate}", color = TextPrimary, fontSize = 12.sp)
+                Text("${visit.licensePlate} • ${visit.carrier}", color = TextPrimary, fontSize = 12.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)

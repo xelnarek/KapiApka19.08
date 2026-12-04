@@ -229,6 +229,9 @@ class WebAppBridge(
         val csv = viewModel.getGateCsv()
         exportCsv(csv, "Gate_CFS_${System.currentTimeMillis()}.csv")
     }
+
+    @JavascriptInterface
+    fun getLocalServerToken(): String = viewModel.getLocalServerToken().orEmpty()
 }
 
 fun getDeviceLocalIp(): String {
@@ -631,7 +634,9 @@ fun WebAdminTab(viewModel: AppViewModel) {
                         }
                     }
 
-                    val lanHttpUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:$activeWebPort/" else "http://localhost:$activeWebPort/"
+                    val lanBaseUrl = if (deviceIp != "Brak połączenia Wi-Fi") "http://$deviceIp:$activeWebPort/" else "http://localhost:$activeWebPort/"
+                    val serverToken = viewModel.getLocalServerToken().orEmpty()
+                    val lanHttpUrl = if (serverToken.isNotBlank()) "${lanBaseUrl}?token=$serverToken" else lanBaseUrl
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -651,18 +656,26 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                         .background(NeonZostaje.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("PORT $activeWebPort", color = NeonZostaje, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("PORT $activeWebPort • TOKEN", color = NeonZostaje, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
-                                lanHttpUrl,
+                                lanBaseUrl,
                                 fontSize = 12.sp,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
+                            if (serverToken.isNotBlank()) {
+                                Text(
+                                    "Token parowania LAN: ${serverToken.take(12)}… (dołączony automatycznie w kopiowanym linku)",
+                                    fontSize = 9.5.sp,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = NeonZostaje
+                                )
+                            }
                             Text(
-                                "Wpisz ten adres w przeglądarce Chrome/Edge na komputerze w tej samej sieci Wi-Fi.",
+                                "Otwórz skopiowany link z tokenem w przeglądarce Chrome/Edge na komputerze w tej samej sieci Wi-Fi.",
                                 fontSize = 10.sp,
                                 color = TextSecondary
                             )
@@ -673,7 +686,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 Button(
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(lanHttpUrl))
-                                        Toast.makeText(context, "Skopiowano adres LAN: $lanHttpUrl", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Skopiowano autoryzowany adres LAN z tokenem", Toast.LENGTH_SHORT).show()
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                     border = BorderStroke(1.dp, BorderSpecular),
@@ -683,7 +696,7 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("KOPIUJ ADRES", color = TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("KOPIUJ LINK", color = TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
 
                                 Button(
@@ -806,11 +819,11 @@ fun WebAdminTab(viewModel: AppViewModel) {
                                     Text("POBIERZ PDF", color = Color(0xFF04101A), fontWeight = FontWeight.Bold, fontSize = 9.sp)
                                 }
 
-                                val pdfLanUrl = "${lanHttpUrl}audyt.pdf"
+                                val pdfLanUrl = if (serverToken.isNotBlank()) "${lanBaseUrl}audyt.pdf?token=$serverToken" else "${lanBaseUrl}audyt.pdf"
                                 Button(
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(pdfLanUrl))
-                                        Toast.makeText(context, "Skopiowano link do PDF: $pdfLanUrl", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Skopiowano autoryzowany link do PDF", Toast.LENGTH_SHORT).show()
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceVariantDark),
                                     border = BorderStroke(1.dp, BorderSpecular),

@@ -36,6 +36,7 @@ class GateWebFacade(
     private val store: GateStore,
     private val syncRepository: GateCloudSyncRepository,
     private val operatorNameProvider: () -> String,
+    private val isAdminProvider: () -> Boolean = { false },
     private val onAfterGateMutation: (action: String, details: String) -> Unit
 ) {
     fun buildGateStateJson(): String {
@@ -44,7 +45,7 @@ class GateWebFacade(
             val deliveries = store.listDeliveries()
             val dispatches = store.listDispatches()
             val allUnits = store.listAllUnits(1000)
-            val drivers = store.listDrivers()
+            val transports = store.listTransports()
             val photosByDelivery = store.listPhotosByDeliveryMap()
             val allPhotos = photosByDelivery.values.flatten().sortedByDescending { it.createdAt }
             val audit = store.listAudit(200)
@@ -68,7 +69,7 @@ class GateWebFacade(
                     put("blockedUnits", stats.blockedUnits)
                     put("agingAlertUnits", stats.agingAlertUnits)
                     put("delayedDeliveries", stats.delayedDeliveries)
-                    put("activeDrivers", stats.activeDrivers)
+                    put("activeTransports", stats.activeTransports)
                     put("pendingSyncCount", stats.pendingSyncCount)
                 })
                 put("kpi", JSONObject().apply {
@@ -79,8 +80,8 @@ class GateWebFacade(
                     put("totalUnitsRegistered", kpi.totalUnitsRegistered)
                     put("totalUnitsLoaded", kpi.totalUnitsLoaded)
                     put("blockedUnits", kpi.blockedUnits)
-                    put("activeDriversCount", kpi.activeDriversCount)
-                    put("avgDriverDwellMinutes", kpi.avgDriverDwellMinutes)
+                    put("activeTransportsCount", kpi.activeTransportsCount)
+                    put("avgTransportDwellMinutes", kpi.avgTransportDwellMinutes)
                     put("peakSlotLabel", kpi.peakSlotLabel)
                 })
                 put("dashboardSummary", JSONObject().apply {
@@ -214,7 +215,7 @@ class GateWebFacade(
                             put("id", disp.id)
                             put("reference", disp.reference)
                             put("vehicle", disp.vehicle)
-                            put("driver", disp.driver)
+                            put("carrier", disp.carrier)
                             put("createdAt", disp.createdAt)
                             put("completedAt", disp.completedAt ?: JSONObject.NULL)
                             put("unitCount", disp.unitCount)
@@ -246,27 +247,25 @@ class GateWebFacade(
                         })
                     }
                 })
-                put("drivers", JSONArray().apply {
-                    drivers.forEach { drv ->
-                        val dwellMin = ((drv.checkOutTime ?: now) - drv.checkInTime).coerceAtLeast(0L) / 60_000L
+                put("transports", JSONArray().apply {
+                    transports.forEach { visit ->
+                        val dwellMin = ((visit.checkOutTime ?: now) - visit.checkInTime).coerceAtLeast(0L) / 60_000L
                         put(JSONObject().apply {
-                            put("id", drv.id)
-                            put("name", drv.name)
-                            put("company", drv.company)
-                            put("licensePlate", drv.licensePlate)
-                            put("phone", drv.phone)
-                            put("badgeNumber", drv.badgeNumber)
-                            put("deliveryId", drv.deliveryId ?: JSONObject.NULL)
-                            put("deliveryRef", drv.deliveryId?.let { deliveryRefById[it] } ?: JSONObject.NULL)
-                            put("dispatchId", drv.dispatchId ?: JSONObject.NULL)
-                            put("dispatchRef", drv.dispatchId?.let { dispatchRefById[it] } ?: JSONObject.NULL)
-                            put("checkInTime", drv.checkInTime)
-                            put("checkOutTime", drv.checkOutTime ?: JSONObject.NULL)
-                            put("status", drv.status.name)
-                            put("onSite", isGateDriverOnSite(drv.status))
+                            put("id", visit.id)
+                            put("licensePlate", visit.licensePlate)
+                            put("carrier", visit.carrier)
+                            put("referenceNumber", visit.referenceNumber)
+                            put("deliveryId", visit.deliveryId ?: JSONObject.NULL)
+                            put("deliveryRef", visit.deliveryId?.let { deliveryRefById[it] } ?: JSONObject.NULL)
+                            put("dispatchId", visit.dispatchId ?: JSONObject.NULL)
+                            put("dispatchRef", visit.dispatchId?.let { dispatchRefById[it] } ?: JSONObject.NULL)
+                            put("checkInTime", visit.checkInTime)
+                            put("checkOutTime", visit.checkOutTime ?: JSONObject.NULL)
+                            put("status", visit.status.name)
+                            put("onSite", isGateTransportOnSite(visit.status))
                             put("dwellMinutes", dwellMin)
-                            put("notes", drv.notes)
-                            put("updatedAt", drv.updatedAt)
+                            put("notes", visit.notes)
+                            put("updatedAt", visit.updatedAt)
                         })
                     }
                 })
@@ -351,7 +350,7 @@ class GateWebFacade(
                 put("deliveries", JSONArray())
                 put("units", JSONArray())
                 put("dispatches", JSONArray())
-                put("drivers", JSONArray())
+                put("transports", JSONArray())
                 put("photos", JSONArray())
                 put("audit", JSONArray())
                 put("reopenHistory", JSONArray())
@@ -719,10 +718,11 @@ class GateWebFacade(
                         .forEach { codes += it }
                 }
                 val (slotStart, slotEnd) = resolveSlotWindow(payload)
+                val carrierVal = payload.optCleanString("carrier").ifBlank { payload.optCleanString("driver") }
                 val res = store.createDispatch(
                     reference = payload.optCleanString("reference"),
                     vehicle = payload.optCleanString("vehicle"),
-                    driver = payload.optCleanString("driver"),
+                    carrier = carrierVal,
                     scannedCodes = codes,
                     operatorName = op,
                     ramp = payload.optNullableString("ramp"),
@@ -780,57 +780,55 @@ class GateWebFacade(
                 }
             }
 
-            "checkin_driver" -> {
-                val res = store.checkInDriver(
-                    name = payload.optCleanString("name"),
-                    company = payload.optCleanString("company"),
+            "checkin_transport" -> {
+                val res = store.checkInTransport(
                     licensePlate = payload.optCleanString("licensePlate"),
-                    phone = payload.optCleanString("phone"),
-                    badgeNumber = payload.optCleanString("badgeNumber"),
+                    carrier = payload.optCleanString("carrier"),
+                    referenceNumber = payload.optCleanString("referenceNumber"),
                     deliveryId = payload.optNullableString("deliveryId"),
                     dispatchId = payload.optNullableString("dispatchId"),
                     notes = payload.optCleanString("notes"),
                     operatorName = op
                 )
-                wrapResult(res, "Zameldowano kierowcę na bramie.") { drv ->
-                    onAfterGateMutation("GATE_DRIVER_CHECKIN", "${drv.name} (${drv.licensePlate})")
-                    JSONObject().put("id", drv.id)
+                wrapResult(res, "Zarejestrowano transport na bramie.") { visit ->
+                    onAfterGateMutation("GATE_TRANSPORT_CHECKIN", "${visit.licensePlate} (${visit.carrier})")
+                    JSONObject().put("id", visit.id)
                 }
             }
 
-            "assign_driver_ramp" -> {
-                val res = store.assignDriverToRamp(
-                    driverId = payload.optCleanString("driverId"),
+            "assign_transport_ramp" -> {
+                val res = store.assignTransportToRamp(
+                    transportId = payload.optCleanString("transportId"),
                     ramp = payload.optCleanString("ramp"),
                     deliveryId = payload.optNullableString("deliveryId"),
                     operatorName = op
                 )
-                wrapResult(res, "Skierowano kierowcę na rampę.") { drv ->
-                    onAfterGateMutation("GATE_DRIVER_RAMP", drv.licensePlate)
-                    JSONObject().put("id", drv.id)
+                wrapResult(res, "Skierowano pojazd na rampę.") { visit ->
+                    onAfterGateMutation("GATE_TRANSPORT_RAMP", visit.licensePlate)
+                    JSONObject().put("id", visit.id)
                 }
             }
 
-            "block_driver" -> {
-                val res = store.blockDriver(
-                    driverId = payload.optCleanString("driverId"),
+            "block_transport" -> {
+                val res = store.blockTransport(
+                    transportId = payload.optCleanString("transportId"),
                     reason = payload.optCleanString("reason"),
                     operatorName = op
                 )
-                wrapResult(res, "Zablokowano kierowcę na bramie.") { drv ->
-                    onAfterGateMutation("GATE_DRIVER_BLOCK", drv.licensePlate)
-                    JSONObject().put("id", drv.id)
+                wrapResult(res, "Zablokowano pojazd na bramie.") { visit ->
+                    onAfterGateMutation("GATE_TRANSPORT_BLOCK", visit.licensePlate)
+                    JSONObject().put("id", visit.id)
                 }
             }
 
-            "checkout_driver" -> {
-                val res = store.checkOutDriver(
-                    driverId = payload.optCleanString("driverId"),
+            "checkout_transport" -> {
+                val res = store.checkOutTransport(
+                    transportId = payload.optCleanString("transportId"),
                     operatorName = op
                 )
-                wrapResult(res, "Zarejestrowano wyjazd kierowcy.") { drv ->
-                    onAfterGateMutation("GATE_DRIVER_CHECKOUT", drv.licensePlate)
-                    JSONObject().put("id", drv.id)
+                wrapResult(res, "Zarejestrowano wyjazd pojazdu.") { visit ->
+                    onAfterGateMutation("GATE_TRANSPORT_CHECKOUT", visit.licensePlate)
+                    JSONObject().put("id", visit.id)
                 }
             }
 
@@ -929,6 +927,7 @@ class GateWebFacade(
             action: String,
             payload: JSONObject,
             defaultOperator: String,
+            isAdmin: Boolean = false,
             onAfterMutation: (action: String, details: String) -> Unit
         ): GateWebActionResult {
             val op = payload.optNullableString("operator") ?: defaultOperator.ifBlank { "Dyspozytor Web" }
@@ -992,6 +991,13 @@ class GateWebFacade(
                 }
 
                 "t1_delete_package", "delete_package" -> {
+                    if (!isAdmin) {
+                        return GateWebActionResult(
+                            false,
+                            "Usuwanie pozycji T1/MRN wymaga uprawnień administratora.",
+                            httpStatus = 403
+                        )
+                    }
                     val recordId = payload.optCleanString("recordId")
                     val ok = t1ViewModel.deletePackage(recordId, isAdmin = true)
                     if (!ok) {

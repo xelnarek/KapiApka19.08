@@ -6,16 +6,22 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Existing KapiKluska and T1/MRN rules remain isolated from KapiKluska Global collections.
+    // Require verified Google Sign-In across all warehouse collections (anonymous auth prohibited).
     function isAuthenticated() {
-      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+      return request.auth != null
+        && request.auth.uid is string
+        && request.auth.uid.size() > 0
+        && 'firebase' in request.auth.token
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
     }
 
     function isWarehouseUser() {
       return isAuthenticated();
     }
 
-    // T1/MRN is shared between warehouse terminals authenticated via device session or Google OAuth.
+    // T1/MRN, Gate CFS, and Paczki are shared across verified Google warehouse sessions.
     function isGoogleWarehouseUser() {
       return isWarehouseUser();
     }
@@ -129,7 +135,7 @@ service cloud.firestore {
       allow create, update: if isWarehouseUser()
         && isSafeDocId(packageId)
         && isValidPackage(request.resource.data);
-      allow delete: if isWarehouseUser() && isSafeDocId(packageId);
+      allow delete: if isAdminUser() && isSafeDocId(packageId);
     }
 
     match /atypical_records/{recordId} {
@@ -157,17 +163,39 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function isValidActiveUserPresence(data) {
+      return data.keys().hasAll(['username', 'lastActive'])
+        && data.keys().hasOnly([
+          'username', 'lastActive', 'uid', 'email',
+          'installationId', 'sessionId', 'deviceName',
+          'appPackage', 'appVersion', 'connectionState',
+          'syncState', 'pendingCount'
+        ])
+        && data.username is string
+        && data.username.size() >= 1
+        && data.username.size() <= 140
+        && data.lastActive is int
+        && data.lastActive >= 0
+        && (!('uid' in data) || (data.uid is string && data.uid == request.auth.uid))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('installationId' in data) || (data.installationId is string && data.installationId.size() <= 140))
+        && (!('sessionId' in data) || (data.sessionId is string && data.sessionId.size() <= 140))
+        && (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 140))
+        && (!('appPackage' in data) || (data.appPackage is string && data.appPackage.size() <= 160))
+        && (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() <= 60))
+        && (!('connectionState' in data) || (data.connectionState is string && data.connectionState.size() <= 80))
+        && (!('syncState' in data) || (data.syncState is string && data.syncState.size() <= 80))
+        && (!('pendingCount' in data) || (data.pendingCount is int && data.pendingCount >= 0 && data.pendingCount <= 100000));
+    }
+
     match /active_users/{userId} {
       allow read: if isWarehouseUser();
-      allow write: if isWarehouseUser()
+      allow create, update: if isWarehouseUser()
         && isSafeDocId(userId)
-        && request.resource.data.keys().hasAll(['username', 'lastActive'])
-        && request.resource.data.keys().hasOnly(['username', 'lastActive'])
-        && request.resource.data.username is string
-        && request.resource.data.username.size() >= 1
-        && request.resource.data.username.size() <= 140
-        && request.resource.data.lastActive is int
-        && request.resource.data.lastActive >= 0;
+        && isValidActiveUserPresence(request.resource.data);
+      allow delete: if isWarehouseUser()
+        && isSafeDocId(userId)
+        && (resource == null || !('uid' in resource.data) || resource.data.uid == request.auth.uid);
     }
 
     // -------------------------------------------------------------------------

@@ -67,7 +67,7 @@ internal fun GateDispatchesTab(
     onCreateDispatch: (
         reference: String,
         vehicle: String,
-        driver: String,
+        carrier: String,
         codes: List<String>,
         ramp: String?,
         slotStartTime: Long?,
@@ -83,7 +83,7 @@ internal fun GateDispatchesTab(
 ) {
     var dispatchRef by remember { mutableStateOf("") }
     var vehicle by remember { mutableStateOf("") }
-    var driver by remember { mutableStateOf("") }
+    var carrier by remember { mutableStateOf("") }
     var dispatchCodesText by remember { mutableStateOf("") }
     var loadCode by remember { mutableStateOf("") }
     var selectedReopenDispatch by remember { mutableStateOf<GateDispatch?>(null) }
@@ -308,8 +308,8 @@ internal fun GateDispatchesTab(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("${d.reference} • ${d.vehicle}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                        if (d.driver.isNotBlank()) {
-                                            Text("Kierowca: ${d.driver}", color = TextMuted, fontSize = 10.5.sp)
+                                        if (d.carrier.isNotBlank()) {
+                                            Text("Przewoźnik: ${d.carrier}", color = TextMuted, fontSize = 10.5.sp)
                                         }
                                         if (d.slotStartTime != null || !d.ramp.isNullOrBlank()) {
                                             Text(
@@ -619,7 +619,7 @@ internal fun GateDispatchesTab(
                     GateTextField(dispatchRef, { dispatchRef = it }, "Numer wydania *", testTagName = "gate_dispatch_ref_input")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GateTextField(vehicle, { vehicle = it }, "Pojazd / kontener *", Modifier.weight(1f), testTagName = "gate_dispatch_vehicle_input")
-                        GateTextField(driver, { driver = it }, "Kierowca", Modifier.weight(1f))
+                        GateTextField(carrier, { carrier = it }, "Przewoźnik / Spedycja", Modifier.weight(1f), testTagName = "gate_dispatch_carrier_input")
                     }
 
                     Text("Rezerwacja slotu załadunkowego (opcjonalnie):", color = NeonB25, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
@@ -804,7 +804,7 @@ internal fun GateDispatchesTab(
                             onCreateDispatch(
                                 dispatchRef,
                                 vehicle,
-                                driver,
+                                carrier,
                                 selectedCodesSet.toList(),
                                 if (bounds != null) slotRamp else null,
                                 bounds?.first,
@@ -812,7 +812,7 @@ internal fun GateDispatchesTab(
                             )
                             dispatchRef = ""
                             vehicle = ""
-                            driver = ""
+                            carrier = ""
                             dispatchCodesText = ""
                             slotDayOffset = null
                         },

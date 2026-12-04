@@ -382,13 +382,22 @@ class SecurityAndVoiceAuditTest {
         viewModel.setSavedWorkspaceModule("GATE")
         assertEquals("GATE", viewModel.getSavedWorkspaceModule())
 
-        assertEquals(null, viewModel.loginWithCredentials("Piotr", "1234", "shared-warehouse@example.com"))
+        viewModel.establishTestSessionForUnitTests(
+            username = "Piotr",
+            email = "shared-warehouse@example.com",
+            isAdmin = true
+        )
         assertTrue(viewModel.devicePresenceId.isNotBlank())
+        assertEquals(viewModel.devicePresenceId, viewModel.installationIdentity.installationId)
         viewModel.logout()
         assertFalse(viewModel.isLoggedIn.value)
         assertEquals("shared-warehouse@example.com", viewModel.userEmail.value)
 
-        assertEquals(null, viewModel.loginWithCredentials("Piotr", "1234"))
+        viewModel.establishTestSessionForUnitTests(
+            username = "Piotr",
+            email = "Xelnarek@gmail.com",
+            isAdmin = true
+        )
         assertTrue(viewModel.assignGateRoles("MAG-01", setOf("RECEIVING", "DISPATCH")))
         assertEquals(setOf("RECEIVING", "DISPATCH"), viewModel.gateRolesFor("MAG-01"))
     }
@@ -397,7 +406,7 @@ class SecurityAndVoiceAuditTest {
     fun `AppViewModel executes instantaneous optimistic package mutations and updates local inbound and history`() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = AppViewModel(application)
-        viewModel.loginWithCredentials("Piotr", "1234")
+        viewModel.establishTestSessionForUnitTests(username = "Piotr", isAdmin = true)
 
         // 1. Add manual package with status OCZEKIWANIE
         viewModel.addManualPackage(
@@ -475,7 +484,7 @@ class SecurityAndVoiceAuditTest {
 
         val application = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = AppViewModel(application)
-        viewModel.loginWithCredentials("Piotr", "1234")
+        viewModel.establishTestSessionForUnitTests(username = "Piotr", isAdmin = true)
         viewModel.addManualPackage(
             awb = "794801750851",
             colli = 1,
@@ -720,5 +729,52 @@ class SecurityAndVoiceAuditTest {
         } finally {
             helper.shutdown()
         }
+    }
+
+    @Test
+    fun `DeviceAuthManager validates verified Google sessions and recognizes primary admin email`() {
+        assertTrue(
+            com.example.data.DeviceAuthManager.isVerifiedGoogleSession(
+                uid = "uid_admin_1",
+                isAnonymous = false,
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                email = "Xelnarek@gmail.com"
+            )
+        )
+        assertFalse(
+            com.example.data.DeviceAuthManager.isVerifiedGoogleSession(
+                uid = "uid_anon_1",
+                isAnonymous = true,
+                emailVerified = false,
+                providerIds = emptyList(),
+                email = null
+            )
+        )
+        assertFalse(
+            com.example.data.DeviceAuthManager.isVerifiedGoogleSession(
+                uid = "uid_unverified_1",
+                isAnonymous = false,
+                emailVerified = false,
+                providerIds = listOf("google.com"),
+                email = "operator@example.com"
+            )
+        )
+        assertTrue(
+            com.example.data.DeviceAuthManager.isPrimaryAdminEmail(
+                email = "xelnarek@gmail.com",
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                isAnonymous = false
+            )
+        )
+        assertFalse(
+            com.example.data.DeviceAuthManager.isPrimaryAdminEmail(
+                email = "employee@example.com",
+                emailVerified = true,
+                providerIds = listOf("google.com"),
+                isAnonymous = false
+            )
+        )
     }
 }

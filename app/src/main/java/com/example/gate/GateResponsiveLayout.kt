@@ -52,8 +52,8 @@ object GateLayoutBreakpoints {
     /** Dashboard cards stay large enough to scan quickly on a phone. */
     fun dashboardMetricColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
 
-    /** Driver filters and ramp occupancy use 2 columns on phones, 4 on wide screens. */
-    fun driverGridColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
+    /** Transport filters and ramp occupancy use 2 columns on phones, 4 on wide screens. */
+    fun transportGridColumnCount(widthDp: Float): Int = if (widthDp < 560f) 2 else 4
 }
 
 /** Adaptively places compact operation tiles without horizontal scrolling. */

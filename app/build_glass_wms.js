@@ -700,17 +700,13 @@ const htmlContent = `<!DOCTYPE html>
         </button>
       </div>
 
-      <div class="grid grid-cols-3 gap-3">
+      <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kurier / Przewoźnik</label>
           <input type="text" id="proto-carrier" value="DHL Express" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
         <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kierowca</label>
-          <input type="text" id="proto-driver" placeholder="Imię i nazwisko" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
-        </div>
-        <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny</label>
+          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny Pojazdu</label>
           <input type="text" id="proto-plates" placeholder="np. WI 9821K" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
       </div>
@@ -734,8 +730,7 @@ const htmlContent = `<!DOCTYPE html>
             <span class="text-slate-500 font-bold">Przewoźnik:</span> <strong id="proto-view-carrier">DHL Express</strong>
           </div>
           <div>
-            <span class="text-slate-500 font-bold">Kierowca / Odbierający:</span> <strong id="proto-view-driver">Brak</strong><br>
-            <span class="text-slate-500 font-bold">Pojazd:</span> <strong id="proto-view-plates">Brak</strong>
+            <span class="text-slate-500 font-bold">Pojazd / Nr rej.:</span> <strong id="proto-view-plates">Brak</strong>
           </div>
         </div>
 
@@ -761,7 +756,7 @@ const htmlContent = `<!DOCTYPE html>
           </div>
           <div>
             <div class="h-10 border-b border-dashed border-slate-400"></div>
-            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis kierowcy (Potwierdzenie odbioru)</p>
+            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis przewoźnika (Potwierdzenie odbioru)</p>
           </div>
         </div>
       </div>

@@ -20,6 +20,7 @@
         "android_client_info": { "package_name": "com.aistudio.kapikluska.kf5f" }
       },
       "oauth_client": [
+        { "client_id": "779943838263-akp4qfgpfmiokptgcj06avtl1mn55h6v.apps.googleusercontent.com", "client_type": 1, "android_info": { "package_name": "com.aistudio.kapikluska.kf5f", "certificate_hash": "db4a09d1725a666eeb85d0eb18c160be40e705e8" } },
         { "client_id": "779943838263-o32j1346d0q7qsbl5ipd6s918qa80cph.apps.googleusercontent.com", "client_type": 1, "android_info": { "package_name": "com.aistudio.kapikluska.kf5f", "certificate_hash": "fb687a1e986e3d8e4fc7084c09e14e923998e433" } },
         { "client_id": "779943838263-luuhf0gp538orl9rs14au4ekshp03qtt.apps.googleusercontent.com", "client_type": 3 }
       ],

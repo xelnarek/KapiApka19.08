@@ -129,9 +129,6 @@ fun SummaryTab(viewModel: AppViewModel) {
     var showDecryptedCodeModal by remember { mutableStateOf(false) }
     var showOptionsPanel by remember { mutableStateOf(false) }
     var showAuditLogModal by remember { mutableStateOf(false) }
-    var showAdminPinDialog by remember { mutableStateOf(false) }
-    var adminPinInput by remember { mutableStateOf("") }
-    var adminPinError by remember { mutableStateOf("") }
     var newAllowedUserName by remember { mutableStateOf("") }
     var showInstallConfirmDialog by remember { mutableStateOf(false) }
     var showUpdateSourceEditor by remember { mutableStateOf(false) }
@@ -325,13 +322,13 @@ fun SummaryTab(viewModel: AppViewModel) {
                                     )
                                     Column {
                                         Text(
-                                            if (isAdmin) "UPRAWNIENIA ADMINA (PIOTR)" else "TRYB OPERATORA (ZABLOKOWANE)",
+                                            if (isAdmin) "UPRAWNIENIA ADMINISTRATORA (GOOGLE)" else "TRYB OPERATORA (OGRANICZONY)",
                                             color = if (isAdmin) NeonZostaje else NeonError,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            if (isAdmin) "Pełny dostęp do kluczy API, bazy i kodu" else "Edycja kluczy API wymaga PIN-u Admina",
+                                            if (isAdmin) "Autoryzacja potwierdzona przez Firebase / Google" else "Uprawnienia administratora nadaje wyłącznie konto Google Admina (${AppViewModel.DEFAULT_WORKSPACE_EMAIL})",
                                             color = TextSecondary,
                                             fontSize = 9.5.sp
                                         )
@@ -340,13 +337,28 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                                 if (!isAdmin) {
                                     Button(
-                                        onClick = { showAdminPinDialog = true },
+                                        onClick = {
+                                            cloudAuthScope.launch {
+                                                performGoogleSignIn(
+                                                    context = context,
+                                                    onSuccess = { _, email ->
+                                                        if (!email.isNullOrBlank()) {
+                                                            viewModel.setUserEmail(email)
+                                                        }
+                                                        viewModel.enterWorkspaceWithVerifiedGoogle()
+                                                    },
+                                                    onError = { msg ->
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    }
+                                                )
+                                            }
+                                        },
                                         colors = ButtonDefaults.buttonColors(containerColor = NeonError),
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.height(48.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
-                                        Text("PIN ADMINA", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text("KONTO ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                     }
                                 }
                             }
@@ -712,7 +724,7 @@ fun SummaryTab(viewModel: AppViewModel) {
 
                             OutlinedTextField(
                                 value = if (isAdmin) geminiKey else "••••••••••••••••••••",
-                                onValueChange = { if (isAdmin) viewModel.setGeminiApiKey(it) else showAdminPinDialog = true },
+                                onValueChange = { if (isAdmin) viewModel.setGeminiApiKey(it) },
                                 label = { Text("Klucz Gemini 3.8 AI (AQ. / AIza / Firebase AI Logic)", color = TextSecondary, fontSize = 11.sp) },
                                 singleLine = true,
                                 enabled = isAdmin,
@@ -764,7 +776,7 @@ fun SummaryTab(viewModel: AppViewModel) {
                             ) {
                                 OutlinedTextField(
                                     value = if (isAdmin) openAiKey else "••••••••••••••••••••",
-                                    onValueChange = { if (isAdmin) viewModel.setOpenAiKey(it) else showAdminPinDialog = true },
+                                    onValueChange = { if (isAdmin) viewModel.setOpenAiKey(it) },
                                     label = { Text("Klucz OpenAI API (GPT-4o Vision + Synteza głosu TTS)", color = TextSecondary, fontSize = 11.sp) },
                                     singleLine = true,
                                     enabled = isAdmin,
@@ -1725,15 +1737,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                     }
 
                     if (!isAdmin) {
-                        Button(
-                            onClick = { showAdminPinDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonError),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Text(
+                            "TYLKO ADMIN GOOGLE",
+                            color = NeonError,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -1865,15 +1874,12 @@ fun SummaryTab(viewModel: AppViewModel) {
                     }
 
                     if (!isAdmin) {
-                        Button(
-                            onClick = { showAdminPinDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonError),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("PIN ADMINA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Text(
+                            "TYLKO ADMIN GOOGLE",
+                            color = NeonError,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -1886,9 +1892,14 @@ fun SummaryTab(viewModel: AppViewModel) {
                             if (isAdmin) {
                                 viewModel.copyFullAppCodeAndDataToClipboard(context)
                             } else {
-                                showAdminPinDialog = true
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Wymagane konto administratora Google (Xelnarek@gmail.com)",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
+                        enabled = isAdmin,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonZostaje),
                         modifier = Modifier.weight(1.3f).height(44.dp),
                         shape = RoundedCornerShape(10.dp)
@@ -1903,9 +1914,14 @@ fun SummaryTab(viewModel: AppViewModel) {
                             if (isAdmin) {
                                 showDecryptedCodeModal = true
                             } else {
-                                showAdminPinDialog = true
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Wymagane konto administratora Google (Xelnarek@gmail.com)",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
+                        enabled = isAdmin,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonB25),
                         modifier = Modifier.weight(1f).height(44.dp),
                         shape = RoundedCornerShape(10.dp)
@@ -2300,71 +2316,6 @@ fun SummaryTab(viewModel: AppViewModel) {
             dismissButton = {
                 TextButton(onClick = { showImportModal = false }) {
                     Text("ANULUJ")
-                }
-            },
-            containerColor = SurfaceDark,
-            shape = RoundedCornerShape(18.dp)
-        )
-    }
-
-    if (showAdminPinDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showAdminPinDialog = false
-                adminPinInput = ""
-                adminPinError = ""
-            },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Lock, "Lock", tint = NeonError)
-                    Text("AUTORYZACJA ADMINISTRATORA", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NeonError)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Podaj PIN Administratora (domyślny: 1234), aby odblokować edycję kluczy API, opcji bazy i ustawień deweloperskich.", fontSize = 12.sp, color = TextPrimary)
-                    OutlinedTextField(
-                        value = adminPinInput,
-                        onValueChange = { adminPinInput = it },
-                        label = { Text("PIN lub Hasło Admina", color = TextSecondary) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = NeonB10,
-                            unfocusedBorderColor = BorderDark
-                        )
-                    )
-                    if (adminPinError.isNotEmpty()) {
-                        Text(adminPinError, color = NeonError, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val success = viewModel.promoteToAdminWithPassword(adminPinInput)
-                        if (success) {
-                            showAdminPinDialog = false
-                            adminPinInput = ""
-                            adminPinError = ""
-                        } else {
-                            adminPinError = "Błędne hasło! Tylko pasujące hasło administratora odblokowuje pełne uprawnienia."
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonError)
-                ) {
-                    Text("ODBLOKUJ ADMINA", fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAdminPinDialog = false
-                    adminPinInput = ""
-                    adminPinError = ""
-                }) {
-                    Text("ANULUJ", color = TextSecondary)
                 }
             },
             containerColor = SurfaceDark,

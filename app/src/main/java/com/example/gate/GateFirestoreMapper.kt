@@ -152,7 +152,7 @@ internal object GateFirestoreMapper {
     fun dispatchCreateMap(dispatch: GateDispatch, uid: String): Map<String, Any> = buildMap {
         put("reference", dispatch.reference)
         put("vehicle", dispatch.vehicle)
-        put("driver", dispatch.driver)
+        put("driver", dispatch.carrier)
         put("createdAt", dispatch.createdAt)
         put("updatedAt", dispatch.updatedAt)
         dispatch.completedAt?.let { put("completedAt", it) }
@@ -168,7 +168,7 @@ internal object GateFirestoreMapper {
     fun dispatchUpdateMap(dispatch: GateDispatch, uid: String): Map<String, Any> = mapOf(
         "reference" to dispatch.reference,
         "vehicle" to dispatch.vehicle,
-        "driver" to dispatch.driver,
+        "driver" to dispatch.carrier,
         "updatedAt" to dispatch.updatedAt,
         "completedAt" to (dispatch.completedAt ?: FieldValue.delete()),
         "ramp" to (dispatch.ramp ?: FieldValue.delete()),
@@ -283,39 +283,39 @@ internal object GateFirestoreMapper {
         "serverCreatedAt" to FieldValue.serverTimestamp()
     )
 
-    fun driverCreateMap(driver: GateDriver, uid: String): Map<String, Any> = buildMap {
-        put("name", driver.name)
-        put("company", driver.company)
-        put("licensePlate", driver.licensePlate)
-        put("phone", driver.phone)
-        put("badgeNumber", driver.badgeNumber)
-        driver.deliveryId?.let { put("deliveryId", it) }
-        driver.dispatchId?.let { put("dispatchId", it) }
-        put("checkInTime", driver.checkInTime)
-        driver.checkOutTime?.let { put("checkOutTime", it) }
-        put("status", driver.status.name)
-        put("notes", driver.notes)
-        put("createdAt", driver.checkInTime)
-        put("updatedAt", driver.updatedAt)
+    fun transportCreateMap(visit: GateTransportVisit, uid: String): Map<String, Any> = buildMap {
+        put("name", "${visit.licensePlate} • ${visit.carrier}".trim(' ', '•'))
+        put("company", visit.carrier)
+        put("licensePlate", visit.licensePlate)
+        put("phone", "")
+        put("badgeNumber", visit.referenceNumber)
+        visit.deliveryId?.let { put("deliveryId", it) }
+        visit.dispatchId?.let { put("dispatchId", it) }
+        put("checkInTime", visit.checkInTime)
+        visit.checkOutTime?.let { put("checkOutTime", it) }
+        put("status", visit.status.name)
+        put("notes", visit.notes)
+        put("createdAt", visit.checkInTime)
+        put("updatedAt", visit.updatedAt)
         put("createdByUid", uid)
         put("updatedByUid", uid)
         put("serverCreatedAt", FieldValue.serverTimestamp())
         put("serverUpdatedAt", FieldValue.serverTimestamp())
     }
 
-    fun driverUpdateMap(driver: GateDriver, uid: String): Map<String, Any> = mapOf(
-        "name" to driver.name,
-        "company" to driver.company,
-        "licensePlate" to driver.licensePlate,
-        "phone" to driver.phone,
-        "badgeNumber" to driver.badgeNumber,
-        "deliveryId" to (driver.deliveryId ?: FieldValue.delete()),
-        "dispatchId" to (driver.dispatchId ?: FieldValue.delete()),
-        "checkInTime" to driver.checkInTime,
-        "checkOutTime" to (driver.checkOutTime ?: FieldValue.delete()),
-        "status" to driver.status.name,
-        "notes" to driver.notes,
-        "updatedAt" to driver.updatedAt,
+    fun transportUpdateMap(visit: GateTransportVisit, uid: String): Map<String, Any> = mapOf(
+        "name" to "${visit.licensePlate} • ${visit.carrier}".trim(' ', '•'),
+        "company" to visit.carrier,
+        "licensePlate" to visit.licensePlate,
+        "phone" to "",
+        "badgeNumber" to visit.referenceNumber,
+        "deliveryId" to (visit.deliveryId ?: FieldValue.delete()),
+        "dispatchId" to (visit.dispatchId ?: FieldValue.delete()),
+        "checkInTime" to visit.checkInTime,
+        "checkOutTime" to (visit.checkOutTime ?: FieldValue.delete()),
+        "status" to visit.status.name,
+        "notes" to visit.notes,
+        "updatedAt" to visit.updatedAt,
         "updatedByUid" to uid,
         "serverUpdatedAt" to FieldValue.serverTimestamp()
     )
@@ -404,7 +404,7 @@ internal object GateFirestoreMapper {
             id = doc.id,
             reference = ref,
             vehicle = vehicle,
-            driver = doc.getString("driver").orEmpty(),
+            carrier = doc.getString("driver").orEmpty(),
             createdAt = createdAt,
             completedAt = doc.getLong("completedAt"),
             slotStartTime = doc.getLong("slotStartTime"),
@@ -476,21 +476,22 @@ internal object GateFirestoreMapper {
         )
     }
 
-    fun docToDriver(doc: DocumentSnapshot): GateDriver? {
-        val name = doc.getString("name") ?: return null
+    fun docToTransport(doc: DocumentSnapshot): GateTransportVisit? {
+        val rawName = doc.getString("name")
         val licensePlate = doc.getString("licensePlate") ?: return null
+        val company = doc.getString("company").orEmpty()
+        val carrier = company.ifBlank { rawName.orEmpty() }
+        if (carrier.isBlank() && rawName == null) return null
         val checkInTime = doc.getLong("checkInTime")
             ?: doc.getTimestamp("serverCreatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
             ?: return null
-        val statusStr = doc.getString("status") ?: GateDriverStatus.CHECKED_IN.name
-        val status = runCatching { GateDriverStatus.valueOf(statusStr) }.getOrDefault(GateDriverStatus.CHECKED_IN)
-        return GateDriver(
+        val statusStr = doc.getString("status") ?: GateTransportStatus.CHECKED_IN.name
+        val status = runCatching { GateTransportStatus.valueOf(statusStr) }.getOrDefault(GateTransportStatus.CHECKED_IN)
+        return GateTransportVisit(
             id = doc.id,
-            name = name,
-            company = doc.getString("company").orEmpty(),
             licensePlate = licensePlate,
-            phone = doc.getString("phone").orEmpty(),
-            badgeNumber = doc.getString("badgeNumber").orEmpty(),
+            carrier = carrier,
+            referenceNumber = doc.getString("badgeNumber").orEmpty(),
             deliveryId = doc.getString("deliveryId"),
             dispatchId = doc.getString("dispatchId"),
             checkInTime = checkInTime,

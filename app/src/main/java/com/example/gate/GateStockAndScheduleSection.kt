@@ -380,7 +380,7 @@ internal fun GateHourlyMovementSchedule(
                     colliCount = dispUnits.sumOf { it.packageCount }.takeIf { it > 0 } ?: disp.unitCount,
                     weightKg = weightSum,
                     vehicleOrBooking = disp.vehicle,
-                    partyLabel = "*${disp.driver.ifBlank { "WYDANIE" }.uppercase()}",
+                    partyLabel = "*${disp.carrier.ifBlank { "PRZEWOŹNIK" }.uppercase()}",
                     dispatch = disp
                 )
             }

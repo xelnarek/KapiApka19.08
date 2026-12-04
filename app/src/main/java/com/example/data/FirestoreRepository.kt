@@ -41,7 +41,17 @@ data class GateUserRoleEntry(
 data class ActiveUserPresence(
     val id: String,
     val username: String,
-    val lastActive: Long
+    val lastActive: Long,
+    val uid: String = "",
+    val email: String = "",
+    val installationId: String = "",
+    val sessionId: String = "",
+    val deviceName: String = "",
+    val appPackage: String = "",
+    val appVersion: String = "",
+    val connectionState: String = "LIVE",
+    val syncState: String = "SYNCED",
+    val pendingCount: Int = 0
 )
 
 data class ActiveUsersSnapshot(
@@ -61,14 +71,10 @@ class FirestoreRepository {
 
     fun currentAuthenticatedUid(): String? {
         if (!isFirebaseInitialized) return null
-        return runCatching {
-            FirebaseAuth.getInstance().currentUser
-                ?.takeIf { it.uid.isNotBlank() }
-                ?.uid
-        }.getOrNull()
+        return DeviceAuthManager.currentDeviceUid()
     }
 
-    /** Emits the signed-in UID (Google or warehouse worker session) and every subsequent auth change. */
+    /** Emits the signed-in verified Google UID and every subsequent auth change. */
     fun authStateFlow(): Flow<String?> {
         if (!isFirebaseInitialized) return flowOf(null)
         return callbackFlow {
@@ -78,13 +84,14 @@ class FirestoreRepository {
                 close()
                 return@callbackFlow
             }
-            // Emit current session immediately so collectors don't wait for a transition
-            val initialUid = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
+            val initialUid = auth.currentUser
+                ?.takeIf { DeviceAuthManager.isVerifiedGoogleUser(it) }
+                ?.uid
             trySend(initialUid)
 
             val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
                 val user = firebaseAuth.currentUser
-                val uid = user?.takeIf { it.uid.isNotBlank() }?.uid
+                val uid = user?.takeIf { DeviceAuthManager.isVerifiedGoogleUser(it) }?.uid
                 trySend(uid)
             }
             auth.addAuthStateListener(listener)
@@ -93,27 +100,13 @@ class FirestoreRepository {
     }
 
     /**
-     * Establishes a valid Firebase Auth session for warehouse operator nodes (e.g. cloned apps,
-     * terminals without a dedicated Google Play account) so cloud Firestore operations succeed.
+     * Refreshes the verified Google Firebase ID token if signed in.
+     * Anonymous authentication is intentionally disabled.
      */
-    suspend fun ensureWarehouseSession(): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return@withContext null
-        val existing = auth.currentUser?.takeIf { it.uid.isNotBlank() }?.uid
-        if (existing != null) {
-            return@withContext existing
-        }
-        try {
-            val result = auth.signInAnonymously().await()
-            val createdUid = result.user?.uid
-            Log.i("FirestoreRepo", "Utworzono sesję magazyniera Firebase Auth: $createdUid")
-            createdUid
-        } catch (e: Exception) {
-            Log.w("FirestoreRepo", "signInAnonymously niedostępne: ${e.message}")
-            auth.currentUser?.uid
-        }
-    }
+    suspend fun refreshAuthToken(forceRefresh: Boolean = true): Boolean =
+        DeviceAuthManager.refreshTokenIfSignedIn(forceRefresh)
 
-    // Cloud sync requires a valid Firebase Auth UID (Google account or warehouse operator session).
+    // Cloud sync requires a verified Google Firebase Auth UID.
     fun isAvailable(): Boolean = currentAuthenticatedUid() != null
 
     val db: FirebaseFirestore?
@@ -265,17 +258,34 @@ class FirestoreRepository {
         }
     }
 
-    suspend fun updateUserPresence(username: String, deviceId: String = "") {
+    suspend fun updateUserPresence(
+        username: String,
+        deviceId: String = "",
+        identity: InstallationIdentitySnapshot? = null,
+        connectionState: String = "LIVE",
+        syncState: String = "SYNCED",
+        pendingCount: Int = 0
+    ) {
         if (!isAvailable()) return
         try {
-            val cleanUser = username.trim()
-            if (cleanUser.isBlank()) return
-            val uid = currentAuthenticatedUid()
-            val cleanId = buildPresenceDocId(uid, cleanUser, deviceId)
-            val data = mapOf(
-                "username" to cleanUser.take(140),
-                "lastActive" to System.currentTimeMillis()
-            )
+            val user = DeviceAuthManager.currentGoogleUser() ?: return
+            val cleanUser = username.trim().ifBlank { user.displayName ?: user.email ?: "Operator" }
+            val installId = (identity?.installationId ?: deviceId).replace(Regex("[^a-zA-Z0-9_-]"), "").take(32)
+            val cleanId = buildPresenceDocId(user.uid, cleanUser, installId.ifBlank { deviceId })
+            val data = buildMap<String, Any> {
+                put("uid", user.uid.take(128))
+                user.email?.trim()?.takeIf { it.isNotBlank() }?.let { put("email", it.take(140)) }
+                put("username", cleanUser.take(140))
+                if (installId.isNotBlank()) put("installationId", installId)
+                identity?.sessionId?.takeIf { it.isNotBlank() }?.let { put("sessionId", it.take(32)) }
+                identity?.deviceName?.takeIf { it.isNotBlank() }?.let { put("deviceName", it.take(80)) }
+                identity?.appPackage?.takeIf { it.isNotBlank() }?.let { put("appPackage", it.take(120)) }
+                identity?.appVersion?.takeIf { it.isNotBlank() }?.let { put("appVersion", it.take(40)) }
+                put("connectionState", connectionState.take(32))
+                put("syncState", syncState.take(64))
+                put("pendingCount", pendingCount.coerceAtLeast(0))
+                put("lastActive", System.currentTimeMillis())
+            }
             usersRef?.document(cleanId)?.set(data)?.await()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -284,16 +294,31 @@ class FirestoreRepository {
         }
     }
 
-    suspend fun clearUserPresence(username: String, deviceId: String = "") {
+    suspend fun clearUserPresence(
+        username: String,
+        deviceId: String = "",
+        identity: InstallationIdentitySnapshot? = null
+    ) {
         if (!isAvailable()) return
         try {
+            val user = DeviceAuthManager.currentGoogleUser() ?: return
             val cleanUser = username.trim().ifBlank { "Operator" }
-            val uid = currentAuthenticatedUid()
-            val cleanId = buildPresenceDocId(uid, cleanUser, deviceId)
-            val data = mapOf(
-                "username" to cleanUser.take(140),
-                "lastActive" to 0L
-            )
+            val installId = (identity?.installationId ?: deviceId).replace(Regex("[^a-zA-Z0-9_-]"), "").take(32)
+            val cleanId = buildPresenceDocId(user.uid, cleanUser, installId.ifBlank { deviceId })
+            val data = buildMap<String, Any> {
+                put("uid", user.uid.take(128))
+                user.email?.trim()?.takeIf { it.isNotBlank() }?.let { put("email", it.take(140)) }
+                put("username", cleanUser.take(140))
+                if (installId.isNotBlank()) put("installationId", installId)
+                identity?.sessionId?.takeIf { it.isNotBlank() }?.let { put("sessionId", it.take(32)) }
+                identity?.deviceName?.takeIf { it.isNotBlank() }?.let { put("deviceName", it.take(80)) }
+                identity?.appPackage?.takeIf { it.isNotBlank() }?.let { put("appPackage", it.take(120)) }
+                identity?.appVersion?.takeIf { it.isNotBlank() }?.let { put("appVersion", it.take(40)) }
+                put("connectionState", "OFFLINE")
+                put("syncState", "DISCONNECTED")
+                put("pendingCount", 0)
+                put("lastActive", 0L)
+            }
             usersRef?.document(cleanId)?.set(data)?.await()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -320,7 +345,17 @@ class FirestoreRepository {
                         ActiveUserPresence(
                             id = doc.id,
                             username = uname,
-                            lastActive = lastActive
+                            lastActive = lastActive,
+                            uid = doc.getString("uid").orEmpty(),
+                            email = doc.getString("email").orEmpty(),
+                            installationId = doc.getString("installationId").orEmpty(),
+                            sessionId = doc.getString("sessionId").orEmpty(),
+                            deviceName = doc.getString("deviceName").orEmpty(),
+                            appPackage = doc.getString("appPackage").orEmpty(),
+                            appVersion = doc.getString("appVersion").orEmpty(),
+                            connectionState = doc.getString("connectionState") ?: "LIVE",
+                            syncState = doc.getString("syncState") ?: "SYNCED",
+                            pendingCount = (doc.getLong("pendingCount") ?: 0L).toInt().coerceAtLeast(0)
                         )
                     }.sortedByDescending { it.lastActive }
                     ReconnectEmission(

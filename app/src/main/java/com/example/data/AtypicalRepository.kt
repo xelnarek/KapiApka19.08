@@ -22,9 +22,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 /**
- * T1/MRN cloud access is bound to a valid warehouse session (Google account or anonymous device session).
+ * T1/MRN cloud access requires a verified Google Firebase Authentication session.
  */
-internal fun hasValidWarehouseSession(uid: String?): Boolean = !uid.isNullOrBlank()
+internal fun hasValidWarehouseSession(uid: String?): Boolean {
+    if (uid.isNullOrBlank()) return false
+    val googleUser = DeviceAuthManager.currentGoogleUser() ?: return false
+    return googleUser.uid == uid
+}
 
 /**
  * Isolated repository for the T1 / MRN register.
@@ -39,7 +43,7 @@ class AtypicalRepository {
 
     private val recordsRef get() = firestore?.collection(COLLECTION)
 
-    /** Emits whether a valid Firebase account is currently authenticated. */
+    /** Emits whether a valid verified Google account is currently authenticated. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun authStateFlow(): Flow<Boolean> = callbackFlow {
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
@@ -48,24 +52,21 @@ class AtypicalRepository {
             close()
             return@callbackFlow
         }
-        val initialUser = auth.currentUser
-        trySend(hasValidWarehouseSession(initialUser?.uid))
+        trySend(DeviceAuthManager.isVerifiedGoogleUser(auth.currentUser))
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            val user = firebaseAuth.currentUser
-            trySend(hasValidWarehouseSession(user?.uid))
+            trySend(DeviceAuthManager.isVerifiedGoogleUser(firebaseAuth.currentUser))
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
     /**
-     * T1/MRN synchronizes as soon as a valid warehouse session is present.
+     * T1/MRN synchronizes as soon as a verified Google Firebase session is present.
      */
     fun isAvailable(): Boolean {
         if (firestore == null) return false
         return runCatching {
-            val uid = FirebaseAuth.getInstance().currentUser?.uid
-            hasValidWarehouseSession(uid)
+            DeviceAuthManager.isVerifiedGoogleUser(FirebaseAuth.getInstance().currentUser)
         }.getOrDefault(false)
     }
 

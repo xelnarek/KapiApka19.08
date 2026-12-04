@@ -128,7 +128,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     syncQueueRepository.resetBackoffForReconnect()
                     if (isCloudActive()) {
-                        repository.updateUserPresence(activeUser.value, devicePresenceId)
+                        repository.refreshAuthToken(forceRefresh = true)
+                        restoreVerifiedGoogleSession(forceTokenRefresh = true, autoEnterIfLoggedOut = false)
+                        pushCurrentDevicePresence()
                     }
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
@@ -156,7 +158,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     syncQueueRepository.resetBackoffForReconnect()
                     if (isCloudActive()) {
-                        repository.updateUserPresence(activeUser.value, devicePresenceId)
+                        repository.refreshAuthToken(forceRefresh = true)
+                        restoreVerifiedGoogleSession(forceTokenRefresh = true, autoEnterIfLoggedOut = false)
+                        pushCurrentDevicePresence()
                     }
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
@@ -217,84 +221,134 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("active_user_email", email ?: "").apply()
     }
 
-    fun loginWithCredentials(usernameInput: String, passwordInput: String, email: String? = null): String? {
-        val u = usernameInput.trim()
-        val p = passwordInput.trim()
-
-        if (u.isBlank()) {
-            return "Wpisz login lub wybierz użytkownika."
-        }
-
-        // Admin authentication: Piotr requires password 1234.
-        // Preserve the configured workspace email for this established local admin flow.
-        if (u.contains("Piotr", ignoreCase = true) || u.equals("Admin", ignoreCase = true)) {
-            if (p == "1234") {
-                if (!email.isNullOrBlank()) setUserEmail(email)
-                activeUser.value = "Admin Piotr"
-                isAdminState.value = true
-                isLoggedIn.value = true
-                prefs.edit().putString("active_user", "Admin Piotr").putBoolean("is_logged_in", true).putBoolean("is_admin", true).apply()
-                addAuditLog("LOGIN", "Zalogowano Administratora Piotr")
-                speak("Zalogowano Administrator Piotr")
-                viewModelScope.launch {
-                    if (isCloudActive()) repository.updateUserPresence("Admin Piotr", devicePresenceId)
-                }
-                return null
-            } else {
-                speak("Nieprawidłowe hasło administratora")
-                return "BŁĄD: Nieprawidłowe hasło dla Administratora!"
-            }
-        }
-
-        // A supplied e-mail is accepted only when it matches the active verified Google
-        // Firebase account. Local operator login continues to use the explicit allow-list.
-        val firebaseUser = runCatching {
-            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-        }.getOrNull()
-        val googleAccountAuthenticated = hasMatchingGoogleFirebaseSession(
-            isAnonymous = firebaseUser?.isAnonymous ?: true,
-            emailVerified = firebaseUser?.isEmailVerified ?: false,
-            providerIds = firebaseUser?.providerData?.mapNotNull { it.providerId }.orEmpty(),
-            firebaseEmail = firebaseUser?.email,
-            requestedEmail = email
+    suspend fun restoreVerifiedGoogleSession(
+        forceTokenRefresh: Boolean = true,
+        autoEnterIfLoggedOut: Boolean = true,
+        preferredOperatorAlias: String? = null
+    ): Boolean {
+        val evaluation = com.example.data.DeviceAuthManager.evaluateCurrentSession(
+            firestore = repository.db,
+            forceTokenRefresh = forceTokenRefresh
         )
-        if (!email.isNullOrBlank() && !googleAccountAuthenticated) {
-            return "Logowanie Google nie zostało potwierdzone przez aktywną sesję Firebase."
-        }
-        if (googleAccountAuthenticated) {
-            setUserEmail(firebaseUser?.email)
+        if (!evaluation.isVerifiedGoogle) {
+            return false
         }
 
-        val currentAllowed = allowedUsers.value
-        val isAllowed = currentAllowed.any { it.equals(u, ignoreCase = true) } || googleAccountAuthenticated
+        val email = evaluation.email?.trim().orEmpty()
+        if (email.isNotBlank()) {
+            setUserEmail(email)
+        }
 
-        if (isAllowed) {
-            val matchedName = currentAllowed.firstOrNull { it.equals(u, ignoreCase = true) } ?: u
-            activeUser.value = matchedName
-            isAdminState.value = false
-            isLoggedIn.value = true
-            prefs.edit().putString("active_user", matchedName).putBoolean("is_logged_in", true).putBoolean("is_admin", false).apply()
-            addAuditLog("LOGIN", "Zalogowano operatora: $matchedName ($email)")
-            speak("Zalogowano, $matchedName")
-            viewModelScope.launch {
-                if (isCloudActive()) repository.updateUserPresence(matchedName, devicePresenceId)
+        val explicitLogout = prefs.getBoolean("explicit_logout", false)
+        if (autoEnterIfLoggedOut && explicitLogout) {
+            isAdminState.value = evaluation.isAdmin
+            return false
+        }
+
+        val resolvedName = preferredOperatorAlias?.trim()?.takeIf { it.isNotBlank() }
+            ?: evaluation.displayName?.trim()?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("active_user", null)?.trim()?.takeIf {
+                it.isNotBlank() && !it.equals("Użytkownik", ignoreCase = true)
             }
-            return null
-        }
+            ?: email.substringBefore("@").ifBlank { "Operator" }
 
-        speak("Brak dostępu dla użytkownika $u")
-        return "BRAK DOSTĘPU! Login '$u' nie znajduje się na liście upoważnionych pracowników. Wymagana zgoda Admina (Piotr)."
+        activeUser.value = resolvedName
+        isAdminState.value = evaluation.isAdmin
+        isLoggedIn.value = true
+        prefs.edit()
+            .putString("active_user", resolvedName)
+            .putString("active_user_email", email)
+            .putBoolean("is_logged_in", true)
+            .putBoolean("explicit_logout", false)
+            .apply()
+
+        if (isCloudActive() && _networkAvailable.value) {
+            pushCurrentDevicePresence()
+        }
+        return true
     }
 
-    fun promoteToAdminWithPassword(pass: String): Boolean {
-        if (pass == "1234") {
-            isAdminState.value = true
-            activeUser.value = "Piotr (ADMIN)"
-            prefs.edit().putString("active_user", "Piotr (ADMIN)").apply()
-            addAuditLog("ADMIN_ELEVATION", "Podniesiono uprawnienia do Administratora Piotr")
-            return true
+    fun isExplicitlyLoggedOut(): Boolean = prefs.getBoolean("explicit_logout", false)
+
+    fun enterWorkspaceWithVerifiedGoogle(operatorAlias: String? = null): String? {
+        val user = com.example.data.DeviceAuthManager.currentGoogleUser()
+            ?: return "Wymagane logowanie zweryfikowanym kontem Google (Firebase Authentication)."
+
+        val email = user.email?.trim().orEmpty()
+        setUserEmail(email)
+        val cleanAlias = operatorAlias?.trim()?.takeIf { it.isNotBlank() }
+        val allowed = allowedUsers.value
+        val displayOperator = when {
+            cleanAlias != null && allowed.any { it.equals(cleanAlias, ignoreCase = true) } ->
+                allowed.first { it.equals(cleanAlias, ignoreCase = true) }
+            cleanAlias != null -> cleanAlias
+            !user.displayName.isNullOrBlank() -> user.displayName!!.trim()
+            else -> email.substringBefore("@").ifBlank { "Operator" }
         }
-        return false
+
+        val primaryAdmin = com.example.data.DeviceAuthManager.isPrimaryAdminEmail(
+            email = email,
+            emailVerified = user.isEmailVerified,
+            providerIds = user.providerData.mapNotNull { it.providerId },
+            isAnonymous = user.isAnonymous
+        )
+
+        activeUser.value = displayOperator
+        isAdminState.value = primaryAdmin
+        isLoggedIn.value = true
+        prefs.edit()
+            .putString("active_user", displayOperator)
+            .putString("active_user_email", email)
+            .putBoolean("is_logged_in", true)
+            .putBoolean("explicit_logout", false)
+            .apply()
+
+        addAuditLog("LOGIN", "Zalogowano konto Google: $email (operator: $displayOperator)")
+        speak("Zalogowano, $displayOperator")
+        viewModelScope.launch {
+            restoreVerifiedGoogleSession(
+                forceTokenRefresh = _networkAvailable.value,
+                autoEnterIfLoggedOut = false,
+                preferredOperatorAlias = displayOperator
+            )
+        }
+        return null
+    }
+
+    fun onAppForegroundResume() {
+        val online = refreshNetworkStatus()
+        viewModelScope.launch {
+            val user = com.example.data.DeviceAuthManager.currentGoogleUser() ?: return@launch
+            if (online) {
+                repository.refreshAuthToken(forceRefresh = true)
+                restoreVerifiedGoogleSession(forceTokenRefresh = false, autoEnterIfLoggedOut = false)
+                syncQueueRepository.resetBackoffForReconnect()
+                pushCurrentDevicePresence()
+                syncPendingLocalPackages()
+                flushAuxiliaryQueues()
+            } else if (!isExplicitlyLoggedOut()) {
+                isLoggedIn.value = true
+                if (!user.email.isNullOrBlank()) setUserEmail(user.email)
+            }
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun establishTestSessionForUnitTests(
+        username: String,
+        email: String = DEFAULT_WORKSPACE_EMAIL,
+        isAdmin: Boolean = false
+    ) {
+        val cleanName = username.trim().ifBlank { "Operator" }
+        if (email.isNotBlank()) setUserEmail(email)
+        activeUser.value = cleanName
+        isAdminState.value = isAdmin
+        isLoggedIn.value = true
+        prefs.edit()
+            .putString("active_user", cleanName)
+            .putBoolean("is_logged_in", true)
+            .putBoolean("explicit_logout", false)
+            .apply()
     }
 
     fun addAllowedUser(newUser: String): Boolean {
@@ -324,10 +378,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("allowed_users", updated.joinToString(",")).apply()
         addAuditLog("ADMIN_USER_MGMT", "Usunięto użytkownika z systemu: $userToRemove")
         return true
-    }
-
-    fun login(username: String) {
-        loginWithCredentials(username, "")
     }
 
     // Track Firebase authentication independently from the local warehouse operator login.
@@ -486,14 +536,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("dta_warehouse_settings", Context.MODE_PRIVATE)
     private val credentialVault = com.example.util.CredentialVault(application)
     private val secureVault = com.example.util.SecureVault(application)
+    val installationIdentity: com.example.data.InstallationIdentitySnapshot by lazy {
+        com.example.data.DeviceInstallationIdentity.getSnapshot(application)
+    }
     val devicePresenceId: String by lazy {
-        val existing = prefs.getString("device_presence_id", null)?.takeIf { it.isNotBlank() }
-        if (existing != null) existing
-        else {
-            val created = java.util.UUID.randomUUID().toString().replace("-", "").take(10)
-            prefs.edit().putString("device_presence_id", created).apply()
-            created
-        }
+        installationIdentity.installationId
+    }
+    private suspend fun pushCurrentDevicePresence() {
+        repository.updateUserPresence(
+            username = activeUser.value,
+            deviceId = devicePresenceId,
+            identity = installationIdentity,
+            connectionState = cloudConnectionStatus.value,
+            syncState = packageSyncStatus.value,
+            pendingCount = pendingLocalPackageSyncCount.value
+        )
     }
     val allowOpenAiVisionFallback = MutableStateFlow(prefs.getBoolean("allow_openai_vision_fallback", false))
 
@@ -548,6 +605,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             store = gateStore,
             syncRepository = gateCloudSyncRepo,
             operatorNameProvider = { activeUser.value },
+            isAdminProvider = { isAdmin() },
             onAfterGateMutation = { action, details -> notifyGateWebMutation(action, details) }
         )
     }
@@ -765,18 +823,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .apply()
         }
 
-        val savedLoggedIn = false // Always require operator selection on startup
-        val savedIsAdmin = false
+        val cachedGoogleUser = com.example.data.DeviceAuthManager.currentGoogleUser()
+        val explicitLogout = prefs.getBoolean("explicit_logout", false)
+        val autoRestoredSession = cachedGoogleUser != null && !explicitLogout
+        val verifiedPrimaryAdmin = cachedGoogleUser != null && com.example.data.DeviceAuthManager.isPrimaryAdminEmail(
+            email = cachedGoogleUser.email,
+            emailVerified = cachedGoogleUser.isEmailVerified,
+            providerIds = cachedGoogleUser.providerData.mapNotNull { it.providerId },
+            isAnonymous = cachedGoogleUser.isAnonymous
+        )
 
         geminiApiKey.value = effectiveGeminiKey
         openAiKey.value = effectiveOpenAiKey
         audioEnabled.value = savedAudio
         voiceMode.value = savedVoiceMode
         ttsMode.value = savedTtsMode
-        activeUser.value = savedUser
-        userEmail.value = effectiveEmail
-        isLoggedIn.value = savedLoggedIn
-        isAdminState.value = savedIsAdmin || savedUser.contains("ADMIN", ignoreCase = true)
+        activeUser.value = if (autoRestoredSession && savedUser == "Użytkownik") {
+            cachedGoogleUser?.displayName?.takeIf { it.isNotBlank() }
+                ?: cachedGoogleUser?.email?.substringBefore("@")
+                ?: savedUser
+        } else {
+            savedUser
+        }
+        userEmail.value = cachedGoogleUser?.email ?: effectiveEmail
+        isLoggedIn.value = autoRestoredSession
+        isAdminState.value = autoRestoredSession && verifiedPrimaryAdmin
 
 
         // Load persisted Zebra ZM600 config & custom label templates
@@ -792,38 +863,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logout() {
         val currentUserName = activeUser.value
-        // Clear only this operator's presence while the device is online. The Firebase
-        // device session is intentionally retained for the next local operator.
+        // Clear ONLY this installation's presence entry; other devices sharing the same Google account remain untouched.
         val shouldClearPresence = refreshNetworkStatus() && isCloudActive() && repository.isAvailable()
         isLoggedIn.value = false
         isAdminState.value = false
-        // Preserve the one-time device Google Cloud session so switching warehouse operators
-        // never drops LIVE sync or asks the next operator to re-authenticate Google.
         prefs.edit()
             .putBoolean("is_logged_in", false)
-            .putBoolean("is_admin", false)
+            .putBoolean("explicit_logout", true)
             .apply()
         if (shouldClearPresence) {
             viewModelScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    runCatching { repository.clearUserPresence(currentUserName, devicePresenceId) }
+                    runCatching {
+                        repository.clearUserPresence(currentUserName, devicePresenceId, installationIdentity)
+                    }
                 }
             }
         }
-        addAuditLog("LOGOUT", "Przełączono / wylogowano operatora: $currentUserName")
+        addAuditLog("LOGOUT", "Wylogowano lokalną instancję: $currentUserName (inne urządzenia zachowane)")
     }
 
     fun disconnectGoogleCloud() {
         val currentOp = activeUser.value
         userEmail.value = DEFAULT_WORKSPACE_EMAIL
+        isLoggedIn.value = false
+        isAdminState.value = false
         _firestoreServerConfirmed.value = false
         onlineUsersList.value = emptyList()
         activeUsersCount.value = 0
-        prefs.edit().putString("active_user_email", DEFAULT_WORKSPACE_EMAIL).apply()
-        addAuditLog("CLOUD_DISCONNECT", "Odłączono sesję Google (pozostawiono adres $DEFAULT_WORKSPACE_EMAIL)")
+        prefs.edit()
+            .putString("active_user_email", DEFAULT_WORKSPACE_EMAIL)
+            .putBoolean("is_logged_in", false)
+            .putBoolean("explicit_logout", true)
+            .apply()
+        addAuditLog("CLOUD_DISCONNECT", "Odłączono konto Google na tym urządzeniu")
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                runCatching { repository.clearUserPresence(currentOp, devicePresenceId) }
+                runCatching {
+                    repository.clearUserPresence(currentOp, devicePresenceId, installationIdentity)
+                }
                 runCatching {
                     androidx.credentials.CredentialManager.create(getApplication())
                         .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
@@ -1011,7 +1089,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun gateRolesFor(username: String = activeUser.value): Set<String> {
-        if (username.equals("Admin Piotr", ignoreCase = true) || username.equals("Piotr (ADMIN)", ignoreCase = true)) {
+        if (isAdminState.value && username.equals(activeUser.value, ignoreCase = true)) {
             return setOf("RECEIVING", "DISPATCH", "MANAGER")
         }
         val assignments = gateRoleAssignments()
@@ -1023,9 +1101,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        val signedInFirebaseUser = runCatching {
-            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.takeIf { !it.isAnonymous }
-        }.getOrNull()
+        val signedInFirebaseUser = com.example.data.DeviceAuthManager.currentGoogleUser()
         val isSignedInAdminEmail = signedInFirebaseUser?.email.equals(DEFAULT_WORKSPACE_EMAIL, ignoreCase = true) &&
             (username.equals(activeUser.value, ignoreCase = true) ||
                 username.equals(signedInFirebaseUser?.displayName, ignoreCase = true) ||
@@ -1033,13 +1109,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isSignedInAdminEmail) {
             return setOf("RECEIVING", "DISPATCH", "MANAGER")
         }
-        val isCloudAuthenticatedUser = !userEmail.value.isNullOrBlank() ||
-            username.contains("@") ||
-            (signedInFirebaseUser != null && (
-                username.equals(activeUser.value, ignoreCase = true) ||
-                    username.equals(signedInFirebaseUser.displayName, ignoreCase = true) ||
-                    username.equals(signedInFirebaseUser.email, ignoreCase = true)
-                ))
+        val isCloudAuthenticatedUser = signedInFirebaseUser != null && (
+            username.equals(activeUser.value, ignoreCase = true) ||
+                username.equals(signedInFirebaseUser.displayName, ignoreCase = true) ||
+                username.equals(signedInFirebaseUser.email, ignoreCase = true)
+            )
         return if (isCloudAuthenticatedUser) setOf("RECEIVING", "DISPATCH") else emptySet()
     }
 
@@ -1144,7 +1218,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             activeUsersCount.value = 0
             val opName = activeUser.value
             viewModelScope.launch {
-                runCatching { repository.clearUserPresence(opName, devicePresenceId) }
+                runCatching { repository.clearUserPresence(opName, devicePresenceId, installationIdentity) }
             }
         }
         if (audioEnabled.value) {
@@ -1155,9 +1229,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (turningOn) {
             refreshNetworkStatus()
             viewModelScope.launch {
-                repository.ensureWarehouseSession()
+                repository.refreshAuthToken(forceRefresh = true)
                 if (isCloudActive() && _networkAvailable.value) {
-                    repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    pushCurrentDevicePresence()
                 }
             }
             syncPendingLocalPackages()
@@ -1182,11 +1256,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             if (cloudAuthUid.value.isNullOrBlank()) {
-                packageSyncStatus.value = "Oczekiwanie na sesję Firebase — dane pozostają lokalnie"
-                repository.ensureWarehouseSession()
+                packageSyncStatus.value = "Wymagane logowanie Google — lokalna kolejka Room jest zachowana"
                 return@launch
             }
-            repository.updateUserPresence(activeUser.value, devicePresenceId)
+            repository.refreshAuthToken(forceRefresh = true)
+            pushCurrentDevicePresence()
             syncPendingLocalPackages()
             flushAuxiliaryQueues()
         }
@@ -1420,10 +1494,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _networkAvailable.value = checkNetworkAvailable()
         }.onFailure { Log.w("CloudConnectivity", "Nie udało się podłączyć obserwatora sieci", it) }
 
-        // Automatically establish warehouse worker session if cloud mode is active
+        // Check verified Google session & refresh admin claims when network is available
         viewModelScope.launch {
-            if (isCloudOnline.value && _networkAvailable.value) {
-                repository.ensureWarehouseSession()
+            if (com.example.data.DeviceAuthManager.isDeviceSessionActive()) {
+                restoreVerifiedGoogleSession(
+                    forceTokenRefresh = _networkAvailable.value,
+                    autoEnterIfLoggedOut = true
+                )
             }
         }
 
@@ -1474,9 +1551,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         remote = snapshot.packages,
                         pendingOverlay = pendingOverlay
                     )
-                    _localInbound.value = merged.inbound
-                    _localHistory.value = merged.history
-                    _localAcknowledged.value = merged.acknowledged
+                    if (_localInbound.value != merged.inbound) {
+                        _localInbound.value = merged.inbound
+                    }
+                    if (_localHistory.value != merged.history) {
+                        _localHistory.value = merged.history
+                    }
+                    if (_localAcknowledged.value != merged.acknowledged) {
+                        _localAcknowledged.value = merged.acknowledged
+                    }
                 }
             }
         }
@@ -1486,16 +1569,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
                 online && !uid.isNullOrBlank() && network
             }.collect { cloudReady ->
-                val currentFirebaseEmail = runCatching {
-                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-                        ?.takeIf { !it.isAnonymous }?.email
-                }.getOrNull()
-                if (!currentFirebaseEmail.isNullOrBlank() && userEmail.value.isNullOrBlank()) {
+                val currentFirebaseEmail = com.example.data.DeviceAuthManager.currentGoogleEmail()
+                if (!currentFirebaseEmail.isNullOrBlank() && userEmail.value != currentFirebaseEmail) {
                     setUserEmail(currentFirebaseEmail)
                 }
                 if (cloudReady) {
                     syncQueueRepository.resetBackoffForReconnect()
-                    repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    pushCurrentDevicePresence()
                     syncPendingLocalPackages()
                     flushAuxiliaryQueues()
                 } else if (isCloudOnline.value && !cloudAuthUid.value.isNullOrBlank() && !_networkAvailable.value) {
@@ -1503,7 +1583,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     packageSyncStatus.value = "Brak sieci — lokalna kolejka Room PACZKI zachowana"
                 } else if (isCloudOnline.value && cloudAuthUid.value.isNullOrBlank()) {
                     _firestoreServerConfirmed.value = false
-                    packageSyncStatus.value = "Oczekuje na zalogowanie do chmury — lokalne dane są zachowane"
+                    packageSyncStatus.value = "Wymagane logowanie Google — lokalne dane są zachowane"
                 } else {
                     _firestoreServerConfirmed.value = false
                 }
@@ -1533,13 +1613,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.collect { snapshot ->
                 if (!_networkAvailable.value || !isCloudActive()) {
-                    onlineUsersList.value = emptyList()
-                    activeUsersCount.value = 0
+                    if (onlineUsersList.value.isNotEmpty()) onlineUsersList.value = emptyList()
+                    if (activeUsersCount.value != 0) activeUsersCount.value = 0
                 } else {
                     if (snapshot.serverConfirmed) {
                         _firestoreServerConfirmed.value = true
                     }
-                    if (snapshot.serverConfirmed || snapshot.users.isNotEmpty()) {
+                    if ((snapshot.serverConfirmed || snapshot.users.isNotEmpty()) && onlineUsersList.value != snapshot.users) {
                         onlineUsersList.value = snapshot.users
                         activeUsersCount.value = snapshot.users.size
                     }
@@ -1586,7 +1666,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         firestoreAvailable = firestoreAvailable
                     )
                 ) {
-                    repository.updateUserPresence(activeUser.value, devicePresenceId)
+                    pushCurrentDevicePresence()
                 }
 
                 // Keep other devices visible after this local operator logs out.
@@ -1598,21 +1678,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         activeUsersCount.value = freshUsers.size
                     }
                 } else {
-                    onlineUsersList.value = emptyList()
-                    activeUsersCount.value = 0
+                    if (onlineUsersList.value.isNotEmpty()) onlineUsersList.value = emptyList()
+                    if (activeUsersCount.value != 0) activeUsersCount.value = 0
                 }
                 kotlinx.coroutines.delay(10_000) // 10 second heartbeat
-            }
-        }
-
-        // Visual sync pulse listener on inbound packages stream
-        viewModelScope.launch {
-            inboundPackages.collect {
-                if (isCloudOnline.value) {
-                    isSyncing.value = true
-                    kotlinx.coroutines.delay(500)
-                    isSyncing.value = false
-                }
             }
         }
 
@@ -3324,7 +3393,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     gateCsvProvider = { getGateCsv() },
                     onGateAction = { action, payloadJson -> executeGateActionJson(action, payloadJson) },
                     t1StateJsonProvider = { getT1StateJson() },
-                    onT1Action = { action, payloadJson -> executeT1ActionJson(action, payloadJson) }
+                    onT1Action = { action, payloadJson -> executeT1ActionJson(action, payloadJson) },
+                    isAdminProvider = { isAdmin() }
                 )
             }
             localWebServer?.start()
@@ -3332,6 +3402,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             android.util.Log.e("AppViewModel", "Błąd startu serwera lokalnego", e)
         }
     }
+
+    fun getLocalServerToken(): String? = localWebServer?.sessionToken
 
     fun stopLocalWebServer() {
         localWebServer?.stop()
@@ -3359,6 +3431,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             action = action,
             payload = payload,
             defaultOperator = activeUser.value,
+            isAdmin = isAdmin(),
             onAfterMutation = { act, details ->
                 addAuditLog(act, details, "Control Tower Web")
             }
@@ -3930,7 +4003,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val manifestQr = buildString {
             append("GATE|WYD:${dispatch.reference}|POJ:${dispatch.vehicle}")
-            if (dispatch.driver.isNotBlank()) append("|KIER:${dispatch.driver}")
+            if (dispatch.carrier.isNotBlank()) append("|PRZEW:${dispatch.carrier}")
             append("|SZT:${dispatch.loadedCount}/${dispatch.unitCount}|")
             append(units.joinToString(",") { it.unit.externalCode }.take(180))
         }
@@ -3956,7 +4029,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 type = com.example.data.LabelBlockType.KEY_VALUE_ROW,
                 text = "POJAZD / KONTENER",
                 secondaryLabel = "{{SECTOR}}",
-                secondaryValue = "KIEROWCA | ${dispatch.driver.ifBlank { "---" }}"
+                secondaryValue = "PRZEWOŹNIK | ${dispatch.carrier.ifBlank { "---" }}"
             ),
             com.example.data.LabelBlock(
                 id = "gd_kv2",

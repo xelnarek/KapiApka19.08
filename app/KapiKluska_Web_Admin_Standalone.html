@@ -19,9 +19,7 @@
   <!-- JsBarcode -->
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
   
-  <!-- Firebase Compat (100% Reliable in WebViews, local files, and browsers) -->
-  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+  <!-- Firebase Modular SDK v10.14.1 (Kanoniczna nazwana baza Firestore + Google Sign-In + Offline Persistent Cache) -->
 
   <script>
     tailwind.config = {
@@ -194,8 +192,18 @@
       </div>
       </div>
 
-      <!-- RIGHT: Actions, Sound & Operator -->
+      <!-- RIGHT: Google Auth, Devices, Sound & Operator -->
       <div class="flex items-center gap-2 sm:gap-3">
+        <button id="google-auth-btn" title="Zaloguj / Przełącz konto Google Firebase" class="px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/40 transition flex items-center gap-1.5 text-xs font-bold">
+          <i data-lucide="log-in" class="w-3.5 h-3.5 text-blue-400"></i>
+          <span id="google-auth-label">Zaloguj Google</span>
+        </button>
+
+        <div id="active-devices-badge" title="Aktywne instancje urządzeń w bazie online" class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-cyan-500/30 text-[11px] font-mono text-cyan-300">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span id="active-devices-count">0 urz.</span>
+        </div>
+
         <button id="sound-toggle-btn" title="Przełącz dźwięki" class="p-2 rounded-lg bg-obsidian-850 hover:bg-slate-800 text-slate-300 border border-white/10 transition">
           <i id="sound-icon" data-lucide="volume-2" class="w-4 h-4 text-cyan-400"></i>
         </button>
@@ -210,8 +218,8 @@
             <span id="operator-avatar">OP</span>
           </div>
           <div class="hidden lg:block text-left">
-            <div id="current-operator-name" class="text-xs font-bold text-white leading-tight">Admin</div>
-            <div class="text-[10px] text-emerald-400 font-semibold">Zalogowany</div>
+            <div id="current-operator-name" class="text-xs font-bold text-white leading-tight">Gość</div>
+            <div id="current-operator-role" class="text-[10px] text-amber-400 font-semibold">Brak sesji Google</div>
           </div>
         </div>
       </div>
@@ -579,7 +587,7 @@
                   <span>Dyspozytornia Gate CFS & E-Brama</span>
                   <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">EXPORT / IMPORT</span>
                 </h2>
-                <p class="text-xs text-slate-400">Dostawy, jednostki buforowe, wydania TIR, rampy, kierowcy oraz audyt zdarzeń</p>
+                <p class="text-xs text-slate-400">Dostawy, jednostki buforowe, wydania TIR, rampy, transport/pojazdy oraz audyt zdarzeń</p>
               </div>
             </div>
           </div>
@@ -594,9 +602,9 @@
               <i data-lucide="send" class="w-4 h-4"></i>
               <span>+ Wydanie TIR</span>
             </button>
-            <button id="gate-open-new-driver-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
-              <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
-              <span>+ Kierowca</span>
+            <button id="gate-open-new-transport-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
+              <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+              <span>+ Transport</span>
             </button>
             <button id="gate-export-csv-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
               <i data-lucide="download" class="w-4 h-4 text-cyan-400"></i>
@@ -641,9 +649,9 @@
           </div>
 
           <div class="glass-card rounded-xl p-3 border border-white/10">
-            <span class="text-[11px] text-slate-400 font-semibold block">Kierowcy na Bramie</span>
+            <span class="text-[11px] text-slate-400 font-semibold block">Transporty na Bramie</span>
             <div class="flex items-baseline gap-1 mt-1">
-              <span id="gate-kpi-active-drivers" class="text-xl font-mono font-extrabold text-emerald-400">0</span>
+              <span id="gate-kpi-active-transports" class="text-xl font-mono font-extrabold text-emerald-400">0</span>
               <span class="text-xs font-mono text-slate-400">na terenie</span>
             </div>
             <span id="gate-kpi-avg-dwell" class="text-[10px] font-bold text-slate-400 mt-0.5 block">Śr. dwell: 0 min</span>
@@ -684,10 +692,10 @@
             <span>Rejestr E-Brama & Alejki</span>
             <span id="sub-units-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
           </button>
-          <button data-gate-sub="drivers" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
-            <i data-lucide="users" class="w-3.5 h-3.5"></i>
-            <span>Kierowcy, Rampy & Audyt</span>
-            <span id="sub-drivers-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
+          <button data-gate-sub="transports" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
+            <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+            <span>Transport, Rampy & Audyt</span>
+            <span id="sub-transports-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
           </button>
           <button data-gate-sub="photos" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
             <i data-lucide="camera" class="w-3.5 h-3.5"></i>
@@ -775,19 +783,19 @@
           </div>
         </div>
 
-        <div id="gate-subview-drivers" class="gate-subview hidden space-y-6">
+        <div id="gate-subview-transports" class="gate-subview hidden space-y-6">
           <div class="space-y-3">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
-                <span>Kierowcy i Pojazdy na Terenie Magazynu</span>
+                <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+                <span>Pojazdy i Transport na Terenie Magazynu</span>
               </h3>
-              <button id="gate-sub-new-driver-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1">
+              <button id="gate-sub-new-transport-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                <span>Zamelduj Kierowcę</span>
+                <span>Rejestruj Pojazd</span>
               </button>
             </div>
-            <div id="gate-drivers-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+            <div id="gate-transports-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1242,8 +1250,8 @@
             <input type="text" id="gate-disp-vehicle" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="GD 12345" required>
           </div>
           <div>
-            <label class="block text-slate-400 font-semibold mb-1">Imię i Nazwisko Kierowcy *</label>
-            <input type="text" id="gate-disp-driver" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Jan Kowalski" required>
+            <label class="block text-slate-400 font-semibold mb-1">Przewoźnik / Spedycja</label>
+            <input type="text" id="gate-disp-carrier" class="w-full glass-input rounded-xl px-3 py-2" placeholder="np. DHL Freight / TransPol">
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -1334,59 +1342,49 @@
     </div>
   </div>
 
-  <!-- MODAL: DRIVER CHECKIN / EDIT -->
-  <div id="gate-driver-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+  <!-- MODAL: TRANSPORT / VEHICLE CHECKIN -->
+  <div id="gate-transport-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
     <div class="glass-panel border border-white/20 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h3 id="gate-driver-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
-          <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
-          <span>Meldunek Kierowcy na Bramie</span>
+        <h3 id="gate-transport-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+          <span>Rejestracja Pojazdu i Transportu</span>
         </h3>
-        <button onclick="closeModal('gate-driver-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg">
+        <button onclick="closeModal('gate-transport-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <form id="gate-driver-form" class="space-y-3 text-xs">
-        <input type="hidden" id="gate-driver-id">
+      <form id="gate-transport-form" class="space-y-3 text-xs">
+        <input type="hidden" id="gate-transport-id">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-slate-400 font-semibold mb-1">Nr Rejestracyjny Pojazdu *</label>
+            <input type="text" id="gate-transport-plate" class="w-full glass-input rounded-xl px-3 py-2 font-mono uppercase" placeholder="GD 12345" required>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-semibold mb-1">Przewoźnik / Spedycja *</label>
+            <input type="text" id="gate-transport-carrier" class="w-full glass-input rounded-xl px-3 py-2" placeholder="DHL / Rhenus / TransPol" required>
+          </div>
+        </div>
         <div>
-          <label class="block text-slate-400 font-semibold mb-1">Imię i Nazwisko Kierowcy *</label>
-          <input type="text" id="gate-driver-name" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Jan Kowalski" required>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Firma Spedycyjna</label>
-            <input type="text" id="gate-driver-company" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Firma transportowa...">
-          </div>
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Nr Rejestracyjny *</label>
-            <input type="text" id="gate-driver-plate" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="GD 12345" required>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Telefon</label>
-            <input type="tel" id="gate-driver-phone" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="+48 ...">
-          </div>
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Nr Przepustki (Badge)</label>
-            <input type="text" id="gate-driver-badge" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="B-12">
-          </div>
+          <label class="block text-slate-400 font-semibold mb-1">Nr Awizacji / CMR / Przepustki</label>
+          <input type="text" id="gate-transport-ref" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="AWZ-1024 / B-12">
         </div>
         <div>
           <label class="block text-slate-400 font-semibold mb-1">Powiązana Dostawa (opcjonalnie)</label>
-          <select id="gate-driver-delivery-select" class="w-full glass-input rounded-xl px-3 py-2 font-mono">
+          <select id="gate-transport-delivery-select" class="w-full glass-input rounded-xl px-3 py-2 font-mono">
             <option value="">Brak powiązania</option>
           </select>
         </div>
         <div>
-          <label class="block text-slate-400 font-semibold mb-1">Notatki dyspozytora</label>
-          <input type="text" id="gate-driver-notes" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Uwagi...">
+          <label class="block text-slate-400 font-semibold mb-1">Uwagi operacyjne (naczepa, plomba, rampa)</label>
+          <input type="text" id="gate-transport-notes" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Uwagi...">
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
-          <button type="button" onclick="closeModal('gate-driver-modal')" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold">Anuluj</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-lg shadow-emerald-600/30">Zapisz Meldunek</button>
+          <button type="button" onclick="closeModal('gate-transport-modal')" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold">Anuluj</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-lg shadow-emerald-600/30">Zarejestruj Transport</button>
         </div>
       </form>
     </div>
@@ -1679,17 +1677,13 @@
         </button>
       </div>
 
-      <div class="grid grid-cols-3 gap-3">
+      <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kurier / Przewoźnik</label>
           <input type="text" id="proto-carrier" value="DHL Express" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
         <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kierowca</label>
-          <input type="text" id="proto-driver" placeholder="Imię i nazwisko" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
-        </div>
-        <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny</label>
+          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny Pojazdu</label>
           <input type="text" id="proto-plates" placeholder="np. WI 9821K" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
       </div>
@@ -1713,8 +1707,7 @@
             <span class="text-slate-500 font-bold">Przewoźnik:</span> <strong id="proto-view-carrier">DHL Express</strong>
           </div>
           <div>
-            <span class="text-slate-500 font-bold">Kierowca / Odbierający:</span> <strong id="proto-view-driver">Brak</strong><br>
-            <span class="text-slate-500 font-bold">Pojazd:</span> <strong id="proto-view-plates">Brak</strong>
+            <span class="text-slate-500 font-bold">Pojazd / Nr rej.:</span> <strong id="proto-view-plates">Brak</strong>
           </div>
         </div>
 
@@ -1740,7 +1733,7 @@
           </div>
           <div>
             <div class="h-10 border-b border-dashed border-slate-400"></div>
-            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis kierowcy (Potwierdzenie odbioru)</p>
+            <p class="text-[10px] text-slate-500 font-semibold mt-1">Podpis przewoźnika (Potwierdzenie odbioru)</p>
           </div>
         </div>
       </div>
@@ -1907,7 +1900,7 @@
         text.className = "text-emerald-400 font-bold uppercase tracking-wider text-[11px]";
       } else if (status === 'FIREBASE') {
         dot.className = "w-2 h-2 rounded-full bg-cyan-400 live-pulse shadow-[0_0_8px_#06b6d4]";
-        text.innerText = "Firebase (oddzielna baza)";
+        text.innerText = label || "Firebase LIVE (Wspólna baza)";
         text.className = "text-cyan-400 font-bold uppercase tracking-wider text-[11px]";
       } else {
         dot.className = "w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]";
@@ -1915,6 +1908,45 @@
         text.className = "text-amber-400 font-bold uppercase tracking-wider text-[11px]";
       }
     }
+
+    // LAN Session Token Helpers
+    function getLanToken() {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const urlToken = (params.get('token') || '').trim();
+        if (urlToken) {
+          sessionStorage.setItem('kapi_lan_token', urlToken);
+          params.delete('token');
+          const cleanQuery = params.toString();
+          const cleanUrl = window.location.pathname + (cleanQuery ? '?' + cleanQuery : '') + (window.location.hash || '');
+          if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState({}, document.title, cleanUrl);
+          }
+          return urlToken;
+        }
+        return (sessionStorage.getItem('kapi_lan_token') || localStorage.getItem('kapi_lan_token') || '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function getLanAuthHeaders(extra = {}) {
+      const headers = Object.assign({}, extra);
+      const token = getLanToken();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      return headers;
+    }
+
+    function withLanTokenUrl(url) {
+      const token = getLanToken();
+      if (!token || !url) return url;
+      const sep = url.includes('?') ? '&' : '?';
+      return url + sep + 'token=' + encodeURIComponent(token);
+    }
+
+    window.getLanToken = getLanToken;
+    window.getLanAuthHeaders = getLanAuthHeaders;
+    window.withLanTokenUrl = withLanTokenUrl;
 
     // Load from Native Android Bridge
     function syncFromNativeBridge() {
@@ -1972,59 +2004,20 @@
       }, delayMs);
     }
 
-    // Standalone browser config still points to kapi-kluska/(default), not Android's named DB.
-    // Do not display this connection as cross-device Android LIVE.
+    // Unified Firebase bootstrap targeting canonical project kapi-kluska & named DB
+    // ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8.
     function initFirebaseCompat() {
-      try {
-        if (window.AndroidBridge) return false;
-        if (firebaseRetryTimer) { clearTimeout(firebaseRetryTimer); firebaseRetryTimer = null; }
-        stopFirebaseListeners();
-        if (typeof firebase === 'undefined') throw new Error('Firebase library not loaded');
-
-        const firebaseConfig = {
-          apiKey: "AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ",
-          projectId: "kapi-kluska"
-        };
-
-        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-        const db = firebase.firestore();
-        setConnectionStatus('LOCAL', 'Łączenie z Firebase…');
-
-        const packagesUnsubscribe = db.collection('packages').onSnapshot((snap) => {
-          const list = [];
-          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
-          rawPackages = list;
-          firebaseRetryAttempt = 0;
-          setConnectionStatus('FIREBASE');
-          renderDashboard();
-          renderLeaderboard();
-          updateActivityChart();
-        }, (err) => {
-          console.warn('Firestore packages listener warning:', err);
-          scheduleFirebaseReconnect(err && err.message);
-        });
-        firebaseListeners.push(packagesUnsubscribe);
-
-        const auditUnsubscribe = db.collection('audit_logs').orderBy('timestamp', 'desc').limit(50).onSnapshot((snap) => {
-          const list = [];
-          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
-          auditLogs = list;
-          renderAuditLogs();
-        }, (err) => {
-          console.warn('Firestore audit listener warning:', err);
-          scheduleFirebaseReconnect(err && err.message);
-        });
-        firebaseListeners.push(auditUnsubscribe);
-        return true;
-      } catch (e) {
-        console.warn('Firebase init fallback:', e);
-        scheduleFirebaseReconnect(e && e.message);
-        return false;
+      if (window.AndroidBridge) return false;
+      if (firebaseRetryTimer) { clearTimeout(firebaseRetryTimer); firebaseRetryTimer = null; }
+      if (window.KapiCloud && typeof window.KapiCloud.startRealtimeSync === 'function') {
+        return window.KapiCloud.startRealtimeSync();
       }
+      setConnectionStatus('LOCAL', 'Inicjalizacja Firebase SDK…');
+      return false;
     }
 
-    // Fallback to Local Storage buffer
-    function fallbackToLocalStorage(includeSamples = true) {
+    // Fallback to Local Storage buffer (never invent sample warehouse records)
+    function fallbackToLocalStorage() {
       setConnectionStatus('LOCAL', 'Bufor Lokalny');
       const saved = localStorage.getItem('kapi_wms_local_pkgs');
       if (saved) {
@@ -2033,14 +2026,6 @@
         } catch (e) {
           rawPackages = [];
         }
-      }
-      if (includeSamples && rawPackages.length === 0) {
-        // Sample starter data if completely empty
-        rawPackages = [
-          { id: "JJD0000302910192801", awb: "JJD0000302910192801", carrier: "DHL", dest: "PATON", colli: 1, weight: 4.5, status: "ZOSTAJE", operator: "Admin", createdAt: "2026-08-22 10:15" },
-          { id: "003590077382910291", awb: "003590077382910291", carrier: "FEDEX", dest: "B25", colli: 2, weight: 12.0, status: "ZOSTAJE", operator: "Admin", createdAt: "2026-08-22 10:30" },
-          { id: "794910291029", awb: "794910291029", carrier: "DPD", dest: "B10", colli: 1, weight: 2.1, status: "OCZEKIWANIE", operator: "Admin", createdAt: "2026-08-22 11:00" }
-        ];
       }
       renderDashboard();
       renderAuditLogs();
@@ -2342,12 +2327,8 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkUpdatePackages(JSON.stringify(ids), newStatus, "");
-      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
-        const batch = firebase.firestore().batch();
-        ids.forEach(id => {
-          batch.update(firebase.firestore().collection('packages').doc(id), { status: newStatus });
-        });
-        batch.commit();
+      } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
+        window.KapiCloud.bulkUpdatePackages(ids, { status: newStatus });
       } else {
         rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, status: newStatus } : p);
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
@@ -2368,12 +2349,8 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkUpdatePackages(JSON.stringify(ids), "", newDest);
-      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
-        const batch = firebase.firestore().batch();
-        ids.forEach(id => {
-          batch.update(firebase.firestore().collection('packages').doc(id), { dest: newDest });
-        });
-        batch.commit();
+      } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
+        window.KapiCloud.bulkUpdatePackages(ids, { dest: newDest });
       } else {
         rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, dest: newDest } : p);
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
@@ -2394,12 +2371,8 @@
       const ids = Array.from(selectedAwbIds);
       if (window.AndroidBridge) {
         window.AndroidBridge.bulkDeletePackages(JSON.stringify(ids));
-      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
-        const batch = firebase.firestore().batch();
-        ids.forEach(id => {
-          batch.delete(firebase.firestore().collection('packages').doc(id));
-        });
-        batch.commit();
+      } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
+        window.KapiCloud.bulkDeletePackages(ids);
       } else {
         rawPackages = rawPackages.filter(p => !ids.includes(p.id));
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
@@ -2488,8 +2461,8 @@
       if (!confirm(`Usunąć przesyłkę ${id}?`)) return;
       if (window.AndroidBridge) {
         window.AndroidBridge.deletePackage(id);
-      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
-        firebase.firestore().collection('packages').doc(id).delete();
+      } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
+        window.KapiCloud.deletePackage(id);
       } else {
         rawPackages = rawPackages.filter(p => p.id !== id);
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
@@ -2550,13 +2523,14 @@
         } else {
           window.AndroidBridge.addManualPackage(awb, colli, weight, dest, status);
         }
-      } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
+      } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
         const pkgData = {
-          awb, carrier, dest, colli, weight, status,
-          operator: currentOperator,
-          createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+          id: id || awb,
+          awb, dest, colli, weight, status,
+          dateIn: new Date().toISOString().replace('T', ' ').substring(0, 16),
+          source: 'WEB_CONTROL_TOWER'
         };
-        firebase.firestore().collection('packages').doc(id || awb).set(pkgData, { merge: true });
+        window.KapiCloud.upsertPackage(id || awb, pkgData);
       } else {
         const existingIdx = rawPackages.findIndex(p => p.id === (id || awb));
         const item = {
@@ -2592,12 +2566,13 @@
       lines.forEach(awb => {
         if (window.AndroidBridge) {
           window.AndroidBridge.addManualPackage(awb, 1, 0.0, defaultDest, 'OCZEKIWANIE');
-        } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
-          firebase.firestore().collection('packages').doc(awb).set({
-            awb, carrier: defaultCarrier, dest: defaultDest, colli: 1, weight: 0.0,
-            status: 'OCZEKIWANIE', operator: currentOperator,
-            createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
-          }, { merge: true });
+        } else if (window.KapiCloud && window.KapiCloud.isConnected()) {
+          window.KapiCloud.upsertPackage(awb, {
+            id: awb, awb, dest: defaultDest, colli: 1, weight: 0.0,
+            status: 'OCZEKIWANIE',
+            dateIn: new Date().toISOString().replace('T', ' ').substring(0, 16),
+            source: 'WEB_STAGING'
+          });
         } else {
           rawPackages.unshift({
             id: awb, awb, carrier: defaultCarrier, dest: defaultDest, colli: 1, weight: 0.0,
@@ -2607,7 +2582,7 @@
         }
       });
 
-      if (!window.AndroidBridge && (!firebase || !firebase.apps.length)) {
+      if (!window.AndroidBridge && !(window.KapiCloud && window.KapiCloud.isConnected())) {
         localStorage.setItem('kapi_wms_local_pkgs', JSON.stringify(rawPackages));
         renderDashboard();
       }
@@ -2619,11 +2594,21 @@
     });
 
     // Protocol A4 Modal
+    function updateStandaloneProtocolPreview() {
+      const c = document.getElementById('proto-carrier').value.trim() || 'Wszyscy Przewoźnicy';
+      const p = document.getElementById('proto-plates').value.trim() || 'Brak danych';
+      document.getElementById('proto-view-carrier').innerText = c;
+      document.getElementById('proto-view-plates').innerText = p;
+    }
+    document.getElementById('proto-carrier').addEventListener('input', updateStandaloneProtocolPreview);
+    document.getElementById('proto-plates').addEventListener('input', updateStandaloneProtocolPreview);
+
     document.getElementById('open-protocol-btn').addEventListener('click', () => {
       const dateStr = new Date().toLocaleDateString('pl-PL');
       document.getElementById('proto-date').innerText = `Data: ${dateStr}`;
       document.getElementById('proto-doc-num').innerText = `NR: KK-${Date.now().toString().slice(-6)}`;
       document.getElementById('proto-issuer').innerText = currentOperator;
+      updateStandaloneProtocolPreview();
       
       const filtered = getFilteredPackages().filter(p => p.status === 'ZOSTAJE' || p.status === 'WYDANE');
       const targetList = filtered.length > 0 ? filtered : rawPackages;
@@ -2808,7 +2793,8 @@
       }
     }
     const base = getApiBase();
-    return (base ? base : '') + '/api/gate/photo?id=' + encodeURIComponent(photoId);
+    const rawPhotoUrl = (base ? base : '') + '/api/gate/photo?id=' + encodeURIComponent(photoId);
+    return typeof window.withLanTokenUrl === 'function' ? window.withLanTokenUrl(rawPhotoUrl) : rawPhotoUrl;
   };
 
   // Perform Gate Action
@@ -2835,9 +2821,15 @@
     }
 
     const base = getApiBase();
+    if (!base && !window.location.protocol.startsWith('http') && window.KapiCloud && window.KapiCloud.isConnected()) {
+      return window.KapiCloud.performGateAction(action, p);
+    }
+    const headers = typeof window.getLanAuthHeaders === 'function'
+      ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+      : { 'Content-Type': 'application/json' };
     return fetch((base ? base : '') + '/api/gate/action', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({ action: action, ...p })
     })
     .then(r => r.json())
@@ -2883,9 +2875,15 @@
     }
 
     const base = getApiBase();
+    if (!base && !window.location.protocol.startsWith('http') && window.KapiCloud && window.KapiCloud.isConnected()) {
+      return window.KapiCloud.performT1Action(action, p);
+    }
+    const headers = typeof window.getLanAuthHeaders === 'function'
+      ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+      : { 'Content-Type': 'application/json' };
     return fetch((base ? base : '') + '/api/t1/action', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({ action: action, ...p })
     })
     .then(r => r.json())
@@ -2932,10 +2930,13 @@
     if (!gatePromise) {
       const base = getApiBase();
       if (base || window.location.protocol.startsWith('http')) {
-        gatePromise = fetch((base ? base : '') + '/api/gate/state')
-          .then(r => r.json())
+        const headers = typeof window.getLanAuthHeaders === 'function' ? window.getLanAuthHeaders() : {};
+        gatePromise = fetch((base ? base : '') + '/api/gate/state', { headers })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(data => { window.gateState = data; return data; })
           .catch(e => { console.warn('HTTP Gate state fetch error:', e); return null; });
+      } else if (window.gateState) {
+        gatePromise = Promise.resolve(window.gateState);
       }
     }
 
@@ -2952,10 +2953,13 @@
     if (!t1Promise) {
       const base = getApiBase();
       if (base || window.location.protocol.startsWith('http')) {
-        t1Promise = fetch((base ? base : '') + '/api/t1')
-          .then(r => r.json())
+        const headers = typeof window.getLanAuthHeaders === 'function' ? window.getLanAuthHeaders() : {};
+        t1Promise = fetch((base ? base : '') + '/api/t1', { headers })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(data => { window.t1State = data; return data; })
           .catch(e => { console.warn('HTTP T1 state fetch error:', e); return null; });
+      } else if (window.t1State) {
+        t1Promise = Promise.resolve(window.t1State);
       }
     }
 
@@ -2971,6 +2975,8 @@
       }
     });
   };
+  window.renderGateViewFromCloud = renderGateView;
+  window.renderT1ViewFromCloud = renderT1View;
 
   function renderGateView() {
     const s = window.gateState;
@@ -2992,19 +2998,19 @@
     const delCount = (s.deliveries || []).length;
     const dispCount = (s.dispatches || []).length;
     const unitsCount = (s.units || []).length;
-    const driversCount = (s.drivers || []).length;
+    const transportsCount = (s.transports || []).length;
     const photosCount = (s.photos || []).length;
 
     const elSubDel = document.getElementById('sub-del-count');
     const elSubDisp = document.getElementById('sub-disp-count');
     const elSubUnits = document.getElementById('sub-units-count');
-    const elSubDrivers = document.getElementById('sub-drivers-count');
+    const elSubTransports = document.getElementById('sub-transports-count');
     const elSubPhotos = document.getElementById('sub-photos-count');
 
     if (elSubDel) elSubDel.innerText = delCount;
     if (elSubDisp) elSubDisp.innerText = dispCount;
     if (elSubUnits) elSubUnits.innerText = unitsCount;
-    if (elSubDrivers) elSubDrivers.innerText = driversCount;
+    if (elSubTransports) elSubTransports.innerText = transportsCount;
     if (elSubPhotos) elSubPhotos.innerText = photosCount;
 
     // Render KPI Strip
@@ -3033,10 +3039,10 @@
       const openDispEl = document.getElementById('gate-kpi-open-disp');
       if (openDispEl) openDispEl.innerText = s.stats.openDispatches || 0;
 
-      const activeDrvEl = document.getElementById('gate-kpi-active-drivers');
+      const activeTrEl = document.getElementById('gate-kpi-active-transports');
       const avgDwellEl = document.getElementById('gate-kpi-avg-dwell');
-      if (activeDrvEl) activeDrvEl.innerText = s.stats.activeDrivers || 0;
-      if (avgDwellEl && s.kpi) avgDwellEl.innerText = 'Śr. dwell: ' + (s.kpi.avgDriverDwellMinutes || 0) + ' min';
+      if (activeTrEl) activeTrEl.innerText = s.stats.activeTransports || 0;
+      if (avgDwellEl && s.kpi) avgDwellEl.innerText = 'Śr. dwell: ' + (s.kpi.avgTransportDwellMinutes || 0) + ' min';
 
       const devPctEl = document.getElementById('gate-kpi-devanning-pct');
       const devRatioEl = document.getElementById('gate-kpi-devanning-ratio');
@@ -3058,7 +3064,7 @@
     if (window.currentGateSubTab === 'deliveries') renderDeliveriesSubView();
     else if (window.currentGateSubTab === 'dispatches') renderDispatchesSubView();
     else if (window.currentGateSubTab === 'units') renderUnitsSubView();
-    else if (window.currentGateSubTab === 'drivers') renderDriversSubView();
+    else if (window.currentGateSubTab === 'transports') renderTransportsSubView();
     else if (window.currentGateSubTab === 'photos') renderPhotosSubView();
 
     if (typeof window.safeCreateIcons === 'function') window.safeCreateIcons();
@@ -3308,7 +3314,7 @@
                 <span class="font-extrabold text-white text-base font-mono">${esc(disp.reference)}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCompleted ? 'bg-emerald-500/20 text-emerald-300' : 'bg-purple-500/20 text-purple-300'}">${isCompleted ? 'ZAKOŃCZONE' : 'W TOKU'}</span>
               </div>
-              <p class="text-xs text-slate-400 font-mono mt-0.5">Pojazd: <strong class="text-white">${esc(disp.vehicle)}</strong> • Kierowca: ${esc(disp.driver)}</p>
+              <p class="text-xs text-slate-400 font-mono mt-0.5">Pojazd: <strong class="text-white">${esc(disp.vehicle)}</strong> • Przewoźnik: ${esc(disp.carrier || '—')}</p>
             </div>
           </div>
 
@@ -3595,7 +3601,9 @@
       ? Promise.resolve(JSON.parse(window.AndroidBridge.performGateAction('unit_trace', JSON.stringify({ unitId }))))
       : fetch((base ? base : '') + '/api/gate/action', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: typeof window.getLanAuthHeaders === 'function'
+            ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'unit_trace', unitId })
         }).then(r => r.json());
 
@@ -3634,45 +3642,45 @@
     });
   };
 
-  // Subview 4: Drivers & Audit
-  function renderDriversSubView() {
-    const listC = document.getElementById('gate-drivers-list');
+  // Subview 4: Transports & Audit
+  function renderTransportsSubView() {
+    const listC = document.getElementById('gate-transports-list');
     if (!listC || !window.gateState) return;
 
-    const drivers = window.gateState.drivers || [];
-    if (drivers.length === 0) {
-      listC.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500 text-xs font-mono">Brak kierowców zarejestrowanych na bramie.</div>`;
+    const transports = window.gateState.transports || [];
+    if (transports.length === 0) {
+      listC.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500 text-xs font-mono">Brak pojazdów zarejestrowanych na bramie.</div>`;
     } else {
-      let dHtml = '';
-      drivers.forEach(drv => {
-        const isOnSite = drv.onSite;
-        const dwell = drv.dwellMinutes || 0;
-        dHtml += `<div class="glass-card rounded-2xl p-4 border ${isOnSite ? 'border-emerald-500/20' : 'border-white/5 opacity-70'} space-y-3">
+      let tHtml = '';
+      transports.forEach(tr => {
+        const isOnSite = tr.onSite;
+        const dwell = tr.dwellMinutes || 0;
+        tHtml += `<div class="glass-card rounded-2xl p-4 border ${isOnSite ? 'border-emerald-500/20' : 'border-white/5 opacity-70'} space-y-3">
           <div class="flex items-start justify-between">
             <div>
-              <span class="font-extrabold text-white text-sm">${esc(drv.name)}</span>
-              <p class="text-xs text-slate-400 font-mono">${esc(drv.company || 'Spedycja nieznana')}</p>
+              <span class="font-extrabold text-cyan-400 font-mono text-base">${esc(tr.licensePlate)}</span>
+              <p class="text-xs text-white font-semibold mt-0.5">${esc(tr.carrier || 'Przewoźnik nieokreślony')}</p>
             </div>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isOnSite ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'}">${esc(drv.status)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isOnSite ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'}">${esc(tr.status)}</span>
           </div>
 
           <div class="space-y-1 font-mono text-xs text-slate-300">
-            <div>Nr rej.: <strong class="text-cyan-400">${esc(drv.licensePlate)}</strong></div>
-            <div>Przepustka: <strong>${esc(drv.badgeNumber || '—')}</strong></div>
+            <div>Awizacja / CMR / Przepustka: <strong>${esc(tr.referenceNumber || '—')}</strong></div>
             <div>Czas Dwell: <strong class="${dwell > 90 ? 'text-rose-400' : 'text-emerald-400'}">${dwell} min</strong></div>
-            ${drv.deliveryRef ? `<div>Dostawa: <span class="text-amber-400">${esc(drv.deliveryRef)}</span></div>` : ''}
+            ${tr.deliveryRef ? `<div>Dostawa: <span class="text-amber-400">${esc(tr.deliveryRef)}</span></div>` : ''}
+            ${tr.notes ? `<div class="text-slate-400 text-[11px]">${esc(tr.notes)}</div>` : ''}
           </div>
 
           ${isOnSite ? `
             <div class="pt-3 border-t border-white/10 flex items-center justify-between gap-1 text-xs">
-              <button onclick="assignDriverRampDirect('${esc(drv.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-bold transition">Rampa</button>
-              <button onclick="blockDriverDirect('${esc(drv.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 font-bold transition">Zablokuj</button>
-              <button onclick="checkoutDriverDirect('${esc(drv.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">Wyjazd</button>
+              <button onclick="assignTransportRampDirect('${esc(tr.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-bold transition">Rampa</button>
+              <button onclick="blockTransportDirect('${esc(tr.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 font-bold transition">Zablokuj</button>
+              <button onclick="checkoutTransportDirect('${esc(tr.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">Wyjazd</button>
             </div>
           ` : ''}
         </div>`;
       });
-      listC.innerHTML = dHtml;
+      listC.innerHTML = tHtml;
     }
 
     // Reopen History
@@ -3716,19 +3724,19 @@
     }
   }
 
-  window.assignDriverRampDirect = function(drvId) {
-    const ramp = prompt('Podaj numer rampy dla kierowcy:', 'Rampa 1');
+  window.assignTransportRampDirect = function(transportId) {
+    const ramp = prompt('Podaj numer rampy dla transportu:', 'Rampa 1');
     if (!ramp || !ramp.trim()) return;
-    callGateAction('assign_driver_ramp', { driverId: drvId, ramp: ramp.trim() });
+    callGateAction('assign_transport_ramp', { transportId: transportId, ramp: ramp.trim() });
   };
-  window.blockDriverDirect = function(drvId) {
-    const reason = prompt('Podaj powód blokady kierowcy na bramie:', 'Brak wymaganych dokumentów CMR');
+  window.blockTransportDirect = function(transportId) {
+    const reason = prompt('Podaj powód wstrzymania transportu na bramie:', 'Brak wymaganych dokumentów CMR / plomby');
     if (!reason || !reason.trim()) return;
-    callGateAction('block_driver', { driverId: drvId, reason: reason.trim() });
+    callGateAction('block_transport', { transportId: transportId, reason: reason.trim() });
   };
-  window.checkoutDriverDirect = function(drvId) {
-    if (!confirm('Zarejestrować wyjazd kierowcy z magazynu?')) return;
-    callGateAction('checkout_driver', { driverId: drvId });
+  window.checkoutTransportDirect = function(transportId) {
+    if (!confirm('Zarejestrować wyjazd pojazdu z magazynu?')) return;
+    callGateAction('checkout_transport', { transportId: transportId });
   };
 
   // Subview 5: Gate Photos
@@ -3821,7 +3829,7 @@
       if (sub === 'deliveries') renderDeliveriesSubView();
       else if (sub === 'dispatches') renderDispatchesSubView();
       else if (sub === 'units') renderUnitsSubView();
-      else if (sub === 'drivers') renderDriversSubView();
+      else if (sub === 'transports') renderTransportsSubView();
       else if (sub === 'photos') renderPhotosSubView();
     }
     if (typeof window.safeCreateIcons === 'function') window.safeCreateIcons();
@@ -4065,7 +4073,7 @@
     const onOpenDisp = () => {
       document.getElementById('gate-disp-ref').value = 'TIR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
       document.getElementById('gate-disp-vehicle').value = '';
-      document.getElementById('gate-disp-driver').value = '';
+      document.getElementById('gate-disp-carrier').value = '';
       document.getElementById('gate-disp-ramp').value = 'Rampa 1';
       document.getElementById('gate-disp-codes-text').value = '';
       const picker = document.getElementById('gate-disp-staging-picker');
@@ -4080,26 +4088,24 @@
     if (btnNewDisp) btnNewDisp.addEventListener('click', onOpenDisp);
     if (btnSubNewDisp) btnSubNewDisp.addEventListener('click', onOpenDisp);
 
-    const btnNewDrv = document.getElementById('gate-open-new-driver-btn');
-    const btnSubNewDrv = document.getElementById('gate-sub-new-driver-btn');
-    const onOpenDrv = () => {
-      document.getElementById('gate-driver-id').value = '';
-      document.getElementById('gate-driver-name').value = '';
-      document.getElementById('gate-driver-company').value = '';
-      document.getElementById('gate-driver-plate').value = '';
-      document.getElementById('gate-driver-phone').value = '';
-      document.getElementById('gate-driver-badge').value = 'B-' + Math.floor(10 + Math.random() * 90);
-      document.getElementById('gate-driver-notes').value = '';
-      const delSel = document.getElementById('gate-driver-delivery-select');
+    const btnNewTr = document.getElementById('gate-open-new-transport-btn');
+    const btnSubNewTr = document.getElementById('gate-sub-new-transport-btn');
+    const onOpenTransport = () => {
+      document.getElementById('gate-transport-id').value = '';
+      document.getElementById('gate-transport-plate').value = '';
+      document.getElementById('gate-transport-carrier').value = '';
+      document.getElementById('gate-transport-ref').value = 'AWZ-' + Math.floor(100 + Math.random() * 900);
+      document.getElementById('gate-transport-notes').value = '';
+      const delSel = document.getElementById('gate-transport-delivery-select');
       if (delSel && window.gateState) {
         delSel.innerHTML = '<option value="">Brak powiązania</option>' + (window.gateState.deliveries || []).map(d => {
           return `<option value="${esc(d.id)}">${esc(d.reference)} (${esc(d.supplier || '')})</option>`;
         }).join('');
       }
-      openModal('gate-driver-modal');
+      openModal('gate-transport-modal');
     };
-    if (btnNewDrv) btnNewDrv.addEventListener('click', onOpenDrv);
-    if (btnSubNewDrv) btnSubNewDrv.addEventListener('click', onOpenDrv);
+    if (btnNewTr) btnNewTr.addEventListener('click', onOpenTransport);
+    if (btnSubNewTr) btnSubNewTr.addEventListener('click', onOpenTransport);
 
     const btnCsv = document.getElementById('gate-export-csv-btn');
     if (btnCsv) {
@@ -4108,7 +4114,8 @@
           window.AndroidBridge.exportGateCsv();
         } else {
           const base = getApiBase();
-          window.open((base ? base : '') + '/api/gate/export.csv', '_blank');
+          const rawUrl = (base ? base : '') + '/api/gate/export.csv';
+          window.open(typeof window.withLanTokenUrl === 'function' ? window.withLanTokenUrl(rawUrl) : rawUrl, '_blank');
         }
       });
     }
@@ -4204,7 +4211,7 @@
         const payload = {
           reference: document.getElementById('gate-disp-ref').value.trim(),
           vehicle: document.getElementById('gate-disp-vehicle').value.trim(),
-          driver: document.getElementById('gate-disp-driver').value.trim(),
+          carrier: document.getElementById('gate-disp-carrier').value.trim(),
           ramp: document.getElementById('gate-disp-ramp').value.trim(),
           codesText: document.getElementById('gate-disp-codes-text').value.trim(),
           startHour: parseInt(document.getElementById('gate-disp-slot-hour').value, 10) || 8
@@ -4215,21 +4222,19 @@
       });
     }
 
-    const drvForm = document.getElementById('gate-driver-form');
-    if (drvForm) {
-      drvForm.addEventListener('submit', (e) => {
+    const trForm = document.getElementById('gate-transport-form');
+    if (trForm) {
+      trForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const payload = {
-          name: document.getElementById('gate-driver-name').value.trim(),
-          company: document.getElementById('gate-driver-company').value.trim(),
-          licensePlate: document.getElementById('gate-driver-plate').value.trim(),
-          phone: document.getElementById('gate-driver-phone').value.trim(),
-          badgeNumber: document.getElementById('gate-driver-badge').value.trim(),
-          deliveryId: document.getElementById('gate-driver-delivery-select').value || null,
-          notes: document.getElementById('gate-driver-notes').value.trim()
+          licensePlate: document.getElementById('gate-transport-plate').value.trim(),
+          carrier: document.getElementById('gate-transport-carrier').value.trim(),
+          referenceNumber: document.getElementById('gate-transport-ref').value.trim(),
+          deliveryId: document.getElementById('gate-transport-delivery-select').value || null,
+          notes: document.getElementById('gate-transport-notes').value.trim()
         };
-        callGateAction('checkin_driver', payload).then(() => {
-          closeModal('gate-driver-modal');
+        callGateAction('checkin_transport', payload).then(() => {
+          closeModal('gate-transport-modal');
         });
       });
     }
@@ -4307,9 +4312,8 @@
       return fetch((base ? base : '') + '/api/status', { method: 'GET', headers: { 'Accept': 'application/json' } })
         .then(r => r.json())
         .then(st => {
-          if (st && st.status === 'OK') {
+          if (st && String(st.status || '').toUpperCase() === 'OK') {
             setConnectionStatus('LAN', 'Serwer LAN (Live)');
-            fetchFromHttpServer(false);
             if (typeof window.refreshGateAndT1Data === 'function') window.refreshGateAndT1Data(true);
             return true;
           }
@@ -4326,17 +4330,20 @@
         if (res !== null) {
           if (res.trim()) {
             localStorage.setItem('kapi_wms_lan_url', res.trim());
+            const tok = prompt('Podaj token parowania LAN z zakładki Control Tower w telefonie:', getLanToken() || '');
+            if (tok && tok.trim()) {
+              sessionStorage.setItem('kapi_lan_token', tok.trim());
+            }
             showToast('Ustawiono adres LAN: ' + res.trim(), 'success');
             checkLanLiveConnection();
           } else {
             localStorage.removeItem('kapi_wms_lan_url');
-            showToast('Usunięto połączenie LAN. Przełączono na Firebase / lokalny bufor.', 'info');
+            showToast('Usunięto połączenie LAN. Przełączono na wspólną bazę Firebase.', 'info');
             initFirebaseCompat();
           }
         }
       });
     }
-
 
     // Bootstrap Gate & T1 Engine in Standalone
     window.addEventListener('load', () => {
@@ -4346,7 +4353,442 @@
         if (typeof window.initGateAndT1Engine === 'function') window.initGateAndT1Engine();
       }, 300);
     });
+  </script>
 
+  <!-- Canonical Firebase Modular SDK (kapi-kluska / ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8) -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signOut,
+      onAuthStateChanged
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+    import {
+      initializeFirestore,
+      getFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
+      collection,
+      doc,
+      onSnapshot,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      writeBatch,
+      query,
+      orderBy,
+      limit,
+      serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const CANONICAL_PROJECT_ID = 'kapi-kluska';
+    const CANONICAL_FIRESTORE_DB = 'ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8';
+    const PRIMARY_ADMIN_EMAIL = 'xelnarek@gmail.com';
+    const firebaseConfig = {
+      apiKey: 'AIzaSyAiZQ2xQTImkZEpkZSvNeBkrCsIf3KfhVQ',
+      authDomain: 'kapi-kluska.firebaseapp.com',
+      projectId: CANONICAL_PROJECT_ID,
+      storageBucket: 'kapi-kluska.firebasestorage.app',
+      messagingSenderId: '779943838263',
+      appId: '1:779943838263:web'
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    let db;
+    try {
+      db = initializeFirestore(
+        app,
+        { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
+        CANONICAL_FIRESTORE_DB
+      );
+    } catch (_) {
+      db = getFirestore(app, CANONICAL_FIRESTORE_DB);
+    }
+
+    const webInstallId = (() => {
+      const existing = localStorage.getItem('kapi_web_installation_id');
+      if (existing && existing.length >= 8) return existing;
+      const fresh = 'web_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+      localStorage.setItem('kapi_web_installation_id', fresh);
+      return fresh;
+    })();
+    const webSessionId = 'ws_' + Math.random().toString(36).slice(2, 10);
+
+    let activeUser = null;
+    let activeIsAdmin = false;
+    let unsubscribers = [];
+    let gateDocs = {
+      deliveries: [],
+      units: [],
+      dispatches: [],
+      dispatchUnits: [],
+      transports: [],
+      photos: [],
+      audit: [],
+      reopenHistory: []
+    };
+
+    function clearCloudListeners() {
+      unsubscribers.forEach(u => { try { u(); } catch (_) {} });
+      unsubscribers = [];
+    }
+
+    function updateAuthUi(user, isAdminFlag) {
+      const btn = document.getElementById('google-auth-btn');
+      const lbl = document.getElementById('google-auth-label');
+      const opName = document.getElementById('current-operator-name');
+      const opRole = document.getElementById('current-operator-role');
+      const avatar = document.getElementById('operator-avatar');
+      if (user && user.emailVerified) {
+        const display = user.displayName || user.email || 'Operator Google';
+        currentOperator = display;
+        if (lbl) lbl.innerText = isAdminFlag ? 'Admin • Wyloguj' : 'Google • Wyloguj';
+        if (btn) btn.className = 'px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5 text-xs font-bold';
+        if (opName) opName.innerText = display;
+        if (opRole) {
+          opRole.innerText = isAdminFlag ? 'Administrator (' + (user.email || '') + ')' : (user.email || 'Operator Google');
+          opRole.className = 'text-[10px] text-emerald-400 font-semibold';
+        }
+        if (avatar) avatar.innerText = display.slice(0, 2).toUpperCase();
+      } else {
+        currentOperator = 'Gość';
+        if (lbl) lbl.innerText = 'Zaloguj Google';
+        if (btn) btn.className = 'px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/40 transition flex items-center gap-1.5 text-xs font-bold';
+        if (opName) opName.innerText = 'Gość';
+        if (opRole) {
+          opRole.innerText = 'Wymagane logowanie Google';
+          opRole.className = 'text-[10px] text-amber-400 font-semibold';
+        }
+        if (avatar) avatar.innerText = 'OP';
+      }
+      if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+    }
+
+    function rebuildCloudGateState() {
+      const now = Date.now();
+      const openDeliveries = gateDocs.deliveries.filter(d => !d.closedAt).length;
+      const closedDeliveries = gateDocs.deliveries.length - openDeliveries;
+      const stagingUnits = gateDocs.units.filter(u => u.state === 'IN_STAGING').length;
+      const blockedUnits = gateDocs.units.filter(u => u.state === 'BLOCKED').length;
+      const openDispatches = gateDocs.dispatches.filter(d => !d.completedAt).length;
+      const normalizedDispatches = gateDocs.dispatches.map(d => ({
+        ...d,
+        carrier: d.carrier || d['driver'] || ''
+      }));
+      const normalizedTransports = gateDocs.transports.map(t => {
+        const onSite = t.status === 'CHECKED_IN' || t.status === 'AT_RAMP' || t.status === 'BLOCKED';
+        const dwellEnd = t.checkOutTime || now;
+        const dwellMinutes = t.checkInTime ? Math.max(0, Math.floor((dwellEnd - t.checkInTime) / 60000)) : 0;
+        return {
+          ...t,
+          carrier: t.company || t.carrier || t.name || '',
+          referenceNumber: t.badgeNumber || t.referenceNumber || '',
+          onSite,
+          dwellMinutes
+        };
+      });
+      const activeTransportsList = normalizedTransports.filter(t => t.onSite);
+      const activeTransports = activeTransportsList.length;
+      const avgTransportDwellMinutes = activeTransports > 0
+        ? Math.round(activeTransportsList.reduce((acc, t) => acc + t.dwellMinutes, 0) / activeTransports)
+        : 0;
+      window.gateState = {
+        generatedAt: now,
+        stats: {
+          openDeliveries,
+          closedDeliveries,
+          stagingUnits,
+          openDispatches,
+          totalPhotos: gateDocs.photos.length,
+          blockedUnits,
+          agingAlertUnits: 0,
+          delayedDeliveries: 0,
+          activeTransports,
+          pendingSyncCount: 0
+        },
+        kpi: {
+          totalDeliveries: gateDocs.deliveries.length,
+          closedDeliveries,
+          onTimePercent: 100,
+          discrepancyCount: 0,
+          totalUnitsRegistered: gateDocs.units.length,
+          totalUnitsLoaded: gateDocs.units.filter(u => u.state === 'LOADED').length,
+          blockedUnits,
+          activeTransportsCount: activeTransports,
+          avgTransportDwellMinutes,
+          peakSlotLabel: '—'
+        },
+        deliveries: gateDocs.deliveries,
+        units: gateDocs.units,
+        dispatches: normalizedDispatches,
+        transports: normalizedTransports,
+        photos: gateDocs.photos,
+        audit: gateDocs.audit,
+        reopenHistory: gateDocs.reopenHistory
+      };
+      if (typeof window.renderGateViewFromCloud === 'function') window.renderGateViewFromCloud();
+    }
+
+    async function registerWebPresence(user) {
+      if (!user || !user.uid) return;
+      const presenceDocId = `${user.uid.slice(0, 20)}_${webInstallId.slice(0, 24)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      await setDoc(doc(db, 'active_users', presenceDocId), {
+        uid: user.uid,
+        email: user.email || '',
+        username: user.displayName || user.email || 'Web Admin',
+        installationId: webInstallId,
+        sessionId: webSessionId,
+        deviceName: 'Web Control Tower',
+        appPackage: 'web.control.tower',
+        appVersion: 'Web 10.14.1',
+        connectionState: 'ONLINE (Chmura)',
+        syncState: 'LIVE',
+        pendingCount: 0,
+        lastActive: Date.now()
+      }, { merge: true }).catch(() => {});
+    }
+
+    function startRealtimeSync() {
+      if (window.AndroidBridge) return false;
+      if (!activeUser || !activeUser.emailVerified) {
+        setConnectionStatus('LOCAL', 'Zaloguj konto Google dla synchronizacji LIVE');
+        return false;
+      }
+      clearCloudListeners();
+      setConnectionStatus('LOCAL', 'Łączenie z kapi-kluska…');
+      registerWebPresence(activeUser);
+
+      unsubscribers.push(onSnapshot(collection(db, 'packages'), snap => {
+        const list = [];
+        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+        rawPackages = list;
+        setConnectionStatus('FIREBASE', 'Firebase LIVE (Wspólna baza)');
+        renderDashboard();
+        renderLeaderboard();
+        updateActivityChart();
+      }, err => {
+        console.warn('Firestore packages error:', err);
+        setConnectionStatus('LOCAL', 'Błąd chmury: ' + (err.code || 'offline'));
+      }));
+
+      unsubscribers.push(onSnapshot(query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(100)), snap => {
+        const list = [];
+        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+        auditLogs = list;
+        renderAuditLogs();
+      }, () => {}));
+
+      unsubscribers.push(onSnapshot(collection(db, 'active_users'), snap => {
+        const now = Date.now();
+        const devices = [];
+        snap.forEach(d => devices.push({ id: d.id, ...d.data() }));
+        const online = devices.filter(u => (now - (u.lastActive || 0)) <= 120000);
+        window.activeDevices = online;
+        const badge = document.getElementById('active-devices-badge');
+        const countEl = document.getElementById('active-devices-count');
+        if (badge && countEl) {
+          badge.classList.remove('hidden');
+          countEl.innerText = `${online.length} urz. LIVE`;
+        }
+      }, () => {}));
+
+      unsubscribers.push(onSnapshot(collection(db, 'atypical_records'), snap => {
+        const records = [];
+        snap.forEach(d => records.push({ id: d.id, ...d.data() }));
+        window.t1State = {
+          syncState: 'ONLINE (LIVE)',
+          syncError: null,
+          pendingCount: 0,
+          isCloudAuthenticated: true,
+          records
+        };
+        if (typeof window.renderT1ViewFromCloud === 'function') window.renderT1ViewFromCloud();
+      }, () => {}));
+
+      const mapGate = (colName, targetKey) => onSnapshot(collection(db, colName), snap => {
+        const list = [];
+        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+        gateDocs[targetKey] = list;
+        rebuildCloudGateState();
+      }, () => {});
+
+      unsubscribers.push(mapGate('gate_deliveries', 'deliveries'));
+      unsubscribers.push(mapGate('gate_units', 'units'));
+      unsubscribers.push(mapGate('gate_dispatches', 'dispatches'));
+      unsubscribers.push(mapGate('gate_dispatch_units', 'dispatchUnits'));
+      unsubscribers.push(mapGate('gate_drivers', 'transports'));
+      unsubscribers.push(mapGate('gate_photos', 'photos'));
+      unsubscribers.push(mapGate('gate_audit', 'audit'));
+      unsubscribers.push(mapGate('gate_dispatch_reopen_history', 'reopenHistory'));
+      return true;
+    }
+
+    onAuthStateChanged(auth, async (user) => {
+      activeUser = user && user.emailVerified ? user : null;
+      activeIsAdmin = false;
+      if (activeUser) {
+        try {
+          const tokenResult = await activeUser.getIdTokenResult(false);
+          activeIsAdmin = Boolean(tokenResult.claims && tokenResult.claims.admin === true)
+            || (activeUser.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL;
+        } catch (_) {
+          activeIsAdmin = (activeUser.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL;
+        }
+      } else {
+        clearCloudListeners();
+      }
+      updateAuthUi(activeUser, activeIsAdmin);
+      if (activeUser && !window.AndroidBridge) {
+        startRealtimeSync();
+      } else if (!window.AndroidBridge && !getEffectiveApiBase()) {
+        fallbackToLocalStorage();
+      }
+    });
+
+    const authBtn = document.getElementById('google-auth-btn');
+    if (authBtn) {
+      authBtn.addEventListener('click', async () => {
+        if (activeUser) {
+          await signOut(auth);
+          showToast('Wylogowano tę przeglądarkę (inne urządzenia działają dalej).', 'info');
+          return;
+        }
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          await signInWithPopup(auth, provider);
+          showToast('Zalogowano przez Google do wspólnej bazy KapiKluska!', 'success');
+        } catch (err) {
+          showToast('Logowanie Google wymaga HTTPS lub hosta autoryzowanego w Firebase: ' + (err.message || err.code), 'warning');
+        }
+      });
+    }
+
+    window.KapiCloud = {
+      databaseId: CANONICAL_FIRESTORE_DB,
+      projectId: CANONICAL_PROJECT_ID,
+      isConnected: () => Boolean(activeUser && activeUser.emailVerified),
+      isAdmin: () => activeIsAdmin,
+      startRealtimeSync,
+      upsertPackage: (id, data) => setDoc(doc(db, 'packages', id), data, { merge: true }),
+      deletePackage: (id) => deleteDoc(doc(db, 'packages', id)),
+      bulkUpdatePackages: async (ids, fields) => {
+        const batch = writeBatch(db);
+        ids.forEach(id => batch.update(doc(db, 'packages', id), fields));
+        return batch.commit();
+      },
+      bulkDeletePackages: async (ids) => {
+        const batch = writeBatch(db);
+        ids.forEach(id => batch.delete(doc(db, 'packages', id)));
+        return batch.commit();
+      },
+      performT1Action: async (action, payload) => {
+        if (action === 't1_sync' || action === 'sync') {
+          startRealtimeSync();
+          return { ok: true, message: 'Odświeżono nasłuch T1/MRN w czasie rzeczywistym.' };
+        }
+        if (action === 't1_delete_package' || action === 'delete_package') {
+          if (!activeIsAdmin) return { ok: false, message: 'Wymagane uprawnienia administratora.' };
+          await deleteDoc(doc(db, 'atypical_records', payload.recordId));
+          return { ok: true, message: 'Usunięto pozycję T1/MRN.' };
+        }
+        return { ok: true, message: 'Akcja T1/MRN obsługiwana w trybie live.' };
+      },
+      performGateAction: async (action, payload) => {
+        if (action === 'sync_cloud') {
+          startRealtimeSync();
+          return { ok: true, message: 'Odświeżono nasłuch Gate CFS w czasie rzeczywistym.' };
+        }
+        if (!activeUser) return { ok: false, message: 'Zaloguj Google, aby zapisywać zmiany Gate.' };
+        const now = Date.now();
+        if (action === 'close_delivery' && payload.deliveryId) {
+          await updateDoc(doc(db, 'gate_deliveries', payload.deliveryId), {
+            closedAt: now, updatedAt: now, updatedByUid: activeUser.uid, serverUpdatedAt: serverTimestamp()
+          });
+          return { ok: true, message: 'Zamknięto dostawę Gate.' };
+        }
+        if (action === 'checkin_transport') {
+          const plate = (payload.licensePlate || '').trim().toUpperCase();
+          const carrier = (payload.carrier || '').trim();
+          const refNo = (payload.referenceNumber || '').trim();
+          if (!plate || !carrier) return { ok: false, message: 'Wymagany numer rejestracyjny i przewoźnik.' };
+          const normPlate = plate.replace(/[^A-Z0-9]/g, '');
+          const duplicate = gateDocs.transports.find(t =>
+            (t.status === 'CHECKED_IN' || t.status === 'AT_RAMP' || t.status === 'BLOCKED') &&
+            (t.licensePlate || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normPlate
+          );
+          if (duplicate) return { ok: false, message: `Pojazd ${plate} znajduje się już na terenie magazynu.` };
+          const docId = 'tr_' + now + '_' + Math.random().toString(36).slice(2, 7);
+          await setDoc(doc(db, 'gate_drivers', docId), {
+            name: `${plate} • ${carrier}`,
+            company: carrier,
+            licensePlate: plate,
+            phone: '',
+            badgeNumber: refNo,
+            deliveryId: payload.deliveryId || null,
+            dispatchId: payload.dispatchId || null,
+            checkInTime: now,
+            checkOutTime: null,
+            status: 'CHECKED_IN',
+            notes: (payload.notes || '').trim(),
+            createdAt: now,
+            updatedAt: now,
+            createdByUid: activeUser.uid,
+            updatedByUid: activeUser.uid,
+            serverCreatedAt: serverTimestamp(),
+            serverUpdatedAt: serverTimestamp()
+          });
+          await setDoc(doc(db, 'gate_audit', 'aud_' + now + '_' + Math.random().toString(36).slice(2, 6)), {
+            deliveryId: payload.deliveryId || null,
+            unitCode: plate,
+            action: 'TRANSPORT_CHECKED_IN',
+            details: `Wjazd pojazdu ${plate} (${carrier})`,
+            createdAt: now,
+            createdByUid: activeUser.uid,
+            serverCreatedAt: serverTimestamp()
+          });
+          return { ok: true, message: `Zarejestrowano wjazd: ${plate} (${carrier})` };
+        }
+        if (action === 'assign_transport_ramp' && payload.transportId) {
+          const ramp = (payload.ramp || '').trim();
+          if (!ramp) return { ok: false, message: 'Podaj numer rampy.' };
+          await updateDoc(doc(db, 'gate_drivers', payload.transportId), {
+            status: 'AT_RAMP',
+            notes: `Rampa: ${ramp}`,
+            updatedAt: now,
+            updatedByUid: activeUser.uid,
+            serverUpdatedAt: serverTimestamp()
+          });
+          return { ok: true, message: `Przydzielono rampę ${ramp}.` };
+        }
+        if (action === 'block_transport' && payload.transportId) {
+          const reason = (payload.reason || '').trim();
+          if (reason.length < 3) return { ok: false, message: 'Podaj powód wstrzymania (min. 3 znaki).' };
+          await updateDoc(doc(db, 'gate_drivers', payload.transportId), {
+            status: 'BLOCKED',
+            notes: `BLOKADA: ${reason}`,
+            updatedAt: now,
+            updatedByUid: activeUser.uid,
+            serverUpdatedAt: serverTimestamp()
+          });
+          return { ok: true, message: 'Wstrzymano transport na bramie.' };
+        }
+        if (action === 'checkout_transport' && payload.transportId) {
+          await updateDoc(doc(db, 'gate_drivers', payload.transportId), {
+            status: 'CHECKED_OUT',
+            checkOutTime: now,
+            updatedAt: now,
+            updatedByUid: activeUser.uid,
+            serverUpdatedAt: serverTimestamp()
+          });
+          return { ok: true, message: 'Zarejestrowano wyjazd pojazdu.' };
+        }
+        return { ok: true, message: 'Zsynchronizowano stan Gate.' };
+      }
+    };
   </script>
 </body>
 </html>

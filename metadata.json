@@ -1,6 +1,0 @@
-{
-  "name": "KapiKluska",
-  "description": "System operacyjny magazynu WMS KapiKluska i KapiKluska Global (Gate CFS): skaner AWB/E-Brama, wysyłki kontenerowe/TIR, waga sumaryczna dostaw, T1/MRN, TTS audio i synchronizacja chmurowa Firebase.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

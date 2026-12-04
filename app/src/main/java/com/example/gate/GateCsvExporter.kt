@@ -18,7 +18,7 @@ object GateCsvExporter {
         val deliveries = store.listDeliveries()
         val allUnits = store.listAllUnits()
         val dispatches = store.listDispatches()
-        val drivers = store.listDrivers()
+        val transports = store.listTransports()
         val reopenHistory = store.listRecentDispatchReopenHistory(200)
         val audit = store.listAudit(500)
         val deliveryById = deliveries.associateBy { it.id }
@@ -118,14 +118,14 @@ object GateCsvExporter {
 
         sb.appendLine()
         sb.appendLine("# SEKCJA: WYDANIA I ZALADUNEK")
-        sb.appendLine("id;referencja;pojazd;kierowca;rampa;slot_od;slot_do;liczba_jednostek;zaladowano;utworzono;zamknieto")
+        sb.appendLine("id;referencja;pojazd;przewoznik;rampa;slot_od;slot_do;liczba_jednostek;zaladowano;utworzono;zamknieto")
         dispatches.forEach { disp ->
             sb.appendLine(
                 listOf(
                     disp.id,
                     disp.reference,
                     disp.vehicle,
-                    disp.driver,
+                    disp.carrier,
                     disp.ramp.orEmpty(),
                     disp.slotStartTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
                     disp.slotEndTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
@@ -138,23 +138,21 @@ object GateCsvExporter {
         }
 
         sb.appendLine()
-        sb.appendLine("# SEKCJA: KIEROWCY I WIZYTY BRAMOWE")
-        sb.appendLine("id;imie_nazwisko;firma;tablica_rejestracyjna;telefon;przepustka;status;wejscie;wyjscie;dostawa;wydanie;uwagi")
-        drivers.forEach { drv ->
+        sb.appendLine("# SEKCJA: REJESTR TRANSPORTU I POJAZDOW")
+        sb.appendLine("id;tablica_rejestracyjna;przewoznik;nr_awizacji;status;wjazd;wyjscie;dostawa;wydanie;uwagi")
+        transports.forEach { visit ->
             sb.appendLine(
                 listOf(
-                    drv.id,
-                    drv.name,
-                    drv.company,
-                    drv.licensePlate,
-                    drv.phone,
-                    drv.badgeNumber,
-                    drv.status.name,
-                    dateFmt.format(Date(drv.checkInTime)),
-                    drv.checkOutTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
-                    drv.deliveryId.orEmpty(),
-                    drv.dispatchId.orEmpty(),
-                    drv.notes
+                    visit.id,
+                    visit.licensePlate,
+                    visit.carrier,
+                    visit.referenceNumber,
+                    visit.status.name,
+                    dateFmt.format(Date(visit.checkInTime)),
+                    visit.checkOutTime?.let { dateFmt.format(Date(it)) }.orEmpty(),
+                    visit.deliveryId.orEmpty(),
+                    visit.dispatchId.orEmpty(),
+                    visit.notes
                 ).joinToString(";") { escapeCsv(it) }
             )
         }

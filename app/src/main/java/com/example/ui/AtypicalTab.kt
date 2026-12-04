@@ -243,6 +243,12 @@ fun AtypicalTab(
                                                 if (!email.isNullOrBlank()) {
                                                     appViewModel.setUserEmail(email)
                                                 }
+                                                cloudScope.launch {
+                                                    appViewModel.restoreVerifiedGoogleSession(
+                                                        forceTokenRefresh = true,
+                                                        autoEnterIfLoggedOut = false
+                                                    )
+                                                }
                                                 t1ViewModel.synchronizeNow()
                                             },
                                             onError = { msg ->

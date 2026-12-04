@@ -15,6 +15,14 @@ const BOB_UID = "bob_gate_2";
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
+function googleClaims(email) {
+  return {
+    firebase: { sign_in_provider: "google.com" },
+    email,
+    email_verified: true,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -85,16 +93,26 @@ test("Two devices using the same Google account share the same Firebase UID and 
   assert.equal(updatedOnDeviceA.data().dest, "B25");
 });
 
-test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sync GATE data but cannot administer roles", async () => {
+test("Unauthenticated and anonymous Firebase sessions are denied across PACZKI, GATE, and T1/MRN; verified Google operators succeed", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const workerUid = "worker_dual_app_1";
-  const workerDb = testEnv.authenticatedContext(workerUid, {
+  const anonDb = testEnv.authenticatedContext("anon_device_1", {
     firebase: { sign_in_provider: "anonymous" },
   }).firestore();
+  const unverifiedGoogleDb = testEnv.authenticatedContext("unverified_google_1", {
+    firebase: { sign_in_provider: "google.com" },
+    email: "unverified@example.com",
+    email_verified: false,
+  }).firestore();
+  const workerUid = "worker_google_1";
+  const workerDb = testEnv.authenticatedContext(workerUid, googleClaims("worker@example.com")).firestore();
   const nowMs = Date.now();
   const nowTs = new Date(nowMs - 1000);
 
   await assertFails(unauthDb.collection("gate_deliveries").get());
+  await assertFails(anonDb.collection("gate_deliveries").get());
+  await assertFails(anonDb.collection("packages").get());
+  await assertFails(anonDb.collection("active_users").get());
+  await assertFails(unverifiedGoogleDb.collection("gate_deliveries").get());
   await assertSucceeds(workerDb.collection("gate_deliveries").get());
 
   await assertFails(
@@ -107,8 +125,18 @@ test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sy
     })
   );
 
+  await assertFails(
+    anonDb.collection("gate_deliveries").doc("del-anon-worker").set({
+      reference: "AWZ-1", kind: "IMPORT", supplier: "Trans",
+      plannedUnits: 5, alley: "ML-10", notes: "",
+      createdAt: nowMs, updatedAt: nowMs,
+      createdByUid: "anon_device_1", updatedByUid: "anon_device_1",
+      serverCreatedAt: nowTs, serverUpdatedAt: nowTs,
+    })
+  );
+
   await assertSucceeds(
-    workerDb.collection("gate_deliveries").doc("del-anon-worker").set({
+    workerDb.collection("gate_deliveries").doc("del-google-worker").set({
       reference: "AWZ-1", kind: "IMPORT", supplier: "Trans",
       plannedUnits: 5, alley: "ML-10", notes: "",
       createdAt: nowMs, updatedAt: nowMs,
@@ -118,7 +146,7 @@ test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sy
   );
 
   await assertFails(
-    workerDb.collection("gate_user_roles").doc("role-anon-worker").set({
+    workerDb.collection("gate_user_roles").doc("role-worker").set({
       username: "Operator", roles: ["RECEIVING"],
       updatedAt: nowMs, updatedByUid: workerUid, serverUpdatedAt: nowTs,
     })
@@ -126,7 +154,7 @@ test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sy
 
   await assertFails(
     unauthDb.collection("gate_units").doc("unit-unauth").set({
-      deliveryId: "del-anon-worker", externalCode: "0001596257",
+      deliveryId: "del-google-worker", externalCode: "0001596257",
       unitType: "PALETA", state: "IN_STAGING",
       createdAt: nowMs, updatedAt: nowMs,
       createdByUid: "unauth", updatedByUid: "unauth",
@@ -136,8 +164,8 @@ test("Unauthenticated access is denied; Firebase anonymous warehouse sessions sy
 });
 
 test("KapiKluska Global CFS export dossier: Booking, File/HBL, ADR UN, C.I.R., Admin Report, Seals, Locations & Photo Categories succeed", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, googleClaims("alice@example.com")).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, googleClaims("bob@example.com")).firestore();
   const createdTs = new Date(Date.now() - 5000);
   const nowMs = Date.now();
 
@@ -284,7 +312,7 @@ test("KapiKluska Global CFS export dossier: Booking, File/HBL, ADR UN, C.I.R., A
 });
 
 test("GATE audit & reopen history are strictly append-only and reject future timestamps", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, googleClaims("alice@example.com")).firestore();
   const validTs = new Date(Date.now() - 1000);
   const futureTs = new Date(Date.now() + 60000);
 
@@ -326,10 +354,10 @@ test("GATE audit & reopen history are strictly append-only and reject future tim
   );
 });
 
-test("GATE drivers & ramp slots: authenticated operators succeed, invalid statuses and unauthenticated fail", async () => {
+test("GATE vehicles/carriers & ramp slots: authenticated operators succeed, invalid statuses and unauthenticated fail", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, googleClaims("alice@example.com")).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, googleClaims("bob@example.com")).firestore();
   const validTs = new Date(Date.now() - 2000);
   const nowMs = Date.now();
 
@@ -339,7 +367,7 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
     aliceDb.collection("gate_dispatches").doc("disp-slot-1").set({
       reference: "WYD-SLOT-1",
       vehicle: "DW 9988A",
-      driver: "Jan Kowalski",
+      driver: "TransPol",
       ramp: "Outbound Slot 1",
       slotStartTime: nowMs + 3600000,
       slotEndTime: nowMs + 7200000,
@@ -354,11 +382,11 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
 
   await assertSucceeds(
     aliceDb.collection("gate_drivers").doc("drv-1").set({
-      name: "Jan Kowalski",
+      name: "DW 9988A • TransPol",
       company: "TransPol",
       licensePlate: "DW 9988A",
-      phone: "+48600100200",
-      badgeNumber: "P-14",
+      phone: "",
+      badgeNumber: "AWZ-14",
       checkInTime: nowMs,
       status: "CHECKED_IN",
       notes: "",
@@ -394,8 +422,8 @@ test("GATE drivers & ramp slots: authenticated operators succeed, invalid status
 });
 
 test("Paczki active_users presence & multi-user GATE IN_STAGING unit cleanup succeed while LOADED deletes fail", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, googleClaims("alice@example.com")).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, googleClaims("bob@example.com")).firestore();
   const nowMs = Date.now();
   const validTs = new Date(nowMs - 1000);
 
@@ -452,8 +480,8 @@ test("Paczki active_users presence & multi-user GATE IN_STAGING unit cleanup suc
 
 
 test("Authenticated PACZKI snapshot listener receives a remote write and update without polling", { timeout: 15000 }, async () => {
-  const writerDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const observerDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const writerDb = testEnv.authenticatedContext(ALICE_UID, googleClaims("alice@example.com")).firestore();
+  const observerDb = testEnv.authenticatedContext(BOB_UID, googleClaims("bob@example.com")).firestore();
   const packageId = "realtime_listener_smoke_1";
   const writerRef = writerDb.collection("packages").doc(packageId);
   const observerRef = observerDb.collection("packages").doc(packageId);
@@ -626,37 +654,77 @@ test("Google-authenticated T1/MRN and GATE snapshot listeners receive remote cha
   assert.strictEqual(deliveryData.reference, "LIVE-TEST-1");
 });
 
-test("GATE reopen history, gate_user_roles, and shared-email multi-device active_users succeed", async () => {
-  const sharedAccountPhone1 = testEnv.authenticatedContext(ALICE_UID, {
-    email: "ceneo@example.com",
-    email_verified: true,
-  }).firestore();
-  const sharedAccountPhone2 = testEnv.authenticatedContext(ALICE_UID, {
-    email: "ceneo@example.com",
-    email_verified: true,
-  }).firestore();
-  const adminDb = testEnv.authenticatedContext("admin_piotr_uid", {
-    email: "Xelnarek@gmail.com",
-    email_verified: true,
-  }).firestore();
+test("GATE reopen history, gate_user_roles, admin package delete, and shared-email multi-device active_users succeed", async () => {
+  const sharedAccountPhone1 = testEnv.authenticatedContext(ALICE_UID, googleClaims("ceneo@example.com")).firestore();
+  const sharedAccountPhone2 = testEnv.authenticatedContext(ALICE_UID, googleClaims("ceneo@example.com")).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_piotr_uid", googleClaims("Xelnarek@gmail.com")).firestore();
   const nowMs = Date.now();
   const pastTs = new Date(nowMs - 1000);
 
-  // Two phones sharing the same Google account register distinct presence docs
+  // Two phones sharing the same Google account register distinct presence docs with device metadata
+  const docPhone1 = `${ALICE_UID}_dev1111`;
+  const docPhone2 = `${ALICE_UID}_dev2222`;
   await assertSucceeds(
-    sharedAccountPhone1.collection("active_users").doc(`${ALICE_UID}_dev1111_Ceneo`).set({
+    sharedAccountPhone1.collection("active_users").doc(docPhone1).set({
+      uid: ALICE_UID,
+      email: "ceneo@example.com",
       username: "Ceneo",
+      installationId: "dev1111",
+      sessionId: "sess1",
+      deviceName: "Zebra TC21",
+      appPackage: "com.aistudio.kapikluska.kf5f",
+      appVersion: "1.4",
+      connectionState: "ONLINE",
+      syncState: "SYNCED",
+      pendingCount: 0,
       lastActive: nowMs,
     })
   );
   await assertSucceeds(
-    sharedAccountPhone2.collection("active_users").doc(`${ALICE_UID}_dev2222_Ceneo`).set({
+    sharedAccountPhone2.collection("active_users").doc(docPhone2).set({
+      uid: ALICE_UID,
+      email: "ceneo@example.com",
       username: "Ceneo",
+      installationId: "dev2222",
+      sessionId: "sess2",
+      deviceName: "Samsung A55 Clone",
+      appPackage: "com.aistudio.kapikluska.kf5f.clone",
+      appVersion: "1.4",
+      connectionState: "ONLINE",
+      syncState: "SYNCED",
+      pendingCount: 0,
       lastActive: nowMs,
     })
   );
   const presenceSnap = await sharedAccountPhone1.collection("active_users").get();
   assert.strictEqual(presenceSnap.size, 2);
+
+  // Logging out Phone 1 deletes only Phone 1 presence doc without touching Phone 2; Bob cannot delete Alice's doc
+  const bobDb = testEnv.authenticatedContext(BOB_UID, googleClaims("bob@example.com")).firestore();
+  await assertFails(bobDb.collection("active_users").doc(docPhone2).delete());
+  await assertSucceeds(sharedAccountPhone1.collection("active_users").doc(docPhone1).delete());
+  const remainingPresence = await sharedAccountPhone2.collection("active_users").get();
+  assert.strictEqual(remainingPresence.size, 1);
+  assert.strictEqual(remainingPresence.docs[0].id, docPhone2);
+
+  // Packages delete is restricted to verified admin only
+  await assertSucceeds(
+    sharedAccountPhone1.collection("packages").doc("pkg-admin-delete-check").set({
+      id: "pkg-admin-delete-check",
+      awb: "1234567890",
+      colli: 1,
+      weight: 2.0,
+      scanned: 0,
+      status: "OCZEKIWANIE",
+      dest: "BRAK",
+      dateIn: "2026-12-04",
+      source: "MANUAL",
+      colliSource: "NONE",
+      weightSource: "NONE",
+    })
+  );
+  await assertFails(sharedAccountPhone1.collection("packages").doc("pkg-admin-delete-check").delete());
+  await assertSucceeds(adminDb.collection("packages").doc("pkg-admin-delete-check").delete());
 
   // Non-anonymous authenticated users can read and append valid reopen events
   await assertSucceeds(

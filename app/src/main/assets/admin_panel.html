@@ -696,7 +696,7 @@
                   <span>Dyspozytornia Gate CFS & E-Brama</span>
                   <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">EXPORT / IMPORT</span>
                 </h2>
-                <p class="text-xs text-slate-400">Dostawy, jednostki buforowe, wydania TIR, rampy, kierowcy oraz audyt zdarzeń</p>
+                <p class="text-xs text-slate-400">Dostawy, jednostki buforowe, wydania TIR, rampy, transport/pojazdy oraz audyt zdarzeń</p>
               </div>
             </div>
           </div>
@@ -711,9 +711,9 @@
               <i data-lucide="send" class="w-4 h-4"></i>
               <span>+ Wydanie TIR</span>
             </button>
-            <button id="gate-open-new-driver-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
-              <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
-              <span>+ Kierowca</span>
+            <button id="gate-open-new-transport-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
+              <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+              <span>+ Transport</span>
             </button>
             <button id="gate-export-csv-btn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition flex items-center gap-1.5">
               <i data-lucide="download" class="w-4 h-4 text-cyan-400"></i>
@@ -758,9 +758,9 @@
           </div>
 
           <div class="glass-card rounded-xl p-3 border border-white/10">
-            <span class="text-[11px] text-slate-400 font-semibold block">Kierowcy na Bramie</span>
+            <span class="text-[11px] text-slate-400 font-semibold block">Transporty na Bramie</span>
             <div class="flex items-baseline gap-1 mt-1">
-              <span id="gate-kpi-active-drivers" class="text-xl font-mono font-extrabold text-emerald-400">0</span>
+              <span id="gate-kpi-active-transports" class="text-xl font-mono font-extrabold text-emerald-400">0</span>
               <span class="text-xs font-mono text-slate-400">na terenie</span>
             </div>
             <span id="gate-kpi-avg-dwell" class="text-[10px] font-bold text-slate-400 mt-0.5 block">Śr. dwell: 0 min</span>
@@ -801,10 +801,10 @@
             <span>Rejestr E-Brama & Alejki</span>
             <span id="sub-units-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
           </button>
-          <button data-gate-sub="drivers" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
-            <i data-lucide="users" class="w-3.5 h-3.5"></i>
-            <span>Kierowcy, Rampy & Audyt</span>
-            <span id="sub-drivers-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
+          <button data-gate-sub="transports" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
+            <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+            <span>Transport, Rampy & Audyt</span>
+            <span id="sub-transports-count" class="px-1.5 py-0.2 rounded-full bg-white/10 text-[10px]">0</span>
           </button>
           <button data-gate-sub="photos" class="gate-sub-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-white/5 flex items-center gap-1.5 shrink-0">
             <i data-lucide="camera" class="w-3.5 h-3.5"></i>
@@ -892,19 +892,19 @@
           </div>
         </div>
 
-        <div id="gate-subview-drivers" class="gate-subview hidden space-y-6">
+        <div id="gate-subview-transports" class="gate-subview hidden space-y-6">
           <div class="space-y-3">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
-                <span>Kierowcy i Pojazdy na Terenie Magazynu</span>
+                <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+                <span>Pojazdy i Transport na Terenie Magazynu</span>
               </h3>
-              <button id="gate-sub-new-driver-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1">
+              <button id="gate-sub-new-transport-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                <span>Zamelduj Kierowcę</span>
+                <span>Rejestruj Pojazd</span>
               </button>
             </div>
-            <div id="gate-drivers-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+            <div id="gate-transports-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1359,8 +1359,8 @@
             <input type="text" id="gate-disp-vehicle" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="GD 12345" required>
           </div>
           <div>
-            <label class="block text-slate-400 font-semibold mb-1">Imię i Nazwisko Kierowcy *</label>
-            <input type="text" id="gate-disp-driver" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Jan Kowalski" required>
+            <label class="block text-slate-400 font-semibold mb-1">Przewoźnik / Spedycja</label>
+            <input type="text" id="gate-disp-carrier" class="w-full glass-input rounded-xl px-3 py-2" placeholder="np. DHL Freight / TransPol">
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -1451,59 +1451,49 @@
     </div>
   </div>
 
-  <!-- MODAL: DRIVER CHECKIN / EDIT -->
-  <div id="gate-driver-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+  <!-- MODAL: TRANSPORT / VEHICLE CHECKIN -->
+  <div id="gate-transport-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
     <div class="glass-panel border border-white/20 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h3 id="gate-driver-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
-          <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
-          <span>Meldunek Kierowcy na Bramie</span>
+        <h3 id="gate-transport-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="truck" class="w-4 h-4 text-emerald-400"></i>
+          <span>Rejestracja Pojazdu i Transportu</span>
         </h3>
-        <button onclick="closeModal('gate-driver-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg">
+        <button onclick="closeModal('gate-transport-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <form id="gate-driver-form" class="space-y-3 text-xs">
-        <input type="hidden" id="gate-driver-id">
+      <form id="gate-transport-form" class="space-y-3 text-xs">
+        <input type="hidden" id="gate-transport-id">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-slate-400 font-semibold mb-1">Nr Rejestracyjny Pojazdu *</label>
+            <input type="text" id="gate-transport-plate" class="w-full glass-input rounded-xl px-3 py-2 font-mono uppercase" placeholder="GD 12345" required>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-semibold mb-1">Przewoźnik / Spedycja *</label>
+            <input type="text" id="gate-transport-carrier" class="w-full glass-input rounded-xl px-3 py-2" placeholder="DHL / Rhenus / TransPol" required>
+          </div>
+        </div>
         <div>
-          <label class="block text-slate-400 font-semibold mb-1">Imię i Nazwisko Kierowcy *</label>
-          <input type="text" id="gate-driver-name" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Jan Kowalski" required>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Firma Spedycyjna</label>
-            <input type="text" id="gate-driver-company" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Firma transportowa...">
-          </div>
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Nr Rejestracyjny *</label>
-            <input type="text" id="gate-driver-plate" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="GD 12345" required>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Telefon</label>
-            <input type="tel" id="gate-driver-phone" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="+48 ...">
-          </div>
-          <div>
-            <label class="block text-slate-400 font-semibold mb-1">Nr Przepustki (Badge)</label>
-            <input type="text" id="gate-driver-badge" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="B-12">
-          </div>
+          <label class="block text-slate-400 font-semibold mb-1">Nr Awizacji / CMR / Przepustki</label>
+          <input type="text" id="gate-transport-ref" class="w-full glass-input rounded-xl px-3 py-2 font-mono" placeholder="AWZ-1024 / B-12">
         </div>
         <div>
           <label class="block text-slate-400 font-semibold mb-1">Powiązana Dostawa (opcjonalnie)</label>
-          <select id="gate-driver-delivery-select" class="w-full glass-input rounded-xl px-3 py-2 font-mono">
+          <select id="gate-transport-delivery-select" class="w-full glass-input rounded-xl px-3 py-2 font-mono">
             <option value="">Brak powiązania</option>
           </select>
         </div>
         <div>
-          <label class="block text-slate-400 font-semibold mb-1">Notatki dyspozytora</label>
-          <input type="text" id="gate-driver-notes" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Uwagi...">
+          <label class="block text-slate-400 font-semibold mb-1">Uwagi operacyjne (naczepa, plomba, rampa)</label>
+          <input type="text" id="gate-transport-notes" class="w-full glass-input rounded-xl px-3 py-2" placeholder="Uwagi...">
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
-          <button type="button" onclick="closeModal('gate-driver-modal')" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold">Anuluj</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-lg shadow-emerald-600/30">Zapisz Meldunek</button>
+          <button type="button" onclick="closeModal('gate-transport-modal')" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold">Anuluj</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-lg shadow-emerald-600/30">Zarejestruj Transport</button>
         </div>
       </form>
     </div>
@@ -1812,11 +1802,7 @@
           <input type="text" id="proto-carrier" value="DHL Express" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
         <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kierowca</label>
-          <input type="text" id="proto-driver" placeholder="Imię i nazwisko" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
-        </div>
-        <div>
-          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny</label>
+          <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Nr Rejestracyjny Pojazdu</label>
           <input type="text" id="proto-plates" placeholder="np. WI 9821K" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-semibold">
         </div>
       </div>
@@ -1842,8 +1828,7 @@
                 <span class="text-slate-500 font-bold">Przewoźnik:</span> <strong id="proto-view-carrier" class="text-slate-900">DHL Express</strong>
               </div>
               <div>
-                <span class="text-slate-500 font-bold">Kierowca / Odbierający:</span> <strong id="proto-view-driver" class="text-slate-900">Brak</strong><br>
-                <span class="text-slate-500 font-bold">Pojazd:</span> <strong id="proto-view-plates" class="text-slate-900">Brak</strong>
+                <span class="text-slate-500 font-bold">Pojazd / Nr rej.:</span> <strong id="proto-view-plates" class="text-slate-900">Brak</strong>
               </div>
             </div>
 
@@ -1870,7 +1855,7 @@
             </div>
             <div>
               <div class="h-14 border-b border-dashed border-slate-400"></div>
-              <p class="text-xs text-slate-600 font-semibold mt-1.5">Podpis kierowcy (Potwierdzenie odbioru)</p>
+              <p class="text-xs text-slate-600 font-semibold mt-1.5">Podpis przewoźnika (Potwierdzenie odbioru)</p>
             </div>
           </div>
         </div>
@@ -2106,6 +2091,63 @@
         text.className = "text-amber-400 font-bold uppercase tracking-wider text-[11px]";
       }
     }
+
+    // LAN Session Token Helper (Bearer auth against LocalWebServer)
+    function getLanToken() {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const urlToken = (params.get('token') || '').trim();
+        if (urlToken) {
+          sessionStorage.setItem('kapi_lan_token', urlToken);
+          params.delete('token');
+          const cleanQuery = params.toString();
+          const cleanUrl = window.location.pathname + (cleanQuery ? '?' + cleanQuery : '') + (window.location.hash || '');
+          if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState({}, document.title, cleanUrl);
+          }
+          return urlToken;
+        }
+        const stored = (sessionStorage.getItem('kapi_lan_token') || localStorage.getItem('kapi_lan_token') || '').trim();
+        if (stored) return stored;
+        if (window.AndroidBridge && typeof window.AndroidBridge.getLocalServerToken === 'function') {
+          const bridgeToken = (window.AndroidBridge.getLocalServerToken() || '').trim();
+          if (bridgeToken) {
+            sessionStorage.setItem('kapi_lan_token', bridgeToken);
+            return bridgeToken;
+          }
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    function promptLanTokenIfNeeded(forceAsk = false) {
+      let token = getLanToken();
+      if (!token && forceAsk && window.location.protocol.startsWith('http') && !window.AndroidBridge) {
+        const entered = window.prompt('Podaj token parowania LAN z aplikacji KapiKluska (zakładka Control Tower -> LAN):', '');
+        if (entered && entered.trim()) {
+          token = entered.trim();
+          try { sessionStorage.setItem('kapi_lan_token', token); } catch (e) {}
+        }
+      }
+      return token;
+    }
+
+    function getLanAuthHeaders(extra = {}) {
+      const headers = Object.assign({}, extra);
+      const token = getLanToken();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      return headers;
+    }
+
+    function withLanTokenUrl(url) {
+      const token = getLanToken();
+      if (!token || !url) return url;
+      const sep = url.includes('?') ? '&' : '?';
+      return url + sep + 'token=' + encodeURIComponent(token);
+    }
+
+    window.getLanAuthHeaders = getLanAuthHeaders;
+    window.withLanTokenUrl = withLanTokenUrl;
 
     // Load from Native Android Bridge
     function syncFromNativeBridge(forceRender = false) {
@@ -2540,7 +2582,7 @@
       } else if (window.location.protocol.startsWith('http')) {
         fetch('/api/bulk_update', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ ids, status: newStatus, dest: "" })
         }).then(() => fetchFromHttpServer(false)).catch(() => {});
         rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, status: newStatus } : p);
@@ -2574,7 +2616,7 @@
       } else if (window.location.protocol.startsWith('http')) {
         fetch('/api/bulk_update', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ ids, status: "", dest: newDest })
         }).then(() => fetchFromHttpServer(false)).catch(() => {});
         rawPackages = rawPackages.map(p => ids.includes(p.id) ? { ...p, dest: newDest } : p);
@@ -2608,9 +2650,12 @@
       } else if (window.location.protocol.startsWith('http')) {
         fetch('/api/bulk_delete', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ ids })
-        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        }).then(r => {
+          if (r.status === 403) showToast('Masowe usuwanie dostępne tylko dla Administratora', 'warning');
+          return fetchFromHttpServer(false);
+        }).catch(() => {});
         rawPackages = rawPackages.filter(p => !ids.includes(p.id));
         renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
@@ -2751,9 +2796,12 @@
       } else if (window.location.protocol.startsWith('http')) {
         fetch('/api/delete', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ id })
-        }).then(() => fetchFromHttpServer(false)).catch(() => {});
+        }).then(r => {
+          if (r.status === 403) showToast('Usuwanie przesyłki wymaga uprawnień Administratora', 'warning');
+          return fetchFromHttpServer(false);
+        }).catch(() => {});
         rawPackages = rawPackages.filter(p => p.id !== id);
         renderDashboard();
       } else if (typeof firebase !== 'undefined' && firebase.apps.length) {
@@ -2822,13 +2870,13 @@
         if (id) {
           fetch('/api/update_status', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ id, status, dest })
           }).then(() => fetchFromHttpServer(false)).catch(() => {});
         } else {
           fetch('/api/add', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ awb, colli, weight, dest, status })
           }).then(() => fetchFromHttpServer(false)).catch(() => {});
         }
@@ -2888,7 +2936,7 @@
         const itemsPayload = lines.map(awb => ({ awb, colli: 1, weight: 0.0, dest: defaultDest, status: 'OCZEKIWANIE' }));
         fetch('/api/bulk_add', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getLanAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ items: itemsPayload })
         }).then(() => fetchFromHttpServer(false)).catch(() => {});
         const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
@@ -2929,14 +2977,11 @@
     // Protocol A4 Modal
     function updateProtocolPreview() {
       const c = document.getElementById('proto-carrier').value.trim() || 'Wszyscy Przewoźnicy';
-      const d = document.getElementById('proto-driver').value.trim() || 'Brak danych';
       const p = document.getElementById('proto-plates').value.trim() || 'Brak danych';
       document.getElementById('proto-view-carrier').innerText = c;
-      document.getElementById('proto-view-driver').innerText = d;
       document.getElementById('proto-view-plates').innerText = p;
     }
     document.getElementById('proto-carrier').addEventListener('input', updateProtocolPreview);
-    document.getElementById('proto-driver').addEventListener('input', updateProtocolPreview);
     document.getElementById('proto-plates').addEventListener('input', updateProtocolPreview);
 
     document.getElementById('open-protocol-btn').addEventListener('click', () => {
@@ -3179,12 +3224,17 @@
       showToast(soundEnabled ? 'Dźwięki aktywne' : 'Dźwięki wyciszone', 'info');
     });
 
-    // Native Bridge PDF link interception
+    // Native Bridge PDF link interception + LAN token append
     document.querySelectorAll('.audit-pdf-link').forEach(link => {
+      if (window.location.protocol.startsWith('http') && !window.AndroidBridge) {
+        link.setAttribute('href', withLanTokenUrl('/audyt.pdf'));
+      }
       link.addEventListener('click', (e) => {
         if (window.AndroidBridge && typeof window.AndroidBridge.openAuditPdf === 'function') {
           e.preventDefault();
           window.AndroidBridge.openAuditPdf();
+        } else if (window.location.protocol.startsWith('http')) {
+          link.setAttribute('href', withLanTokenUrl('/audyt.pdf'));
         }
       });
     });
@@ -3192,8 +3242,18 @@
     // HTTP REST API Fetcher for LAN & Remote PC browser mode
     function fetchFromHttpServer(showFeedback = false) {
       if (!window.location.protocol.startsWith('http')) return;
-      fetch('/api/packages')
-        .then(res => res.text())
+      promptLanTokenIfNeeded(showFeedback);
+      fetch('/api/packages', { headers: getLanAuthHeaders() })
+        .then(res => {
+          if (res.status === 401) {
+            if (showFeedback) {
+              try { sessionStorage.removeItem('kapi_lan_token'); } catch (e) {}
+              showToast('Wymagany prawidłowy token sesji LAN z aplikacji Android', 'warning');
+            }
+            throw new Error('HTTP 401');
+          }
+          return res.text();
+        })
         .then(pkgsText => {
           const data = JSON.parse(pkgsText || '[]');
           if (Array.isArray(data)) {
@@ -3207,9 +3267,9 @@
             }
             if (showFeedback) showToast('Zsynchronizowano z telefonem (REST API)', 'success');
           }
-          return fetch('/api/logs');
+          return fetch('/api/logs', { headers: getLanAuthHeaders() });
         })
-        .then(res => res ? res.text() : null)
+        .then(res => res && res.ok ? res.text() : null)
         .then(logsText => {
           if (!logsText) return;
           const logs = JSON.parse(logsText || '[]');
@@ -3221,7 +3281,7 @@
         })
         .catch(err => {
           console.warn('Błąd pobierania danych HTTP:', err);
-          if (showFeedback) showToast('Błąd połączenia z serwerem telefonu', 'warning');
+          if (showFeedback && err.message !== 'HTTP 401') showToast('Błąd połączenia z serwerem telefonu', 'warning');
         });
     }
 
@@ -3328,7 +3388,8 @@
       }
     }
     const base = getApiBase();
-    return (base ? base : '') + '/api/gate/photo?id=' + encodeURIComponent(photoId);
+    const rawPhotoUrl = (base ? base : '') + '/api/gate/photo?id=' + encodeURIComponent(photoId);
+    return typeof window.withLanTokenUrl === 'function' ? window.withLanTokenUrl(rawPhotoUrl) : rawPhotoUrl;
   };
 
   // Perform Gate Action
@@ -3355,9 +3416,12 @@
     }
 
     const base = getApiBase();
+    const headers = typeof window.getLanAuthHeaders === 'function'
+      ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+      : { 'Content-Type': 'application/json' };
     return fetch((base ? base : '') + '/api/gate/action', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({ action: action, ...p })
     })
     .then(r => r.json())
@@ -3403,9 +3467,12 @@
     }
 
     const base = getApiBase();
+    const headers = typeof window.getLanAuthHeaders === 'function'
+      ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+      : { 'Content-Type': 'application/json' };
     return fetch((base ? base : '') + '/api/t1/action', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({ action: action, ...p })
     })
     .then(r => r.json())
@@ -3452,8 +3519,9 @@
     if (!gatePromise) {
       const base = getApiBase();
       if (base || window.location.protocol.startsWith('http')) {
-        gatePromise = fetch((base ? base : '') + '/api/gate/state')
-          .then(r => r.json())
+        const headers = typeof window.getLanAuthHeaders === 'function' ? window.getLanAuthHeaders() : {};
+        gatePromise = fetch((base ? base : '') + '/api/gate/state', { headers })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(data => { window.gateState = data; return data; })
           .catch(e => { console.warn('HTTP Gate state fetch error:', e); return null; });
       }
@@ -3472,8 +3540,9 @@
     if (!t1Promise) {
       const base = getApiBase();
       if (base || window.location.protocol.startsWith('http')) {
-        t1Promise = fetch((base ? base : '') + '/api/t1')
-          .then(r => r.json())
+        const headers = typeof window.getLanAuthHeaders === 'function' ? window.getLanAuthHeaders() : {};
+        t1Promise = fetch((base ? base : '') + '/api/t1', { headers })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(data => { window.t1State = data; return data; })
           .catch(e => { console.warn('HTTP T1 state fetch error:', e); return null; });
       }
@@ -3512,19 +3581,19 @@
     const delCount = (s.deliveries || []).length;
     const dispCount = (s.dispatches || []).length;
     const unitsCount = (s.units || []).length;
-    const driversCount = (s.drivers || []).length;
+    const transportsCount = (s.transports || []).length;
     const photosCount = (s.photos || []).length;
 
     const elSubDel = document.getElementById('sub-del-count');
     const elSubDisp = document.getElementById('sub-disp-count');
     const elSubUnits = document.getElementById('sub-units-count');
-    const elSubDrivers = document.getElementById('sub-drivers-count');
+    const elSubTransports = document.getElementById('sub-transports-count');
     const elSubPhotos = document.getElementById('sub-photos-count');
 
     if (elSubDel) elSubDel.innerText = delCount;
     if (elSubDisp) elSubDisp.innerText = dispCount;
     if (elSubUnits) elSubUnits.innerText = unitsCount;
-    if (elSubDrivers) elSubDrivers.innerText = driversCount;
+    if (elSubTransports) elSubTransports.innerText = transportsCount;
     if (elSubPhotos) elSubPhotos.innerText = photosCount;
 
     // Render KPI Strip
@@ -3553,10 +3622,10 @@
       const openDispEl = document.getElementById('gate-kpi-open-disp');
       if (openDispEl) openDispEl.innerText = s.stats.openDispatches || 0;
 
-      const activeDrvEl = document.getElementById('gate-kpi-active-drivers');
+      const activeTrEl = document.getElementById('gate-kpi-active-transports');
       const avgDwellEl = document.getElementById('gate-kpi-avg-dwell');
-      if (activeDrvEl) activeDrvEl.innerText = s.stats.activeDrivers || 0;
-      if (avgDwellEl && s.kpi) avgDwellEl.innerText = 'Śr. dwell: ' + (s.kpi.avgDriverDwellMinutes || 0) + ' min';
+      if (activeTrEl) activeTrEl.innerText = s.stats.activeTransports || 0;
+      if (avgDwellEl && s.kpi) avgDwellEl.innerText = 'Śr. dwell: ' + (s.kpi.avgTransportDwellMinutes || 0) + ' min';
 
       const devPctEl = document.getElementById('gate-kpi-devanning-pct');
       const devRatioEl = document.getElementById('gate-kpi-devanning-ratio');
@@ -3578,7 +3647,7 @@
     if (window.currentGateSubTab === 'deliveries') renderDeliveriesSubView();
     else if (window.currentGateSubTab === 'dispatches') renderDispatchesSubView();
     else if (window.currentGateSubTab === 'units') renderUnitsSubView();
-    else if (window.currentGateSubTab === 'drivers') renderDriversSubView();
+    else if (window.currentGateSubTab === 'transports') renderTransportsSubView();
     else if (window.currentGateSubTab === 'photos') renderPhotosSubView();
 
     if (typeof window.safeCreateIcons === 'function') window.safeCreateIcons();
@@ -3828,7 +3897,7 @@
                 <span class="font-extrabold text-white text-base font-mono">${esc(disp.reference)}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCompleted ? 'bg-emerald-500/20 text-emerald-300' : 'bg-purple-500/20 text-purple-300'}">${isCompleted ? 'ZAKOŃCZONE' : 'W TOKU'}</span>
               </div>
-              <p class="text-xs text-slate-400 font-mono mt-0.5">Pojazd: <strong class="text-white">${esc(disp.vehicle)}</strong> • Kierowca: ${esc(disp.driver)}</p>
+              <p class="text-xs text-slate-400 font-mono mt-0.5">Pojazd: <strong class="text-white">${esc(disp.vehicle)}</strong> • Przewoźnik: ${esc(disp.carrier || '—')}</p>
             </div>
           </div>
 
@@ -4115,7 +4184,9 @@
       ? Promise.resolve(JSON.parse(window.AndroidBridge.performGateAction('unit_trace', JSON.stringify({ unitId }))))
       : fetch((base ? base : '') + '/api/gate/action', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: typeof window.getLanAuthHeaders === 'function'
+            ? window.getLanAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'unit_trace', unitId })
         }).then(r => r.json());
 
@@ -4154,45 +4225,45 @@
     });
   };
 
-  // Subview 4: Drivers & Audit
-  function renderDriversSubView() {
-    const listC = document.getElementById('gate-drivers-list');
+  // Subview 4: Transports & Audit
+  function renderTransportsSubView() {
+    const listC = document.getElementById('gate-transports-list');
     if (!listC || !window.gateState) return;
 
-    const drivers = window.gateState.drivers || [];
-    if (drivers.length === 0) {
-      listC.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500 text-xs font-mono">Brak kierowców zarejestrowanych na bramie.</div>`;
+    const transports = window.gateState.transports || [];
+    if (transports.length === 0) {
+      listC.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500 text-xs font-mono">Brak pojazdów zarejestrowanych na bramie.</div>`;
     } else {
-      let dHtml = '';
-      drivers.forEach(drv => {
-        const isOnSite = drv.onSite;
-        const dwell = drv.dwellMinutes || 0;
-        dHtml += `<div class="glass-card rounded-2xl p-4 border ${isOnSite ? 'border-emerald-500/20' : 'border-white/5 opacity-70'} space-y-3">
+      let tHtml = '';
+      transports.forEach(tr => {
+        const isOnSite = tr.onSite;
+        const dwell = tr.dwellMinutes || 0;
+        tHtml += `<div class="glass-card rounded-2xl p-4 border ${isOnSite ? 'border-emerald-500/20' : 'border-white/5 opacity-70'} space-y-3">
           <div class="flex items-start justify-between">
             <div>
-              <span class="font-extrabold text-white text-sm">${esc(drv.name)}</span>
-              <p class="text-xs text-slate-400 font-mono">${esc(drv.company || 'Spedycja nieznana')}</p>
+              <span class="font-extrabold text-cyan-400 font-mono text-base">${esc(tr.licensePlate)}</span>
+              <p class="text-xs text-white font-semibold mt-0.5">${esc(tr.carrier || 'Przewoźnik nieokreślony')}</p>
             </div>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isOnSite ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'}">${esc(drv.status)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isOnSite ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'}">${esc(tr.status)}</span>
           </div>
 
           <div class="space-y-1 font-mono text-xs text-slate-300">
-            <div>Nr rej.: <strong class="text-cyan-400">${esc(drv.licensePlate)}</strong></div>
-            <div>Przepustka: <strong>${esc(drv.badgeNumber || '—')}</strong></div>
+            <div>Awizacja / CMR / Przepustka: <strong>${esc(tr.referenceNumber || '—')}</strong></div>
             <div>Czas Dwell: <strong class="${dwell > 90 ? 'text-rose-400' : 'text-emerald-400'}">${dwell} min</strong></div>
-            ${drv.deliveryRef ? `<div>Dostawa: <span class="text-amber-400">${esc(drv.deliveryRef)}</span></div>` : ''}
+            ${tr.deliveryRef ? `<div>Dostawa: <span class="text-amber-400">${esc(tr.deliveryRef)}</span></div>` : ''}
+            ${tr.notes ? `<div class="text-slate-400 text-[11px]">${esc(tr.notes)}</div>` : ''}
           </div>
 
           ${isOnSite ? `
             <div class="pt-3 border-t border-white/10 flex items-center justify-between gap-1 text-xs">
-              <button onclick="assignDriverRampDirect('${esc(drv.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-bold transition">Rampa</button>
-              <button onclick="blockDriverDirect('${esc(drv.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 font-bold transition">Zablokuj</button>
-              <button onclick="checkoutDriverDirect('${esc(drv.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">Wyjazd</button>
+              <button onclick="assignTransportRampDirect('${esc(tr.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-bold transition">Rampa</button>
+              <button onclick="blockTransportDirect('${esc(tr.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 font-bold transition">Zablokuj</button>
+              <button onclick="checkoutTransportDirect('${esc(tr.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">Wyjazd</button>
             </div>
           ` : ''}
         </div>`;
       });
-      listC.innerHTML = dHtml;
+      listC.innerHTML = tHtml;
     }
 
     // Reopen History
@@ -4236,19 +4307,19 @@
     }
   }
 
-  window.assignDriverRampDirect = function(drvId) {
-    const ramp = prompt('Podaj numer rampy dla kierowcy:', 'Rampa 1');
+  window.assignTransportRampDirect = function(transportId) {
+    const ramp = prompt('Podaj numer rampy dla transportu:', 'Rampa 1');
     if (!ramp || !ramp.trim()) return;
-    callGateAction('assign_driver_ramp', { driverId: drvId, ramp: ramp.trim() });
+    callGateAction('assign_transport_ramp', { transportId: transportId, ramp: ramp.trim() });
   };
-  window.blockDriverDirect = function(drvId) {
-    const reason = prompt('Podaj powód blokady kierowcy na bramie:', 'Brak wymaganych dokumentów CMR');
+  window.blockTransportDirect = function(transportId) {
+    const reason = prompt('Podaj powód wstrzymania transportu na bramie:', 'Brak wymaganych dokumentów CMR / plomby');
     if (!reason || !reason.trim()) return;
-    callGateAction('block_driver', { driverId: drvId, reason: reason.trim() });
+    callGateAction('block_transport', { transportId: transportId, reason: reason.trim() });
   };
-  window.checkoutDriverDirect = function(drvId) {
-    if (!confirm('Zarejestrować wyjazd kierowcy z magazynu?')) return;
-    callGateAction('checkout_driver', { driverId: drvId });
+  window.checkoutTransportDirect = function(transportId) {
+    if (!confirm('Zarejestrować wyjazd pojazdu z magazynu?')) return;
+    callGateAction('checkout_transport', { transportId: transportId });
   };
 
   // Subview 5: Gate Photos
@@ -4341,7 +4412,7 @@
       if (sub === 'deliveries') renderDeliveriesSubView();
       else if (sub === 'dispatches') renderDispatchesSubView();
       else if (sub === 'units') renderUnitsSubView();
-      else if (sub === 'drivers') renderDriversSubView();
+      else if (sub === 'transports') renderTransportsSubView();
       else if (sub === 'photos') renderPhotosSubView();
     }
     if (typeof window.safeCreateIcons === 'function') window.safeCreateIcons();
@@ -4585,7 +4656,7 @@
     const onOpenDisp = () => {
       document.getElementById('gate-disp-ref').value = 'TIR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
       document.getElementById('gate-disp-vehicle').value = '';
-      document.getElementById('gate-disp-driver').value = '';
+      document.getElementById('gate-disp-carrier').value = '';
       document.getElementById('gate-disp-ramp').value = 'Rampa 1';
       document.getElementById('gate-disp-codes-text').value = '';
       const picker = document.getElementById('gate-disp-staging-picker');
@@ -4600,26 +4671,24 @@
     if (btnNewDisp) btnNewDisp.addEventListener('click', onOpenDisp);
     if (btnSubNewDisp) btnSubNewDisp.addEventListener('click', onOpenDisp);
 
-    const btnNewDrv = document.getElementById('gate-open-new-driver-btn');
-    const btnSubNewDrv = document.getElementById('gate-sub-new-driver-btn');
-    const onOpenDrv = () => {
-      document.getElementById('gate-driver-id').value = '';
-      document.getElementById('gate-driver-name').value = '';
-      document.getElementById('gate-driver-company').value = '';
-      document.getElementById('gate-driver-plate').value = '';
-      document.getElementById('gate-driver-phone').value = '';
-      document.getElementById('gate-driver-badge').value = 'B-' + Math.floor(10 + Math.random() * 90);
-      document.getElementById('gate-driver-notes').value = '';
-      const delSel = document.getElementById('gate-driver-delivery-select');
+    const btnNewTr = document.getElementById('gate-open-new-transport-btn');
+    const btnSubNewTr = document.getElementById('gate-sub-new-transport-btn');
+    const onOpenTransport = () => {
+      document.getElementById('gate-transport-id').value = '';
+      document.getElementById('gate-transport-plate').value = '';
+      document.getElementById('gate-transport-carrier').value = '';
+      document.getElementById('gate-transport-ref').value = 'AWZ-' + Math.floor(100 + Math.random() * 900);
+      document.getElementById('gate-transport-notes').value = '';
+      const delSel = document.getElementById('gate-transport-delivery-select');
       if (delSel && window.gateState) {
         delSel.innerHTML = '<option value="">Brak powiązania</option>' + (window.gateState.deliveries || []).map(d => {
           return `<option value="${esc(d.id)}">${esc(d.reference)} (${esc(d.supplier || '')})</option>`;
         }).join('');
       }
-      openModal('gate-driver-modal');
+      openModal('gate-transport-modal');
     };
-    if (btnNewDrv) btnNewDrv.addEventListener('click', onOpenDrv);
-    if (btnSubNewDrv) btnSubNewDrv.addEventListener('click', onOpenDrv);
+    if (btnNewTr) btnNewTr.addEventListener('click', onOpenTransport);
+    if (btnSubNewTr) btnSubNewTr.addEventListener('click', onOpenTransport);
 
     const btnCsv = document.getElementById('gate-export-csv-btn');
     if (btnCsv) {
@@ -4628,7 +4697,8 @@
           window.AndroidBridge.exportGateCsv();
         } else {
           const base = getApiBase();
-          window.open((base ? base : '') + '/api/gate/export.csv', '_blank');
+          const rawUrl = (base ? base : '') + '/api/gate/export.csv';
+          window.open(typeof window.withLanTokenUrl === 'function' ? window.withLanTokenUrl(rawUrl) : rawUrl, '_blank');
         }
       });
     }
@@ -4724,7 +4794,7 @@
         const payload = {
           reference: document.getElementById('gate-disp-ref').value.trim(),
           vehicle: document.getElementById('gate-disp-vehicle').value.trim(),
-          driver: document.getElementById('gate-disp-driver').value.trim(),
+          carrier: document.getElementById('gate-disp-carrier').value.trim(),
           ramp: document.getElementById('gate-disp-ramp').value.trim(),
           codesText: document.getElementById('gate-disp-codes-text').value.trim(),
           startHour: parseInt(document.getElementById('gate-disp-slot-hour').value, 10) || 8
@@ -4735,21 +4805,19 @@
       });
     }
 
-    const drvForm = document.getElementById('gate-driver-form');
-    if (drvForm) {
-      drvForm.addEventListener('submit', (e) => {
+    const trForm = document.getElementById('gate-transport-form');
+    if (trForm) {
+      trForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const payload = {
-          name: document.getElementById('gate-driver-name').value.trim(),
-          company: document.getElementById('gate-driver-company').value.trim(),
-          licensePlate: document.getElementById('gate-driver-plate').value.trim(),
-          phone: document.getElementById('gate-driver-phone').value.trim(),
-          badgeNumber: document.getElementById('gate-driver-badge').value.trim(),
-          deliveryId: document.getElementById('gate-driver-delivery-select').value || null,
-          notes: document.getElementById('gate-driver-notes').value.trim()
+          licensePlate: document.getElementById('gate-transport-plate').value.trim(),
+          carrier: document.getElementById('gate-transport-carrier').value.trim(),
+          referenceNumber: document.getElementById('gate-transport-ref').value.trim(),
+          deliveryId: document.getElementById('gate-transport-delivery-select').value || null,
+          notes: document.getElementById('gate-transport-notes').value.trim()
         };
-        callGateAction('checkin_driver', payload).then(() => {
-          closeModal('gate-driver-modal');
+        callGateAction('checkin_transport', payload).then(() => {
+          closeModal('gate-transport-modal');
         });
       });
     }

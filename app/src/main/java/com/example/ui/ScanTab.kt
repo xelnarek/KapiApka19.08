@@ -101,8 +101,7 @@ fun ScanTab(viewModel: AppViewModel) {
     val carrierScanFilter by viewModel.carrierScanFilter.collectAsState()
     val multiColliStepByStep by viewModel.multiColliStepByStep.collectAsState()
     val isAdmin by viewModel.isAdminState.collectAsState()
-    val activeUser by viewModel.activeUser.collectAsState()
-    val isPiotrAdmin = isAdmin || activeUser.contains("Piotr", ignoreCase = true) || viewModel.isAdmin()
+    val isPiotrAdmin = isAdmin || viewModel.isAdmin()
 
     val pendingCount = inboundPackages.count { it.status == "OCZEKIWANIE" }
     val zostajeCount = inboundPackages.count { it.status == "ZOSTAJE" }

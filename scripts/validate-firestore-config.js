@@ -71,12 +71,18 @@ for (const file of ["app/src/main/assets/admin_panel.html", "app/build_glass_wms
 }
 
 const standalonePanel = read("app/KapiKluska_Web_Admin_Standalone.html");
-assert.ok(standalonePanel.includes("kapi-kluska/(default)"),
-  "Standalone web panel must continue to disclose that it points to the separate default database");
-assert.ok(standalonePanel.includes("Firebase (oddzielna baza)"),
-  "Standalone web panel must label the default database as separate, not Android LIVE");
+assert.ok(standalonePanel.includes(expectedDatabase),
+  "Standalone web panel must connect to the canonical named Firestore database " + expectedDatabase);
+assert.ok(standalonePanel.includes("GoogleAuthProvider"),
+  "Standalone web panel must authenticate with Firebase Google Sign-In");
+assert.ok(!standalonePanel.includes("kapi-kluska/(default)"),
+  "Standalone web panel must no longer point to the legacy (default) database");
+assert.ok(!standalonePanel.includes("Firebase (oddzielna baza)"),
+  "Standalone web panel must not label the database as separate");
+assert.ok(!standalonePanel.includes('id: "JJD0000302910192801"'),
+  "Standalone web panel must not seed fabricated sample package records");
 
 console.log("PASS: one canonical Android Firebase project, Storage bucket and named Firestore database.");
 console.log("PASS: root/app Firestore rules are identical and the deploy target is unambiguous.");
 console.log("PASS: embedded Android panel cannot silently connect to a legacy/default Firestore database.");
-console.log("INFO: standalone public web panel remains separate on (default); it is not claimed to sync with Android.");
+console.log("PASS: standalone web admin panel is unified onto the exact canonical named Firestore database with Google Sign-In.");

@@ -25,12 +25,16 @@ test.beforeEach(async () => {
   await testEnv.clearStorage();
 });
 
-test("Firebase anonymous warehouse sessions can share GATE JPEG photos across devices", async () => {
+test("Verified Google warehouse sessions can share GATE JPEG photos across devices", async () => {
   const deviceA = testEnv.authenticatedContext("warehouse-device-a", {
-    firebase: { sign_in_provider: "anonymous" },
+    firebase: { sign_in_provider: "google.com" },
+    email: "xelnarek@gmail.com",
+    email_verified: true,
   }).storage();
   const deviceB = testEnv.authenticatedContext("warehouse-device-b", {
-    firebase: { sign_in_provider: "anonymous" },
+    firebase: { sign_in_provider: "google.com" },
+    email: "operator@example.com",
+    email_verified: true,
   }).storage();
   const path = "gate_photos/delivery-1/photo-1.jpg";
   const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
@@ -41,15 +45,25 @@ test("Firebase anonymous warehouse sessions can share GATE JPEG photos across de
   assert.equal(metadata.contentType, "image/jpeg");
 });
 
-test("GATE photo storage denies unauthenticated users and invalid file types", async () => {
+test("GATE photo storage denies unauthenticated, anonymous, and invalid file types", async () => {
   const unauthenticated = testEnv.unauthenticatedContext().storage();
-  const worker = testEnv.authenticatedContext("warehouse-device-c", {
+  const anonymous = testEnv.authenticatedContext("warehouse-anon-c", {
     firebase: { sign_in_provider: "anonymous" },
+  }).storage();
+  const worker = testEnv.authenticatedContext("warehouse-device-c", {
+    firebase: { sign_in_provider: "google.com" },
+    email: "worker@example.com",
+    email_verified: true,
   }).storage();
   const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
   await assertFails(uploadBytes(
     ref(unauthenticated, "gate_photos/delivery-1/photo-unauth.jpg"),
+    bytes,
+    { contentType: "image/jpeg" }
+  ));
+  await assertFails(uploadBytes(
+    ref(anonymous, "gate_photos/delivery-1/photo-anon.jpg"),
     bytes,
     { contentType: "image/jpeg" }
   ));

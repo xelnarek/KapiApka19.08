@@ -64,8 +64,7 @@ fun DatabaseTab(viewModel: AppViewModel) {
     val historyPackages by viewModel.historyPackages.collectAsState()
     val zebraConfig by viewModel.zebraConfig.collectAsState()
     val isAdmin by viewModel.isAdminState.collectAsState()
-    val activeUser by viewModel.activeUser.collectAsState()
-    val isPiotrAdmin = isAdmin || activeUser.contains("Piotr", ignoreCase = true) || viewModel.isAdmin()
+    val isPiotrAdmin = isAdmin || viewModel.isAdmin()
 
     val currentList = if (selectedTab == 0) inboundPackages else historyPackages
     val filteredList = remember(currentList, searchQuery, selectedSectorFilter) {

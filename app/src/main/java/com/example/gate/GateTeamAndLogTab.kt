@@ -58,7 +58,7 @@ internal fun GateTeamAndLogTab(
                 GateAuditFilter.UNIT -> ev.action.startsWith("UNIT")
                 GateAuditFilter.DISPATCH -> ev.action.startsWith("DISPATCH")
                 GateAuditFilter.PHOTO -> ev.action.startsWith("PHOTO")
-                GateAuditFilter.DRIVER -> ev.action.startsWith("DRIVER")
+                GateAuditFilter.TRANSPORT -> ev.action.startsWith("TRANSPORT") || ev.action.startsWith("DRIVER")
             }
         }
     }
@@ -96,8 +96,8 @@ internal fun GateTeamAndLogTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     GateStatChip("JEDN. ZAŁAD.", "${kpiMetrics.totalUnitsLoaded}/${kpiMetrics.totalUnitsRegistered}", NeonB10)
-                    GateStatChip("KIER. NA TER.", kpiMetrics.activeDriversCount, NeonPaton)
-                    GateStatChip("ŚR. POBYT", "${kpiMetrics.avgDriverDwellMinutes}m", TextPrimary)
+                    GateStatChip("TRANSP. NA TER.", kpiMetrics.activeTransportsCount, NeonPaton)
+                    GateStatChip("ŚR. POBYT", "${kpiMetrics.avgTransportDwellMinutes}m", TextPrimary)
                 }
                 Text(
                     text = "Szczyt obłożenia (dziś): ${kpiMetrics.peakSlotLabel}",
@@ -175,7 +175,7 @@ internal fun GateTeamAndLogTab(
                     Text(
                         text = when {
                             cloudSyncSummary.isRealtimeActive ->
-                                "Zmiany dostaw, palet, wydań, kierowców i zdjęć odświeżają się natychmiast na wszystkich urządzeniach."
+                                "Zmiany dostaw, palet, wydań, transportu i zdjęć odświeżają się natychmiast na wszystkich urządzeniach."
                             cloudSyncSummary.hasPermissionError && cloudSyncSummary.isAnonymousSession ->
                                 "Połącz konto Google lub kliknij synchronizację, aby odnowić uprawnienia sesji chmury."
                             cloudSyncSummary.hasPermissionError ->
