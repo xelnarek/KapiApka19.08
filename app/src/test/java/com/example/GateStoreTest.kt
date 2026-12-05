@@ -18,6 +18,7 @@ import com.example.gate.computeStagingAge
 import com.example.gate.resolveGatePhotoFile
 import com.example.gate.saveDownloadedGatePhotoBytes
 import com.example.gate.GateTransportStatus
+import com.example.gate.GateTransportVisit
 import com.example.gate.isGateTransportOnSite
 import com.example.gate.normalizeGateLicensePlate
 import com.example.gate.GATE_ALLEY_ZONES
@@ -40,6 +41,9 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -861,6 +865,51 @@ class GateStoreTest {
         assertFalse(defaultRealtime.isPermissionDenied)
         assertFalse(defaultRealtime.requiresGoogleSignIn)
     }
+    @Test
+    fun `concurrent check ins from separate store instances cannot register the same normalized plate twice`() {
+        val secondStore = GateStore(context)
+        val ready = CountDownLatch(2)
+        val start = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+
+        try {
+            val first = executor.submit<GateResult<GateTransportVisit>> {
+                ready.countDown()
+                check(start.await(5, TimeUnit.SECONDS))
+                store.checkInTransport(
+                    licensePlate = "DW 77777",
+                    carrier = "Carrier A",
+                    operatorName = "Operator A"
+                )
+            }
+            val second = executor.submit<GateResult<GateTransportVisit>> {
+                ready.countDown()
+                check(start.await(5, TimeUnit.SECONDS))
+                secondStore.checkInTransport(
+                    licensePlate = "DW-77777",
+                    carrier = "Carrier B",
+                    operatorName = "Operator B"
+                )
+            }
+
+            assertTrue("Both concurrent check-in tasks should be ready", ready.await(5, TimeUnit.SECONDS))
+            start.countDown()
+
+            val results = listOf(
+                first.get(10, TimeUnit.SECONDS),
+                second.get(10, TimeUnit.SECONDS)
+            )
+            assertEquals("Exactly one concurrent check-in must be accepted", 1, results.count { it is GateResult.Success<*> })
+            assertEquals("Only one active transport with this normalized plate may exist", 1, store.listTransports().count {
+                isGateTransportOnSite(it.status) && normalizeGateLicensePlate(it.licensePlate) == "DW77777"
+            })
+        } finally {
+            start.countDown()
+            executor.shutdownNow()
+            secondStore.close()
+        }
+    }
+
 }
 
 
