@@ -31,8 +31,6 @@ import com.example.ui.attemptSilentGoogleSignIn
 import com.example.ui.components.LabelPrintEditorDialog
 import com.example.ui.components.ZebraPrinterConfigDialog
 import com.example.ui.theme.KapiTheme
-import com.example.ui.theme.configureAppCheck
-import com.example.ui.theme.FirebaseAppBootstrap
 import com.example.viewmodel.AppViewModel
 import kotlinx.coroutines.launch
 

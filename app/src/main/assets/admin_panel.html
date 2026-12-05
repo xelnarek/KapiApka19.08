@@ -2187,9 +2187,6 @@
     // Expose callback for Android Kotlin to push updates
     window.onNativeDataUpdate = function() {
       syncFromNativeBridge();
-      if (typeof window.refreshGateAndT1Data === 'function') {
-        window.refreshGateAndT1Data(true);
-      }
     };
 
     // This asset is embedded in Android and must use the native AndroidBridge.
@@ -3323,12 +3320,7 @@
       if (window.location.protocol.startsWith('http')) {
         fetchFromHttpServer(true);
         // Live poll every 5 seconds on desktop browser
-        setInterval(() => {
-          fetchFromHttpServer(false);
-          if (typeof window.refreshGateAndT1Data === 'function') {
-            window.refreshGateAndT1Data(true);
-          }
-        }, 5000);
+        setInterval(() => fetchFromHttpServer(false), 5000);
       } else {
         // Step 3: Standalone file opened directly from disk - fallback to Firebase Firestore
         setTimeout(() => {

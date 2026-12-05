@@ -358,23 +358,6 @@ fun WebAdminTab(viewModel: AppViewModel) {
         }
     }
 
-    LaunchedEffect(webView) {
-        combine(
-            viewModel.inboundPackages,
-            viewModel.historyPackages,
-            viewModel.auditLogs,
-            viewModel.gateWebRevision,
-            viewModel.atypicalViewModel.records
-        ) { _, _, _, _, _ -> Unit }.collect {
-            if (!isLoading) {
-                webView.evaluateJavascript(
-                    "if (window.onNativeDataUpdate) { window.onNativeDataUpdate(); }",
-                    null
-                )
-            }
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()

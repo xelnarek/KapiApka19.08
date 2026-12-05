@@ -4722,13 +4722,16 @@
           );
           if (duplicate) return { ok: false, message: `Pojazd ${plate} znajduje się już na terenie magazynu.` };
           const docId = 'tr_' + now + '_' + Math.random().toString(36).slice(2, 7);
-          const transportDoc = {
+          await setDoc(doc(db, 'gate_drivers', docId), {
             name: `${plate} • ${carrier}`,
             company: carrier,
             licensePlate: plate,
             phone: '',
             badgeNumber: refNo,
+            deliveryId: payload.deliveryId || null,
+            dispatchId: payload.dispatchId || null,
             checkInTime: now,
+            checkOutTime: null,
             status: 'CHECKED_IN',
             notes: (payload.notes || '').trim(),
             createdAt: now,
@@ -4737,20 +4740,16 @@
             updatedByUid: activeUser.uid,
             serverCreatedAt: serverTimestamp(),
             serverUpdatedAt: serverTimestamp()
-          };
-          if (payload.deliveryId) transportDoc.deliveryId = String(payload.deliveryId);
-          if (payload.dispatchId) transportDoc.dispatchId = String(payload.dispatchId);
-          await setDoc(doc(db, 'gate_drivers', docId), transportDoc);
-          const auditDoc = {
+          });
+          await setDoc(doc(db, 'gate_audit', 'aud_' + now + '_' + Math.random().toString(36).slice(2, 6)), {
+            deliveryId: payload.deliveryId || null,
             unitCode: plate,
             action: 'TRANSPORT_CHECKED_IN',
             details: `Wjazd pojazdu ${plate} (${carrier})`,
             createdAt: now,
             createdByUid: activeUser.uid,
             serverCreatedAt: serverTimestamp()
-          };
-          if (payload.deliveryId) auditDoc.deliveryId = String(payload.deliveryId);
-          await setDoc(doc(db, 'gate_audit', 'aud_' + now + '_' + Math.random().toString(36).slice(2, 6)), auditDoc);
+          });
           return { ok: true, message: `Zarejestrowano wjazd: ${plate} (${carrier})` };
         }
         if (action === 'assign_transport_ramp' && payload.transportId) {
