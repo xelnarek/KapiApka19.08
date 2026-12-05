@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Credentials and API keys must not be copied to cloud backup. -->
+        <exclude domain="sharedpref" path="dta_warehouse_settings.xml" />
+        <exclude domain="sharedpref" path="dta_secure_vault.xml" />
+        <exclude domain="sharedpref" path="kapi_secure_credentials.xml" />
+        <exclude domain="file" path="kapi_credentials_vault.json" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Android Keystore keys are device-bound; encrypted values cannot be transferred. -->
+        <exclude domain="sharedpref" path="dta_warehouse_settings.xml" />
+        <exclude domain="sharedpref" path="dta_secure_vault.xml" />
+        <exclude domain="sharedpref" path="kapi_secure_credentials.xml" />
+        <exclude domain="file" path="kapi_credentials_vault.json" />
+    </device-transfer>
+</data-extraction-rules>
