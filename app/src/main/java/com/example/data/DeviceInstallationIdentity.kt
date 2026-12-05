@@ -151,13 +151,20 @@ object DeviceInstallationIdentity {
     @Suppress("DEPRECATION")
     private fun getPackageInfoCompat(context: Context, packageName: String): PackageInfo {
         val pm = context.packageManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pm.getPackageInfo(
-                packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-            )
-        } else {
-            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                pm.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                // Android 9–12L expose GET_SIGNING_CERTIFICATES via the legacy Int overload.
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            else -> {
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }
         }
     }
 
