@@ -2,14 +2,18 @@ package com.example.data
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.example.R
 import com.example.service.BarcodeSymbology
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 @Keep
+@Serializable
 data class PackageModel(
     val id: String = "",
     val awb: String = "",
@@ -64,6 +68,7 @@ data class StagedItem(
 )
 
 @Keep
+@Serializable
 data class AtypicalRecord(
     val id: String = "",
     val title: String = "",
@@ -84,6 +89,7 @@ data class AtypicalRecord(
 )
 
 @Keep
+@Serializable
 data class AtypicalPendingOperation(
     val id: String = UUID.randomUUID().toString(),
     val operationType: String = "UPSERT",
@@ -102,9 +108,14 @@ data class AtypicalRemoteSnapshot(
     val errorMessage: String? = null
 )
 
-data class PackageSyncAcknowledgement(
-    val uploadedIds: Set<String> = emptySet(),
-    val deletedIds: Set<String> = emptySet()
+data class OcrParsingDebugReport(
+    val sourceEngine: String = "MLKIT",
+    val rawTextPreview: String = "",
+    val candidateCount: Int = 0,
+    val acceptedCount: Int = 0,
+    val reviewCount: Int = 0,
+    val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 data class AwbValidationResult(
@@ -175,7 +186,7 @@ object AwbValidator {
             "ZOSTAJE" -> "ZOSTAJE"
             "OCZEKIWANIE" -> "OCZEKIWANIE"
             "WYMAGA POTWIERDZENIA" -> "WYMAGA POTWIERDZENIA"
-            else -> if (s.isBlank()) "ZOSTAJE" else s
+            else -> if (s.isBlank()) "OCZEKIWANIE" else s
         }
     }
 
@@ -201,7 +212,7 @@ object AwbValidator {
             fedex -> "FEDEX"
             else -> "GENERAL"
         }
-        val valid = dhl || fedex || clean.length >= 8
+        val valid = dhl || fedex || clean.length >= 10
         return AwbValidationResult(
             isValid = valid,
             valid = valid,
@@ -212,24 +223,25 @@ object AwbValidator {
     }
 
     fun validateTrackingCandidate(candidate: TrackingCandidate): Boolean {
-        return candidate.isValid && candidate.trackingNumber.isNotBlank()
+        return candidate.isValid && candidate.trackingNumber.isNotBlank() && validateAwbCarrier(candidate.trackingNumber).valid
     }
 
     fun validateTrackingCandidate(s: String): Boolean = s.isNotBlank()
 
     fun extractPackageEntriesFromText(text: String, defaultStatus: String = "OCZEKIWANIE"): List<ParsedPackageEntry> {
+        val normDefault = normalizePackageStatus(defaultStatus)
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val result = mutableListOf<ParsedPackageEntry>()
         for (line in lines) {
             val parsed = parseSingleStructuredLine(line)
             if (parsed != null) {
-                result.add(parsed.copy(status = defaultStatus, flowStatus = defaultStatus))
+                result.add(parsed.copy(status = normDefault, flowStatus = normDefault))
             } else {
                 val tokens = line.split("[\\s,;|\t]+".toRegex()).map { it.trim() }.filter { it.length >= 6 }
                 for (token in tokens) {
                     val clean = cleanAwb(token)
                     if (clean.length >= 8) {
-                        result.add(ParsedPackageEntry(awb = clean, status = defaultStatus, flowStatus = defaultStatus))
+                        result.add(ParsedPackageEntry(awb = clean, status = normDefault, flowStatus = normDefault))
                     }
                 }
             }
@@ -268,18 +280,95 @@ fun historyTime(ts: Long): String {
     return sdf.format(Date(ts))
 }
 
-class PackageOfflineSnapshotMerger
+data class PendingPackageOverlay(
+    val clearAllPending: Boolean = false,
+    val upserts: Map<String, PackageModel> = emptyMap(),
+    val deletes: Set<String> = emptySet()
+)
 
-class FirestoreDatabaseProvider {
-    companion object {
-        fun getDatabase(context: Context? = null): FirebaseFirestore {
-            return FirebaseFirestore.getInstance()
+data class MergedPackageSnapshot(
+    val inbound: List<PackageModel> = emptyList(),
+    val history: List<PackageModel> = emptyList(),
+    val acknowledged: List<PackageModel> = emptyList()
+)
+
+object PackageOfflineSnapshotMerger {
+    fun mergeWithPendingQueue(
+        localInbound: List<PackageModel>,
+        localHistory: List<PackageModel>,
+        acknowledged: List<PackageModel>,
+        remote: List<PackageModel>,
+        pendingOverlay: PendingPackageOverlay
+    ): MergedPackageSnapshot {
+        val ackedById = acknowledged.associateBy { it.id }
+        val baseRemote = if (pendingOverlay.clearAllPending) {
+            emptyMap()
+        } else {
+            remote.associateBy { it.id }
         }
-        fun getActiveDatabaseName(context: Context? = null): String = "prod_kapikluska_db"
+        val mergedById = baseRemote.toMutableMap()
+
+        // Preserve unsynced local-only changes computed against last server baseline
+        if (!pendingOverlay.clearAllPending) {
+            val currentLocal = (localInbound + localHistory).associateBy { it.id }
+            currentLocal.forEach { (id, localPkg) ->
+                val baselinePkg = ackedById[id]
+                if (baselinePkg != null && baselinePkg != localPkg) {
+                    mergedById[id] = localPkg
+                }
+            }
+        }
+
+        pendingOverlay.deletes.forEach { delId ->
+            mergedById.remove(delId)
+        }
+        pendingOverlay.upserts.forEach { (id, pkg) ->
+            mergedById[id] = pkg
+        }
+
+        val allMerged = mergedById.values.toList()
+        val nextInbound = allMerged.filter { it.historyTime.isNullOrBlank() && it.status != "WYDANE" }
+        val nextHistory = allMerged.filter { !it.historyTime.isNullOrBlank() || it.status == "WYDANE" }
+        val nextAcked = if (pendingOverlay.clearAllPending) emptyList() else remote
+
+        return MergedPackageSnapshot(
+            inbound = nextInbound,
+            history = nextHistory,
+            acknowledged = nextAcked
+        )
     }
 }
+
+object FirestoreDatabaseProvider {
+    private const val DEFAULT_DATABASE_ID = "ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8"
+    private val instances = mutableMapOf<String, FirebaseFirestore>()
+
+    @Synchronized
+    fun getDatabase(context: Context? = null): FirebaseFirestore {
+        val dbName = getActiveDatabaseName(context)
+        context?.let { com.example.FirebaseAppBootstrap.initialize(it) }
+        instances[dbName]?.let { return it }
+        val firestore = runCatching {
+            val app = context?.let { FirebaseApp.getApps(it.applicationContext).firstOrNull() } ?: FirebaseApp.getInstance()
+            FirebaseFirestore.getInstance(app, dbName)
+        }.getOrElse {
+            FirebaseFirestore.getInstance(dbName)
+        }
+        instances[dbName] = firestore
+        return firestore
+    }
+
+    fun getActiveDatabaseName(context: Context? = null): String {
+        val fromRes = context?.let {
+            runCatching { it.getString(R.string.firestore_database_id) }.getOrNull()
+        }?.trim()
+        return if (!fromRes.isNullOrBlank()) fromRes else DEFAULT_DATABASE_ID
+    }
+}
+
 fun getActiveDatabaseName(context: Context? = null): String = FirestoreDatabaseProvider.getActiveDatabaseName(context)
 
+@Serializable
 data class ZebraPrinterProfile(
     val id: String = "default",
     val name: String = "Default",
@@ -288,6 +377,7 @@ data class ZebraPrinterProfile(
     val isBuiltIn: Boolean = false
 )
 
+@Serializable
 data class ZebraPrinterConfig(
     val printerName: String = "Zebra ZD420",
     val ipAddress: String = "192.168.1.100",
@@ -302,13 +392,25 @@ data class ZebraPrinterConfig(
     val printSpeed: Int = 4
 )
 
+@Serializable
 enum class BannerVisualStyle { PLAIN_BOLD, INVERTED_SOLID, BORDERED }
+
+@Serializable
 enum class LabelBlockType { HEADER_BANNER, KEY_VALUE_ROW, BARCODE, TEXT }
+
+@Serializable
 enum class LabelTextAlign { LEFT, CENTER, RIGHT }
+
+@Serializable
 enum class LabelFontSize { XS, S, M, L, XL }
+
+@Serializable
 enum class LabelBorderStyle { NONE, THIN, THICK, DOUBLE }
+
+@Serializable
 enum class LabelDensityPreset { COMPACT, STANDARD, RELAXED }
 
+@Serializable
 data class LabelBlock(
     val id: String = "",
     val type: LabelBlockType = LabelBlockType.TEXT,
@@ -324,6 +426,7 @@ data class LabelBlock(
     val barcodeShowHumanText: Boolean = true
 )
 
+@Serializable
 data class CustomLabelDesign(
     val borderStyle: LabelBorderStyle = LabelBorderStyle.THIN,
     val marginDots: Int = 22,
@@ -331,6 +434,7 @@ data class CustomLabelDesign(
     val blocks: List<LabelBlock> = emptyList()
 )
 
+@Serializable
 data class LabelTemplateConfig(
     val id: String = "default",
     val name: String = "Domyślna",

@@ -1645,6 +1645,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Keep GateStore & Control Tower Gate revision updated in real time across tabs and LAN server
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            combine(isCloudOnline, cloudAuthUid, _networkAvailable) { online, uid, network ->
+                online && !uid.isNullOrBlank() && network
+            }.flatMapLatest { cloudReady ->
+                if (cloudReady) {
+                    gateCloudSyncRepo.observeRealtimeUpdates(gateStore)
+                } else {
+                    emptyFlow()
+                }
+            }.collect { update ->
+                if (update.dataChanged) {
+                    gateWebRevision.value = gateWebRevision.value + 1L
+                }
+            }
+        }
+
         // Background auxiliary queue flusher (audit_logs & gate_user_roles from Room) every 5 seconds
         viewModelScope.launch {
             while (isActive) {

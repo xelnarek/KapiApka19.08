@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firebase_project_id" translatable="false">kapi-kluska</string>
+    <string name="firebase_storage_bucket" translatable="false">kapi-kluska.firebasestorage.app</string>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-kapiklus-a53d2bc4-a764-447b-bb6b-2f91d7386fe8</string>
+</resources>

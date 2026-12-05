@@ -58,10 +58,8 @@ val MetricMonoStyle = TextStyle(fontFamily = FontFamily.Monospace)
 
 fun configureAppCheck(context: Context? = null, intent: Intent? = null) {}
 
-class FirebaseAppBootstrap {
-    companion object {
-        fun initialize(context: Context) {}
-    }
+object FirebaseAppBootstrap {
+    fun initialize(context: Context): Boolean = com.example.FirebaseAppBootstrap.initialize(context)
 }
 
 @Composable fun FirebaseAppBootstrap(content: @Composable () -> Unit) { content() }
