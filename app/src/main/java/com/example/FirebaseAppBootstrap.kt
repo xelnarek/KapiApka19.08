@@ -36,7 +36,8 @@ object FirebaseAppBootstrap {
             if (storageBucket.isNotBlank()) {
                 optionsBuilder.setStorageBucket(storageBucket)
             }
-            FirebaseApp.initializeApp(appCtx, optionsBuilder.build()) != null
+            FirebaseApp.initializeApp(appCtx, optionsBuilder.build())
+            true
         } catch (t: Throwable) {
             Log.w(TAG, "FirebaseApp initialization failed: ${t.message}")
             false
