@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Validate canonical Firestore configuration and rule parity
         run: node scripts/validate-firestore-config.js
       - name: Verify tracked Firebase config source
@@ -41,16 +41,16 @@ jobs:
           test -s app/google-services.json
           python3 -m json.tool app/google-services.json >/dev/null
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
       - name: Validate Android Firebase and OAuth config
@@ -125,8 +125,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "debug_signing_configured=true" >> "$GITHUB_OUTPUT"
           echo "Original KapiKluska debug signer loaded and verified."
-      - name: Run unit tests and build debug APK
-        run: gradle testDebugUnitTest assembleDebug
+      - name: Run unit tests, Android Lint and build debug APK
+        run: gradle testDebugUnitTest lintDebug assembleDebug
       - name: Verify debug APK Google OAuth certificate
         id: debug-oauth
         shell: bash
@@ -189,7 +189,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload debug APK with verified OAuth status in artifact name
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.debug-oauth.outputs.artifact_name }}
           path: app/build/outputs/apk/debug/*.apk
@@ -304,7 +304,7 @@ jobs:
           fi
       - name: Upload verified compatible APK
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.oauth-cert.outputs.oauth_match == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KapiKluska-compatible-sideload-apk
           path: app/build/outputs/apk/release/*.apk
@@ -326,13 +326,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Set up Java 21 for Firestore Emulator
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
