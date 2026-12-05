@@ -1,6 +1,7 @@
 package com.example.gate
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.example.R
 import com.google.firebase.auth.FirebaseAuth
@@ -561,7 +562,8 @@ class GateCloudSyncRepository(context: Context) {
             try {
                 store.updatePhotoSyncState(photo.id, GateSyncStatus.SYNCING, targetPath, photo.remoteUrl)
                 val ref = storage.reference.child(targetPath)
-                ref.putBytes(localFile.readBytes()).await()
+                // Stream the private JPEG file instead of allocating a second full-size byte array.
+                ref.putFile(Uri.fromFile(localFile)).await()
                 val downloadUrl = runCatching { ref.downloadUrl.await().toString() }.getOrNull()
                 // Mark the local photo as SYNCED only after Firestore metadata is acknowledged.
                 // Otherwise a metadata failure could strand the photo as "synced" and suppress retries.

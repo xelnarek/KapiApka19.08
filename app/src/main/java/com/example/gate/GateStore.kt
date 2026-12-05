@@ -2529,30 +2529,33 @@ class GateStore(context: Context) : SQLiteOpenHelper(context.applicationContext,
         val displaySummary = "$plate • $cleanCarrier"
         return try {
             val db = writableDatabase
-            // A BLOCKED visit is still physically on site until checkout. Compare normalized
-            // plates so spacing or hyphens cannot bypass the duplicate-vehicle guard.
-            val alreadyActive = db.rawQuery(
-                "SELECT company, name, license_plate FROM gate_drivers WHERE status IN (?,?,?)",
-                arrayOf(
-                    GateTransportStatus.CHECKED_IN.name,
-                    GateTransportStatus.AT_RAMP.name,
-                    GateTransportStatus.BLOCKED.name
-                )
-            ).use { c ->
-                var duplicateLabel: String? = null
-                while (c.moveToNext()) {
-                    if (normalizeGateLicensePlate(c.getString(2)) == normalizedPlate) {
-                        duplicateLabel = c.getString(0).ifBlank { c.getString(1) }
-                        break
-                    }
-                }
-                duplicateLabel
-            }
-            if (alreadyActive != null) {
-                return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive). Najpierw zarejestruj jego wyjazd.")
-            }
+            // Keep duplicate detection and insert in one SQLite write transaction. This also
+            // serializes separate GateStore instances pointing at the same local database.
             db.beginTransaction()
             try {
+                // A BLOCKED visit is still physically on site until checkout. Compare normalized
+                // plates so spacing or hyphens cannot bypass the duplicate-vehicle guard.
+                val alreadyActive = db.rawQuery(
+                    "SELECT company, name, license_plate FROM gate_drivers WHERE status IN (?,?,?)",
+                    arrayOf(
+                        GateTransportStatus.CHECKED_IN.name,
+                        GateTransportStatus.AT_RAMP.name,
+                        GateTransportStatus.BLOCKED.name
+                    )
+                ).use { c ->
+                    var duplicateLabel: String? = null
+                    while (c.moveToNext()) {
+                        if (normalizeGateLicensePlate(c.getString(2)) == normalizedPlate) {
+                            duplicateLabel = c.getString(0).ifBlank { c.getString(1) }
+                            break
+                        }
+                    }
+                    duplicateLabel
+                }
+                if (alreadyActive != null) {
+                    return GateResult.Error("Pojazd $plate jest już zameldowany na terenie ($alreadyActive). Najpierw zarejestruj jego wyjazd.")
+                }
+
                 db.insertOrThrow("gate_drivers", null, ContentValues().apply {
                     put("id", id)
                     put("name", displaySummary)

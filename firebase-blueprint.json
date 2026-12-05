@@ -1,0 +1,351 @@
+{
+  "entities": {
+    "GateDelivery": {
+      "title": "GateDelivery",
+      "description": "CFS Export / Import Devanning shipment dossier in KapiKluska Global.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "description": "Shipment ID / reference number" },
+        "kind": { "type": "string", "enum": ["IMPORT", "EXPORT"] },
+        "supplier": { "type": "string" },
+        "principal": { "type": "string", "description": "Zleceniodawca (e.g. Magazyn Wro)" },
+        "bookingRef": { "type": "string", "description": "Booking number" },
+        "fileHbl": { "type": "string", "description": "File / HBL number" },
+        "shipper": { "type": "string", "description": "Nadawca" },
+        "consignee": { "type": "string", "description": "Odbiorca" },
+        "etd": { "type": "string", "description": "ETD date" },
+        "originKind": { "type": "string", "enum": ["PIERWOTNE", "OBCE"] },
+        "plannedUnits": { "type": "integer" },
+        "grossWeightKg": { "type": "number" },
+        "alley": { "type": "string", "description": "Container/staging floor alley zone (no warehouse racks, same-week loading, e.g. ML-10)" },
+        "notes": { "type": "string" },
+        "ramp": { "type": "string" },
+        "adrUnCode": { "type": "string", "description": "4-digit ADR UN code (e.g. 3481)" },
+        "adrClass": { "type": "string", "description": "ADR hazard class" },
+        "adrPackingGroup": { "type": "string", "description": "ADR packing group (I, II, III)" },
+        "adrNotes": { "type": "string" },
+        "sealNumbers": { "type": "string" },
+        "cirStatus": { "type": "string", "enum": ["OK", "IRREGULARITY"] },
+        "cirNotes": { "type": "string" },
+        "reportSentAt": { "type": "integer" },
+        "reportSentBy": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "closedAt": { "type": "integer" },
+        "arrivedAt": { "type": "integer" },
+        "plannedAt": { "type": "integer" },
+        "slotStartTime": { "type": "integer" },
+        "slotEndTime": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "reference", "kind", "supplier", "plannedUnits", "alley", "notes",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
+    },
+    "GateUnit": {
+      "title": "GateUnit",
+      "description": "Pallet or handling unit in KapiKluska Global with dimensions, weight, location, origin, and seal.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "externalCode": { "type": "string" },
+        "unitType": { "type": "string" },
+        "lengthCm": { "type": "number" },
+        "widthCm": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "origin": { "type": "string", "enum": ["OBCE", "PIERWOTNE"] },
+        "packageCount": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "grossWeightKg": { "type": "number" },
+        "location": { "type": "string" },
+        "sealNumber": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "state": { "type": "string", "enum": ["IN_STAGING", "ASSIGNED_TO_LOAD", "LOADED", "BLOCKED"] },
+        "dispatchId": { "type": "string" },
+        "blockedReason": { "type": "string" },
+        "blockedAt": { "type": "integer" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "deliveryId", "externalCode", "unitType", "state",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
+    },
+    "GateDispatch": {
+      "title": "GateDispatch",
+      "description": "Outbound loading / dispatch session in KapiKluska Global.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string" },
+        "vehicle": { "type": "string" },
+        "driver": { "type": "string" },
+        "ramp": { "type": "string" },
+        "slotStartTime": { "type": "integer" },
+        "slotEndTime": { "type": "integer" },
+        "completedAt": { "type": "integer" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reference", "vehicle", "driver",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
+    },
+    "GateDispatchUnit": {
+      "title": "GateDispatchUnit",
+      "description": "Assignment of a handling unit to an outbound dispatch.",
+      "type": "object",
+      "properties": {
+        "dispatchId": { "type": "string" },
+        "unitId": { "type": "string" },
+        "loadedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dispatchId", "unitId", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "GatePhoto": {
+      "title": "GatePhoto",
+      "description": "Categorized photo documentation (ON_TRUCK, IN_WAREHOUSE, MARKING_LABEL, OTHER) in KapiKluska Global.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "relativePath": { "type": "string" },
+        "displayName": { "type": "string" },
+        "category": { "type": "string", "enum": ["ON_TRUCK", "IN_WAREHOUSE", "MARKING_LABEL", "OTHER"] },
+        "storagePath": { "type": "string" },
+        "remoteUrl": { "type": "string" },
+        "syncStatus": { "type": "string", "enum": ["PENDING", "SYNCING", "SYNCED", "ERROR"] },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "deliveryId", "relativePath", "displayName", "syncStatus",
+        "createdAt", "updatedAt", "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
+    },
+    "GateAuditEvent": {
+      "title": "GateAuditEvent",
+      "description": "Immutable operational audit log entry.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string" },
+        "unitCode": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "details", "createdAt", "createdByUid", "serverCreatedAt"]
+    },
+    "GateDispatchReopenEvent": {
+      "title": "GateDispatchReopenEvent",
+      "description": "Immutable dispatch reopen record.",
+      "type": "object",
+      "properties": {
+        "dispatchId": { "type": "string" },
+        "reason": { "type": "string" },
+        "reopenedBy": { "type": "string" },
+        "previousCompletedAt": { "type": "integer" },
+        "reopenedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dispatchId", "reason", "reopenedBy", "previousCompletedAt", "reopenedAt", "createdByUid", "serverCreatedAt"]
+    },
+    "GateDriver": {
+      "title": "GateDriver",
+      "description": "Driver gate check-in / ramp / check-out record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "company": { "type": "string" },
+        "licensePlate": { "type": "string" },
+        "phone": { "type": "string" },
+        "badgeNumber": { "type": "string" },
+        "deliveryId": { "type": "string" },
+        "dispatchId": { "type": "string" },
+        "checkInTime": { "type": "integer" },
+        "checkOutTime": { "type": "integer" },
+        "status": { "type": "string", "enum": ["CHECKED_IN", "AT_RAMP", "CHECKED_OUT", "BLOCKED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "company", "licensePlate", "phone", "badgeNumber",
+        "checkInTime", "status", "notes", "createdAt", "updatedAt",
+        "createdByUid", "updatedByUid", "serverCreatedAt", "serverUpdatedAt"
+      ]
+    },
+    "PackageModel": {
+      "title": "PackageModel",
+      "description": "Courier/warehouse package record in Paczki module (DHL/FedEx AWB).",
+      "type": "object",
+      "properties": {
+        "awb": { "type": "string" },
+        "colli": { "type": "integer" },
+        "weight": { "type": "number" },
+        "scanned": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ZOSTAJE", "OCZEKIWANIE", "WYDANE"] },
+        "dest": { "type": "string" },
+        "dateIn": { "type": "string" },
+        "historyTime": { "type": "string" },
+        "source": { "type": "string" },
+        "colliSource": { "type": "string" },
+        "weightSource": { "type": "string" }
+      },
+      "required": ["awb", "status", "dest"]
+    },
+    "WarehouseLogEntry": {
+      "title": "WarehouseLogEntry",
+      "description": "Paczki warehouse operational audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "details": { "type": "string" },
+        "user": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "type", "message", "user"]
+    },
+    "ActiveUserPresence": {
+      "title": "ActiveUserPresence",
+      "description": "Live operator presence heartbeat in Paczki module.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "lastActive": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["username", "lastActive"]
+    },
+    "AtypicalRecord": {
+      "title": "AtypicalRecord",
+      "description": "T1 / MRN customs transit package record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "documentGroupId": { "type": "string" },
+        "documentNumber": { "type": "string" },
+        "documentType": { "type": "string" },
+        "carrierSide": { "type": "string" },
+        "packageIndex": { "type": "integer" },
+        "packageTotal": { "type": "integer" },
+        "status": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "documentNumber", "documentType", "carrierSide", "status"]
+    },
+    "GateUserRole": {
+      "title": "GateUserRole",
+      "description": "Cloud-synced Gate operator role assignments managed by verified administrators.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["RECEIVING", "DISPATCH", "MANAGER"] }
+        },
+        "updatedAt": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "roles", "updatedAt", "updatedByUid", "serverUpdatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-managed administrator UID marker document (client read-only for own UID).",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["enabled"]
+    }
+  },
+  "firestore": {
+    "/packages/{packageId}": {
+      "schema": "PackageModel",
+      "description": "Paczki warehouse AWB inventory and issuance records"
+    },
+    "/audit_logs/{logId}": {
+      "schema": "WarehouseLogEntry",
+      "description": "Paczki warehouse operational audit logs"
+    },
+    "/active_users/{userId}": {
+      "schema": "ActiveUserPresence",
+      "description": "Active Paczki operator presence heartbeats"
+    },
+    "/atypical_records/{recordId}": {
+      "schema": "AtypicalRecord",
+      "description": "T1 / MRN customs transit register"
+    },
+    "/gate_deliveries/{deliveryId}": {
+      "schema": "GateDelivery",
+      "description": "KapiKluska Global CFS deliveries and import devanning dossiers"
+    },
+    "/gate_units/{unitId}": {
+      "schema": "GateUnit",
+      "description": "KapiKluska Global pallets and packages"
+    },
+    "/gate_dispatches/{dispatchId}": {
+      "schema": "GateDispatch",
+      "description": "KapiKluska Global outbound dispatches"
+    },
+    "/gate_dispatch_units/{assignmentId}": {
+      "schema": "GateDispatchUnit",
+      "description": "KapiKluska Global dispatch-unit assignments"
+    },
+    "/gate_photos/{photoId}": {
+      "schema": "GatePhoto",
+      "description": "KapiKluska Global categorized photo metadata"
+    },
+    "/gate_audit/{eventId}": {
+      "schema": "GateAuditEvent",
+      "description": "KapiKluska Global immutable audit trail"
+    },
+    "/gate_dispatch_reopen_history/{reopenId}": {
+      "schema": "GateDispatchReopenEvent",
+      "description": "KapiKluska Global dispatch reopen history"
+    },
+    "/gate_drivers/{driverId}": {
+      "schema": "GateDriver",
+      "description": "KapiKluska Global driver gate visits"
+    },
+    "/gate_user_roles/{roleId}": {
+      "schema": "GateUserRole",
+      "description": "Cloud-synced Gate operator role assignments"
+    },
+    "/admins/{uid}": {
+      "schema": "AdminMarker",
+      "description": "Read-only admin verification marker"
+    }
+  }
+}
