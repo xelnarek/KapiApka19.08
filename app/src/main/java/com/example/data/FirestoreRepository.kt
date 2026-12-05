@@ -206,21 +206,32 @@ class FirestoreRepository {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (batchErr: Exception) {
-                    // Audit logs are immutable (create-only). Fall back to per-entry create so an
-                    // ALREADY_EXISTS duplicate from a prior interrupted retry does not block the batch.
+                    // A lost batch acknowledgement can leave immutable create-only audit records
+                    // already stored remotely. A normal set() retry would be evaluated as an
+                    // update and denied by Firestore Rules. Retry only duplicate/permission
+                    // conflicts, reading each document in a transaction before creating it.
+                    val batchCode = (batchErr as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                    if (batchCode != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                        batchCode != com.google.firebase.firestore.FirebaseFirestoreException.Code.ALREADY_EXISTS
+                    ) {
+                        throw batchErr
+                    }
+
                     chunk.forEach { entry ->
                         try {
-                            collection.document(entry.id).set(entry).await()
+                            val document = collection.document(entry.id)
+                            database.runTransaction { transaction ->
+                                val existing = transaction.get(document)
+                                if (!existing.exists()) {
+                                    transaction.set(document, entry)
+                                }
+                                true
+                            }.await()
                             confirmedIds.add(entry.id)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (singleErr: Exception) {
-                            val code = (singleErr as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
-                            if (code == com.google.firebase.firestore.FirebaseFirestoreException.Code.ALREADY_EXISTS) {
-                                confirmedIds.add(entry.id)
-                            } else {
-                                Log.w("FirestoreAudit", "Nie udało się zapisać wpisu audytu ${entry.id}", singleErr)
-                            }
+                            Log.w("FirestoreAudit", "Nie udało się potwierdzić wpisu audytu ${entry.id}", singleErr)
                         }
                     }
                 }
