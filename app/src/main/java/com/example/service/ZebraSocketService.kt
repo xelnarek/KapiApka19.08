@@ -263,7 +263,7 @@ object ZebraSocketService {
         }
     }
 
-    private suspend fun streamBytesOverSocket(
+    private fun streamBytesOverSocket(
         ip: String,
         port: Int,
         payload: ByteArray,
@@ -337,7 +337,7 @@ object ZebraZplService {
         val cleanAwb = sanitizeZplField(draft.awb.ifBlank { "BRAK-AWB" }, useUtf8Polish)
         val cleanSector = sanitizeZplField(draft.sector.ifBlank { "BRAK" }, useUtf8Polish)
         val cleanCarrier = sanitizeZplField(draft.carrier.ifBlank { "KURIER" }, useUtf8Polish)
-        val cleanHeader = sanitizeZplField(draft.headerTitle.ifBlank { "KAPIKLUSKA WMS" }, useUtf8Polish)
+        val cleanHeader = sanitizeZplField(draft.headerText.ifBlank { "KAPIKLUSKA WMS" }, useUtf8Polish)
         val cleanOperator = sanitizeZplField(draft.operatorName.ifBlank { "---" }, useUtf8Polish)
         val cleanTime = sanitizeZplField(
             draft.timestamp.ifBlank {
@@ -345,16 +345,17 @@ object ZebraZplService {
             },
             useUtf8Polish
         )
-        val cleanWeight = if (draft.weightKg > 0.0) {
-            String.format(Locale.US, "%.1f kg", draft.weightKg)
+        val wVal = draft.weightKg
+        val cleanWeight = if (wVal != null && wVal > 0.0) {
+            String.format(Locale.US, "%.1f kg", wVal)
         } else "---"
-        val cleanColli = if (draft.scannedCount > 0) {
-            "${draft.scannedCount}/${draft.colli.coerceAtLeast(1)} szt."
+        val cleanColli = if (draft.colliTotal > 1) {
+            "${draft.colliIndex.coerceAtLeast(1)}/${draft.colliTotal} szt."
         } else {
-            "${draft.colli.coerceAtLeast(1)} szt."
+            "${draft.colliTotal.coerceAtLeast(1)} szt."
         }
         val cleanNote = sanitizeZplField(draft.note, useUtf8Polish)
-        val cleanLocation = sanitizeZplField(draft.locationCode.ifBlank { "---" }, useUtf8Polish)
+        val cleanLocation = sanitizeZplField(draft.locationSlot.ifBlank { "---" }, useUtf8Polish)
         val cleanRef = sanitizeZplField(draft.referenceCode.ifBlank { "---" }, useUtf8Polish)
         val flagsList = buildList {
             if (draft.isPriority) add("PRIORYTET")
@@ -405,22 +406,31 @@ object ZebraZplService {
             awb = "1234567890",
             carrier = "DHL",
             sector = "ZM600 OK",
-            colli = 1,
-            scannedCount = 1,
+            colliIndex = 1,
+            colliTotal = 1,
             weightKg = 12.5,
-            note = "IP: ${config.ip}:${config.port}",
+            note = "IP: ${config.ipAddress}:${config.port}",
             operatorName = "TEST",
             timestamp = now,
-            headerTitle = "TEST DRUKARKI ZEBRA ZM600",
+            headerText = "TEST DRUKARKI ZEBRA ZM600",
             referenceCode = "CAL-${config.labelWidthMm}x${config.labelHeightMm}",
-            locationCode = "${config.dpi} DPI / SD${config.darkness}"
+            locationSlot = "${config.dpi} DPI / SD${config.darkness}"
         )
         return buildLabelZpl(draft, config)
     }
 
     fun buildBatchZpl(draft: PrintLabelDraft, config: ZebraPrinterConfig): String {
+        if (draft.useCustomRawZpl && draft.rawZplOverride.isNotBlank()) {
+            return resolveTokens(draft.rawZplOverride, draft, config.useUtf8Polish)
+        }
+        if (draft.printAllMultiColliSeries && draft.colliTotal > 1) {
+            val total = draft.colliTotal.coerceIn(1, 50)
+            return (1..total).joinToString("\n") { idx ->
+                buildLabelZpl(draft.copy(colliIndex = idx, copies = 1), config, idx, total)
+            }
+        }
         val copies = draft.copies.coerceIn(1, 50)
-        return if (copies == 1 || draft.customDesign != null) {
+        return if (copies == 1 || draft.isCustomBlockMode) {
             buildLabelZpl(draft, config)
         } else {
             (1..copies).joinToString("\n") { idx ->
@@ -433,17 +443,24 @@ object ZebraZplService {
         drafts: List<PrintLabelDraft>,
         config: ZebraPrinterConfig
     ): String {
-        val total = drafts.sumOf { it.copies.coerceIn(1, 50) }.coerceAtLeast(1)
-        var counter = 0
-        val out = mutableListOf<String>()
+        val expanded = mutableListOf<PrintLabelDraft>()
         for (draft in drafts) {
-            val copies = draft.copies.coerceIn(1, 50)
-            repeat(copies) {
-                counter++
-                out.add(buildLabelZpl(draft.copy(copies = 1), config, counter, total))
+            if (draft.printAllMultiColliSeries && draft.colliTotal > 1) {
+                val total = draft.colliTotal.coerceIn(1, 50)
+                for (i in 1..total) {
+                    expanded.add(draft.copy(colliIndex = i, copies = 1))
+                }
+            } else {
+                val copies = draft.copies.coerceIn(1, 50)
+                repeat(copies) {
+                    expanded.add(draft.copy(copies = 1))
+                }
             }
         }
-        return out.joinToString("\n")
+        val total = expanded.size.coerceAtLeast(1)
+        return expanded.mapIndexed { idx, d ->
+            buildLabelZpl(d, config, idx + 1, total)
+        }.joinToString("\n")
     }
 
     fun buildLabelZpl(
@@ -452,7 +469,10 @@ object ZebraZplService {
         batchIndex: Int? = null,
         batchTotal: Int? = null
     ): String {
-        if (draft.customDesign != null) {
+        if (draft.useCustomRawZpl && draft.rawZplOverride.isNotBlank()) {
+            return resolveTokens(draft.rawZplOverride, draft, config.useUtf8Polish, batchIndex, batchTotal)
+        }
+        if (draft.isCustomBlockMode) {
             return buildCustomDesignZpl(draft, config, batchIndex, batchTotal)
         }
 
@@ -471,17 +491,22 @@ object ZebraZplService {
         val cleanAwb = sanitizeZplField(draft.awb.ifBlank { "1234567890" }, utf8)
         val cleanSector = sanitizeZplField(draft.sector.ifBlank { "BRAK" }, utf8)
         val cleanCarrier = sanitizeZplField(draft.carrier.ifBlank { "KURIER" }, utf8)
-        val cleanHeader = sanitizeZplField(draft.headerTitle.ifBlank { "KAPIKLUSKA WMS" }, utf8)
+        val cleanHeader = sanitizeZplField(draft.headerText.ifBlank { "KAPIKLUSKA WMS" }, utf8)
         val cleanTime = sanitizeZplField(
             draft.timestamp.ifBlank { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date()) },
             utf8
         )
         val cleanRef = sanitizeZplField(draft.referenceCode.ifBlank { "---" }, utf8)
-        val cleanLoc = sanitizeZplField(draft.locationCode.ifBlank { "---" }, utf8)
+        val cleanLoc = sanitizeZplField(draft.locationSlot.ifBlank { "---" }, utf8)
         val cleanOp = sanitizeZplField(draft.operatorName.ifBlank { "---" }, utf8)
         val cleanNote = sanitizeZplField(draft.note, utf8)
-        val cleanWeight = if (draft.weightKg > 0.0) String.format(Locale.US, "%.1f kg", draft.weightKg) else "---"
-        val cleanColli = "${draft.colli.coerceAtLeast(1)} szt."
+        val wVal = draft.weightKg
+        val cleanWeight = if (wVal != null && wVal > 0.0) String.format(Locale.US, "%.1f kg", wVal) else "---"
+        val cleanColli = if (draft.colliTotal > 1) {
+            "${draft.colliIndex.coerceAtLeast(1)}/${draft.colliTotal} szt."
+        } else {
+            "${draft.colliTotal.coerceAtLeast(1)} szt."
+        }
 
         val sb = StringBuilder()
         sb.appendLine("^XA")
@@ -497,29 +522,23 @@ object ZebraZplService {
         val innerW = pw - margin * 2
 
         when (draft.layoutStyle) {
-            LabelLayoutStyle.COMPACT -> {
-                sb.appendLine("^FO$margin,${sy(20f)}^GB$innerW,${ll - sy(40f)},4^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(36f)}^A0N,${(28 * dpiScale).roundToInt()},${(24 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,L^FD$cleanHeader  |  $cleanCarrier^FS")
-                sb.appendLine("^FO$margin,${sy(84f)}^GB$innerW,3,3^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(102f)}^GB${innerW - sx(32f)},${sy(120f)},${sy(120f)}^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(118f)}^FR^A0N,${(84 * dpiScale).roundToInt()},${(72 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanSector^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(250f)}^A0N,${(24 * dpiScale).roundToInt()},${(20 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanAwb^FS")
-                appendBarcodeZpl(sb, draft.barcodeType, cleanAwb, margin + sx(48f), sy(292f), innerW - sx(96f), sy(140f), config.dpi)
-            }
-            LabelLayoutStyle.LARGE_TEXT -> {
+            LabelLayoutStyle.EXPRESS_BOLD -> {
                 sb.appendLine("^FO$margin,${sy(20f)}^GB$innerW,${ll - sy(40f)},5^FS")
                 sb.appendLine("^FO$margin,${sy(20f)}^GB$innerW,${sy(70f)},${sy(70f)}^FS")
                 sb.appendLine("^FO${margin + sx(16f)},${sy(36f)}^FR^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanHeader • $cleanCarrier^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(115f)}^GB${innerW - sx(32f)},${sy(210f)},${sy(210f)}^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(148f)}^FR^A0N,${(140 * dpiScale).roundToInt()},${(120 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanSector^FS")
+                if (draft.showSectorBanner) {
+                    sb.appendLine("^FO${margin + sx(16f)},${sy(115f)}^GB${innerW - sx(32f)},${sy(210f)},${sy(210f)}^FS")
+                    sb.appendLine("^FO${margin + sx(16f)},${sy(148f)}^FR^A0N,${(140 * dpiScale).roundToInt()},${(120 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanSector^FS")
+                }
                 sb.appendLine("^FO${margin + sx(16f)},${sy(355f)}^A0N,${(48 * dpiScale).roundToInt()},${(40 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanAwb^FS")
                 sb.appendLine("^FO$margin,${sy(425f)}^GB$innerW,3,3^FS")
                 sb.appendLine("^FO${margin + sx(16f)},${sy(450f)}^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,L^FDSZTUK: $cleanColli  |  WAGA: $cleanWeight^FS")
                 appendBarcodeZpl(sb, draft.barcodeType, cleanAwb, margin + sx(48f), sy(520f), innerW - sx(96f), sy(180f), config.dpi)
             }
-            else -> {
+            LabelLayoutStyle.STANDARD, LabelLayoutStyle.PALLET_FULL -> {
                 sb.appendLine("^FO$margin,${sy(20f)}^GB$innerW,${ll - sy(40f)},4^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${sy(34f)}^A0N,${(30 * dpiScale).roundToInt()},${(24 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,L^FD$cleanHeader  |  $cleanCarrier^FS")
+                val hdrText = if (draft.showCarrierBadge) "$cleanHeader  |  $cleanCarrier" else cleanHeader
+                sb.appendLine("^FO${margin + sx(16f)},${sy(34f)}^A0N,${(30 * dpiScale).roundToInt()},${(24 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,L^FD$hdrText^FS")
                 sb.appendLine("^FO$margin,${sy(80f)}^GB$innerW,3,3^FS")
 
                 var yCursor = sy(96f)
@@ -533,46 +552,66 @@ object ZebraZplService {
                     yCursor += sy(56f)
                 }
 
-                val sectorH = sy(150f)
-                sb.appendLine("^FO${margin + sx(16f)},$yCursor^GB${innerW - sx(32f)},$sectorH,$sectorH^FS")
-                sb.appendLine("^FO${margin + sx(16f)},${yCursor + sy(22f)}^FR^A0N,${(105 * dpiScale).roundToInt()},${(90 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanSector^FS")
-                yCursor += sectorH + sy(20f)
+                if (draft.showSectorBanner) {
+                    val sectorH = sy(150f)
+                    sb.appendLine("^FO${margin + sx(16f)},$yCursor^GB${innerW - sx(32f)},$sectorH,$sectorH^FS")
+                    sb.appendLine("^FO${margin + sx(16f)},${yCursor + sy(22f)}^FR^A0N,${(105 * dpiScale).roundToInt()},${(90 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanSector^FS")
+                    yCursor += sectorH + sy(20f)
+                }
 
                 sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(22 * dpiScale).roundToInt()},${(18 * dpiScale).roundToInt()}^FDNUMER PRZESYLKI AWB:^FS")
                 yCursor += sy(28f)
                 sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(42 * dpiScale).roundToInt()},${(34 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},1,0,C^FD$cleanAwb^FS")
                 yCursor += sy(54f)
 
-                if (draft.barcodeType != LabelBarcodeType.NONE) {
-                    if (draft.barcodeType == LabelBarcodeType.CODE128_AND_QR || draft.barcodeType == LabelBarcodeType.QR_ONLY) {
+                when (draft.barcodeType) {
+                    LabelBarcodeType.BOTH -> {
                         val qrScale = (config.dpi / 50).coerceIn(3, 8)
                         sb.appendLine("^FO${pw - margin - sx(180f)},$yCursor^BQN,2,$qrScale^FDQA,$cleanAwb^FS")
+                        appendBarcodeZpl(sb, LabelBarcodeType.CODE128, cleanAwb, margin + sx(24f), yCursor, innerW - sx(220f), sy(155f), config.dpi)
                     }
-                    if (draft.barcodeType != LabelBarcodeType.QR_ONLY) {
-                        val bcW = if (draft.barcodeType == LabelBarcodeType.CODE128_AND_QR) innerW - sx(220f) else innerW - sx(60f)
-                        appendBarcodeZpl(sb, draft.barcodeType, cleanAwb, margin + sx(24f), yCursor, bcW, sy(155f), config.dpi)
+                    LabelBarcodeType.CODE128_DATA_MATRIX -> {
+                        val dmMod = (config.dpi / 40).coerceIn(4, 9)
+                        sb.appendLine("^FO${pw - margin - sx(180f)},$yCursor^BXN,$dmMod,200^FD$cleanAwb^FS")
+                        appendBarcodeZpl(sb, LabelBarcodeType.CODE128, cleanAwb, margin + sx(24f), yCursor, innerW - sx(220f), sy(155f), config.dpi)
                     }
-                    yCursor += sy(185f)
+                    else -> {
+                        appendBarcodeZpl(sb, draft.barcodeType, cleanAwb, margin + sx(24f), yCursor, innerW - sx(60f), sy(155f), config.dpi)
+                    }
+                }
+                yCursor += sy(185f)
+
+                if (draft.showColliBox || draft.showWeightBox) {
+                    sb.appendLine("^FO$margin,$yCursor^GB$innerW,2,2^FS")
+                    yCursor += sy(14f)
+                    val colW = innerW / 2
+                    if (draft.showColliBox) {
+                        sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDLICZBA SZTUK (COLLI)^FS")
+                    }
+                    if (draft.showWeightBox) {
+                        sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDWAGA BRUTTO^FS")
+                    }
+                    yCursor += sy(24f)
+                    if (draft.showColliBox) {
+                        sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FD$cleanColli^FS")
+                    }
+                    if (draft.showWeightBox) {
+                        sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FD$cleanWeight^FS")
+                    }
+                    yCursor += sy(48f)
                 }
 
-                sb.appendLine("^FO$margin,$yCursor^GB$innerW,2,2^FS")
-                yCursor += sy(14f)
-                val colW = innerW / 2
-                sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDLICZBA SZTUK (COLLI)^FS")
-                sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDWAGA BRUTTO^FS")
-                yCursor += sy(24f)
-                sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FD$cleanColli^FS")
-                sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(34 * dpiScale).roundToInt()},${(28 * dpiScale).roundToInt()}^FD$cleanWeight^FS")
-                yCursor += sy(48f)
-
-                sb.appendLine("^FO$margin,$yCursor^GB$innerW,2,2^FS")
-                yCursor += sy(14f)
-                sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDDATA I GODZINA^FS")
-                sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDZLECENIE / REF^FS")
-                yCursor += sy(24f)
-                sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(26 * dpiScale).roundToInt()},${(22 * dpiScale).roundToInt()}^FD$cleanTime^FS")
-                sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(26 * dpiScale).roundToInt()},${(22 * dpiScale).roundToInt()}^FD$cleanRef^FS")
-                yCursor += sy(40f)
+                if (draft.layoutStyle == LabelLayoutStyle.PALLET_FULL || draft.showTimestamp) {
+                    val colW = innerW / 2
+                    sb.appendLine("^FO$margin,$yCursor^GB$innerW,2,2^FS")
+                    yCursor += sy(14f)
+                    sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDDATA I GODZINA^FS")
+                    sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(20 * dpiScale).roundToInt()},${(16 * dpiScale).roundToInt()}^FDZLECENIE / REF^FS")
+                    yCursor += sy(24f)
+                    sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(26 * dpiScale).roundToInt()},${(22 * dpiScale).roundToInt()}^FD$cleanTime^FS")
+                    sb.appendLine("^FO${margin + colW + sx(16f)},$yCursor^A0N,${(26 * dpiScale).roundToInt()},${(22 * dpiScale).roundToInt()}^FD$cleanRef^FS")
+                    yCursor += sy(40f)
+                }
 
                 if (cleanNote.isNotBlank()) {
                     sb.appendLine("^FO${margin + sx(16f)},$yCursor^A0N,${(22 * dpiScale).roundToInt()},${(18 * dpiScale).roundToInt()}^FB${innerW - sx(32f)},2,0,L^FDUWAGI: $cleanNote^FS")
@@ -601,19 +640,18 @@ object ZebraZplService {
         dpi: Int
     ) {
         when (type) {
-            LabelBarcodeType.CODE128, LabelBarcodeType.CODE128_AND_QR -> {
+            LabelBarcodeType.CODE128, LabelBarcodeType.BOTH, LabelBarcodeType.CODE128_DATA_MATRIX -> {
                 val mod = if (dpi >= 300) 3 else 2
                 sb.appendLine("^FO$x,$y^BY$mod,2.5,$height^BCN,$height,Y,N,N^FD$data^FS")
             }
-            LabelBarcodeType.QR_ONLY -> {
+            LabelBarcodeType.QR -> {
                 val scale = (dpi / 50).coerceIn(3, 8)
                 sb.appendLine("^FO$x,$y^BQN,2,$scale^FDQA,$data^FS")
             }
-            LabelBarcodeType.DATAMATRIX -> {
+            LabelBarcodeType.DATA_MATRIX -> {
                 val mod = (dpi / 40).coerceIn(4, 9)
                 sb.appendLine("^FO$x,$y^BXN,$mod,200^FD$data^FS")
             }
-            LabelBarcodeType.NONE -> {}
         }
     }
 
@@ -623,7 +661,7 @@ object ZebraZplService {
         batchIndex: Int? = null,
         batchTotal: Int? = null
     ): String {
-        val design = draft.customDesign ?: CustomLabelDesign()
+        val design: CustomLabelDesign = draft.customDesign
         val pw = dotsWidth(config)
         val ll = dotsHeight(config)
         val dpiScale = if (config.dpi >= 300) 1.5f else 1.0f
@@ -647,13 +685,13 @@ object ZebraZplService {
         sb.appendLine("^PR${config.printSpeed.coerceIn(2, 12)}")
         sb.appendLine("~SD${config.darkness.coerceIn(5, 30)}")
 
-        val margin = sx(22f)
+        val margin = sx(design.marginDots.coerceIn(10, 60).toFloat())
         val innerW = pw - margin * 2
         val borderThickness = when (design.borderStyle) {
             LabelBorderStyle.NONE -> 0
             LabelBorderStyle.THIN -> 3
-            LabelBorderStyle.THICK -> 6
             LabelBorderStyle.DOUBLE -> 4
+            LabelBorderStyle.CORNERS_ONLY -> 2
         }
         if (borderThickness > 0) {
             sb.appendLine("^FO$margin,${sy(18f)}^GB$innerW,${ll - sy(36f)},$borderThickness^FS")
@@ -665,68 +703,38 @@ object ZebraZplService {
         var yCursor = sy(34f)
         val contentX = margin + sx(16f)
         val contentW = (innerW - sx(32f)).coerceAtLeast(80)
+        val stepGap = sy(design.density.spacingDots.toFloat())
 
         for (block in design.blocks) {
             if (!block.isVisible) continue
-            val alignChar = when (block.align) {
-                LabelTextAlign.LEFT -> "L"
-                LabelTextAlign.CENTER -> "C"
-                LabelTextAlign.RIGHT -> "R"
-            }
-            val fontH = when (block.fontSize) {
-                LabelFontSize.XS -> sd(20f)
-                LabelFontSize.SM -> sd(26f)
-                LabelFontSize.MD -> sd(34f)
-                LabelFontSize.LG -> sd(50f)
-                LabelFontSize.XL -> sd(76f)
-                LabelFontSize.XXL -> sd(108f)
-            }
-            val fontW = (fontH * 0.85f).roundToInt()
+            val alignChar = block.align.zplCode
+            val fontH = sd(block.fontSize.heightDots.toFloat())
+            val fontW = sd(block.fontSize.widthDots.toFloat())
 
             when (block.type) {
                 LabelBlockType.HEADER_BANNER -> {
                     val txt = resolveTokens(block.text.ifBlank { "NAGŁÓWEK" }, draft, utf8, batchIndex, batchTotal)
                     val boxH = (fontH + sy(22f)).coerceAtLeast(sy(48f))
                     when (block.bannerStyle) {
-                        BannerVisualStyle.SOLID_DARK -> {
+                        BannerVisualStyle.INVERTED_SOLID -> {
                             sb.appendLine("^FO$contentX,$yCursor^GB$contentW,$boxH,$boxH^FS")
                             sb.appendLine("^FO$contentX,${yCursor + sy(10f)}^FR^A0N,$fontH,$fontW^FB$contentW,1,0,$alignChar^FD$txt^FS")
                         }
-                        BannerVisualStyle.OUTLINE_BOX -> {
+                        BannerVisualStyle.BORDERED_BOX -> {
                             sb.appendLine("^FO$contentX,$yCursor^GB$contentW,$boxH,3^FS")
                             sb.appendLine("^FO$contentX,${yCursor + sy(10f)}^A0N,$fontH,$fontW^FB$contentW,1,0,$alignChar^FD$txt^FS")
                         }
-                        BannerVisualStyle.DOUBLE_BORDER -> {
-                            sb.appendLine("^FO$contentX,$yCursor^GB$contentW,$boxH,4^FS")
-                            sb.appendLine("^FO${contentX + 6},${yCursor + 6}^GB${contentW - 12},${boxH - 12},2^FS")
-                            sb.appendLine("^FO$contentX,${yCursor + sy(10f)}^A0N,$fontH,$fontW^FB$contentW,1,0,$alignChar^FD$txt^FS")
-                        }
-                        BannerVisualStyle.PLAIN -> {
+                        BannerVisualStyle.PLAIN_BOLD -> {
                             sb.appendLine("^FO$contentX,$yCursor^A0N,$fontH,$fontW^FB$contentW,1,0,$alignChar^FD$txt^FS")
                         }
                     }
-                    yCursor += boxH + sy(12f)
+                    yCursor += boxH + stepGap
                 }
-                LabelBlockType.TEXT_LINE -> {
+                LabelBlockType.TEXT -> {
                     val txt = resolveTokens(block.text, draft, utf8, batchIndex, batchTotal)
                     if (txt.isNotBlank()) {
                         sb.appendLine("^FO$contentX,$yCursor^A0N,$fontH,$fontW^FB$contentW,2,0,$alignChar^FD$txt^FS")
-                        yCursor += fontH + sy(14f)
-                    }
-                }
-                LabelBlockType.BADGE_PILL -> {
-                    val txt = resolveTokens(
-                        block.text.ifBlank { if (block.isHazardStrip) "!!! UWAGA !!!" else "" },
-                        draft,
-                        utf8,
-                        batchIndex,
-                        batchTotal
-                    )
-                    if (txt.isNotBlank()) {
-                        val h = (fontH + sy(18f)).coerceAtLeast(sy(40f))
-                        sb.appendLine("^FO$contentX,$yCursor^GB$contentW,$h,$h^FS")
-                        sb.appendLine("^FO$contentX,${yCursor + sy(8f)}^FR^A0N,$fontH,$fontW^FB$contentW,1,0,C^FD$txt^FS")
-                        yCursor += h + sy(10f)
+                        yCursor += fontH + stepGap
                     }
                 }
                 LabelBlockType.KEY_VALUE_ROW -> {
@@ -757,7 +765,7 @@ object ZebraZplService {
                         sb.appendLine("^FO$contentX,$yCursor^A0N,$valH,$valW^FB$halfW,1,0,L^FD$leftVal^FS")
                         sb.appendLine("^FO${contentX + halfW + sx(16f)},$yCursor^A0N,$valH,$valW^FB$halfW,1,0,L^FD$rightVal^FS")
                     }
-                    yCursor += valH + sy(12f)
+                    yCursor += valH + stepGap
                 }
                 LabelBlockType.BARCODE -> {
                     yCursor = appendCustomBarcodeBlockZpl(
@@ -780,10 +788,7 @@ object ZebraZplService {
                 LabelBlockType.DIVIDER -> {
                     val thick = block.dividerThicknessDots.coerceIn(1, 10)
                     sb.appendLine("^FO$contentX,$yCursor^GB$contentW,$thick,$thick^FS")
-                    yCursor += thick + sy(10f)
-                }
-                LabelBlockType.SPACER -> {
-                    yCursor += sy(block.barcodeHeightDots.coerceIn(10, 120).toFloat())
+                    yCursor += thick + stepGap
                 }
             }
         }
@@ -821,21 +826,22 @@ object ZebraZplService {
         }
         val bcH = sy(block.barcodeHeightDots.coerceIn(60, 260).toFloat())
         val mod = block.barcodeModuleWidth.coerceIn(1, 5)
+        val humanFlag = if (block.barcodeShowHumanText) "Y" else "N"
         when (block.barcodeSymbology) {
             BarcodeSymbology.CODE_128 -> {
-                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^BCN,$bcH,${if (block.showBarcodeText) "Y" else "N"},N,N^FD$data^FS")
+                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^BCN,$bcH,$humanFlag,N,N^FD$data^FS")
                 y += bcH + sy(30f)
             }
             BarcodeSymbology.CODE_39 -> {
-                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^B3N,N,$bcH,${if (block.showBarcodeText) "Y" else "N"},N^FD$data^FS")
+                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^B3N,N,$bcH,$humanFlag,N^FD$data^FS")
                 y += bcH + sy(30f)
             }
             BarcodeSymbology.ITF_14 -> {
-                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^B2N,$bcH,${if (block.showBarcodeText) "Y" else "N"},N,N^FD$data^FS")
+                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^B2N,$bcH,$humanFlag,N,N^FD$data^FS")
                 y += bcH + sy(30f)
             }
             BarcodeSymbology.EAN_13 -> {
-                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^BEN,$bcH,${if (block.showBarcodeText) "Y" else "N"},N^FD$data^FS")
+                sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2.5,$bcH^BEN,$bcH,$humanFlag,N^FD$data^FS")
                 y += bcH + sy(30f)
             }
             BarcodeSymbology.QR_CODE -> {
@@ -853,7 +859,7 @@ object ZebraZplService {
                 sb.appendLine("^FO${pw / 2 - dmMod * 12},$y^BXN,$dmMod,200^FD$data^FS")
                 y += sy(130f)
             }
-            BarcodeSymbology.PDF_417 -> {
+            BarcodeSymbology.PDF417 -> {
                 sb.appendLine("^FO${contentX + sx(12f)},$y^BY$mod,2,$bcH^B7N,4,2,0,10,N^FD$data^FS")
                 y += bcH + sy(24f)
             }

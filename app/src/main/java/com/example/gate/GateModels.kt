@@ -397,7 +397,10 @@ data class GatePhoto(
     val syncStatus: GateSyncStatus = GateSyncStatus.PENDING,
     val updatedAt: Long = createdAt,
     val category: GatePhotoCategory = GatePhotoCategory.OTHER
-)
+) {
+    val synced: Boolean
+        get() = syncStatus == GateSyncStatus.SYNCED
+}
 
 data class GateAuditEvent(
     val id: String,
