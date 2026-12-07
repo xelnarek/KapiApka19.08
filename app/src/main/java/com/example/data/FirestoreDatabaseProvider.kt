@@ -6,60 +6,73 @@ import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.PersistentCacheSettings
 
+/**
+ * Single source of truth for the warehouse Firestore database.
+ *
+ * The Firebase project, Storage bucket and named Firestore database are validated
+ * before a client is returned. A missing/mismatched configuration is a hard failure;
+ * this provider never falls back to the (default) database.
+ */
 object FirestoreDatabaseProvider {
     private const val TAG = "FirestoreDbProvider"
-    private const val CACHE_SIZE_BYTES = 104857600L // 100 MB
+    private const val CACHE_SIZE_BYTES = 100L * 1024L * 1024L
 
     @Volatile
     private var instance: FirebaseFirestore? = null
-
-    fun getFirebaseApp(context: Context): FirebaseApp {
-        val appContext = context.applicationContext
-        return FirebaseApp.getApps(appContext).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
-            ?: FirebaseApp.initializeApp(appContext)
-            ?: throw IllegalStateException("FirebaseApp could not be initialized.")
-    }
-
-    fun getActiveProjectId(context: Context): String {
-        val fromRes = runCatching { context.getString(R.string.firebase_project_id).trim() }.getOrDefault("")
-        if (fromRes.isNotBlank()) return fromRes
-        return runCatching { getFirebaseApp(context).options.projectId.orEmpty() }.getOrDefault("")
-    }
-
-    fun getActiveDatabaseName(context: Context): String {
-        return context.getString(R.string.firestore_database_id).trim()
-    }
 
     fun getDatabase(context: Context): FirebaseFirestore {
         instance?.let { return it }
         synchronized(this) {
             instance?.let { return it }
-            val app = getFirebaseApp(context)
-            val dbName = getActiveDatabaseName(context)
-            val db = if (dbName.isNotBlank() && dbName != "(default)") {
-                FirebaseFirestore.getInstance(app, dbName)
-            } else {
-                FirebaseFirestore.getInstance(app)
+
+            val appContext = context.applicationContext
+            val app = getFirebaseApp(appContext)
+            val expectedProjectId = appContext.getString(R.string.firebase_project_id).trim()
+            val expectedStorageBucket = appContext.getString(R.string.firebase_storage_bucket).trim()
+            val databaseId = appContext.getString(R.string.firestore_database_id).trim()
+
+            require(expectedProjectId.isNotBlank() && app.options.projectId == expectedProjectId) {
+                "Konfiguracja Firebase wskazuje inny projekt niż kanoniczny projekt magazynu."
             }
-            applySettingsSafely(db)
-            instance = db
-            return db
+            require(expectedStorageBucket.isNotBlank() && app.options.storageBucket == expectedStorageBucket) {
+                "Konfiguracja Firebase Storage nie zgadza się z kanonicznym bucketem magazynu."
+            }
+            require(databaseId.isNotBlank() && databaseId != "(default)") {
+                "Brak poprawnego identyfikatora wspólnej nazwanej bazy Firestore."
+            }
+
+            return FirebaseFirestore.getInstance(app, databaseId).also { database ->
+                applySettingsSafely(database)
+                instance = database
+                Log.i(TAG, "Używana wspólna baza Firestore: ${app.options.projectId}/$databaseId")
+            }
         }
     }
 
-    private fun applySettingsSafely(db: FirebaseFirestore) {
-        try {
-            val cacheSettings = PersistentCacheSettings.newBuilder()
-                .setSizeBytes(CACHE_SIZE_BYTES)
+    fun getActiveDatabaseName(context: Context): String =
+        context.applicationContext.getString(R.string.firestore_database_id).trim()
+
+    fun getActiveProjectId(context: Context): String =
+        context.applicationContext.getString(R.string.firebase_project_id).trim()
+
+    private fun getFirebaseApp(context: Context): FirebaseApp {
+        val appContext = context.applicationContext
+        return FirebaseApp.getApps(appContext).firstOrNull {
+            it.name == FirebaseApp.DEFAULT_APP_NAME
+        } ?: FirebaseApp.initializeApp(appContext)
+            ?: throw IllegalStateException("Nie udało się zainicjalizować domyślnej aplikacji Firebase.")
+    }
+
+    private fun applySettingsSafely(database: FirebaseFirestore) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            database.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setPersistenceEnabled(true)
+                .setCacheSizeBytes(CACHE_SIZE_BYTES)
                 .build()
-            val settings = FirebaseFirestoreSettings.Builder()
-                .setLocalCacheSettings(cacheSettings)
-                .build()
-            db.firestoreSettings = settings
-        } catch (e: Throwable) {
-            Log.w(TAG, "Could not apply Firestore settings (possibly already initialized): ${e.message}")
+        }.onFailure {
+            Log.w(TAG, "Nie udało się zmienić ustawień cache Firestore; zostawiam ustawienia SDK.", it)
         }
     }
 }
