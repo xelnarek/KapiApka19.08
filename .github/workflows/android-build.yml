@@ -127,7 +127,22 @@ jobs:
           echo "debug_signing_configured=true" >> "$GITHUB_OUTPUT"
           echo "Original KapiKluska debug signer loaded and verified."
       - name: Run unit tests, Android Lint and build debug APK
-        run: gradle testDebugUnitTest lintDebug assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle verification attempt $attempt/3"
+            if gradle testDebugUnitTest lintDebug assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android verification failed after 3 attempts. Review the Gradle output above."
+              exit 1
+            fi
+            delay=$((attempt * 15))
+            echo "Verification failed; retrying after ${delay}s (helps recover transient Maven/Google Maven HTTP 429/5xx errors)."
+            sleep "$delay"
+          done
       - name: Verify debug APK Google OAuth certificate
         id: debug-oauth
         shell: bash
